@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { drawPlan, isTouch } from '@wts/render';
+import { isTouch } from '@wts/render';
 import { listMaps, loadMap, type MapInfo } from '@wts/maps';
 import { modeById, MODES } from '@wts/sim';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, type Directive } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { character, settings } from '../settings';
 import Arsenal from './Arsenal.vue';
 import BotsPicker from './BotsPicker.vue';
 import CharacterPreview from './CharacterPreview.vue';
+import MapPicker from './MapPicker.vue';
 import OnlinePanel from './OnlinePanel.vue';
 import SettingsPanel from './SettingsPanel.vue';
 
@@ -24,16 +25,9 @@ function refresh() {
   maps.value = listMaps();
   if (!maps.value.some((m) => m.id === settings.map)) settings.map = maps.value[0]!.id;
 }
-/** Draws the plan of a map on its canvas (the key changes when the map does). */
-const vPlan: Directive<HTMLCanvasElement, string> = {
-  mounted(el, { value }) {
-    const m = loadMap(value);
-    if (m) drawPlan(el, m.plan, m.lifts);
-  },
-};
-function pickMap(m: MapInfo) {
-  settings.map = m.id;
-  const n = loadMap(m.id)?.bots;
+function pickMap(id: string) {
+  settings.map = id;
+  const n = loadMap(id)?.bots;
   if (n === undefined) return;
   settings.bots = isTouch() ? Math.min(n, 5) : n;
   // Even teams, with the player in the first one.
@@ -77,16 +71,7 @@ onBeforeUnmount(() => {
 
         <section>
           <h2>Mapa</h2>
-          <div class="maps">
-            <button v-for="m in maps" :key="m.id" class="map" :class="{ on: settings.map === m.id }" @click="pickMap(m)">
-              <canvas :key="m.id + m.updatedAt" v-plan="m.id" width="300" height="190" />
-              <span>{{ m.name }}</span>
-              <small v-if="!m.builtin">Tuyo</small>
-              <small v-else-if="m.max > 16">Hasta {{ m.max }}</small>
-            </button>
-            <a class="button map new" href="editor/" target="wts-editor"><b>+</b><span>Crear un mapa</span></a>
-          </div>
-          <p class="about">{{ map?.description || 'Mapa creado en el editor.' }}</p>
+          <MapPicker :model-value="settings.map" :maps="maps" @update:model-value="pickMap" />
         </section>
 
         <section>
@@ -186,47 +171,6 @@ section > h2 {
   padding: 10px 16px;
   font-weight: 600;
 }
-.maps {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
-}
-.map {
-  position: relative;
-  padding: 0 0 8px;
-  display: grid;
-  gap: 6px;
-  overflow: hidden;
-  background: var(--panel);
-  text-align: center;
-}
-.map canvas {
-  width: 100%;
-  display: block;
-  background: #1f272f;
-}
-.map small {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-radius: 5px;
-  padding: 1px 7px;
-  font-weight: 700;
-}
-.map.new {
-  align-content: center;
-  border-style: dashed;
-  color: var(--dim);
-  min-height: 120px;
-  padding: 0;
-}
-.map.new b {
-  font-size: 30px;
-  line-height: 1;
-  font-weight: 400;
-}
 aside {
   width: min(34vw, 520px);
   position: relative;
@@ -300,9 +244,6 @@ footer {
   }
   .setup {
     padding: 6px 16px 20px;
-  }
-  .maps {
-    grid-template-columns: 1fr 1fr;
   }
   .play {
     padding: 11px 26px;

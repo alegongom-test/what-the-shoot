@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import {
-  CharacterSkin, FINISHES, kindOf, PALETTES, parseSkin, PATTERNS, PIECE_KINDS, pieceName, PIECES, PRESETS, randomSkin, sideOf, SKIN_TONES, twinOf, type FinishId, type Paint, type PatternId, type PieceId, type PieceSkin,
+  CharacterSkin, FINISHES, kindOf, paintAll, PALETTES, parseSkin, PATTERNS, PIECE_KINDS, pieceName, PIECES, PRESETS, randomSkin, sideOf, SKIN_TONES, twinOf, type FinishId, type Paint, type PatternId, type PieceId, type PieceSkin,
 } from '@wts/render';
 import { WEAPONS } from '@wts/sim';
 import { computed, ref } from 'vue';
 import { character, settings } from '../settings';
 import CharacterPreview from './CharacterPreview.vue';
+import Choice from './Choice.vue';
+import ColorField from './ColorField.vue';
 import { contrasted, swatch } from './thumbs';
 
 defineEmits<{ close: [] }>();
@@ -51,11 +53,10 @@ function color(i: number, c: string) {
   colors[i] = c;
   change({ colors }, `color${i}`);
 }
-/** Paints every piece of cloth like this one (not the face, gloves or boots). */
-function everywhere() {
-  remember('all');
-  const { pattern, colors, scale, finish } = plain(paint.value!);
-  for (const p of PIECES) if (!['head', 'hand', 'foot'].includes(kindOf(p))) Object.assign(character.skin.pieces[p], plain({ pattern, colors, scale, finish }));
+/** This paint everywhere, or only on the clothes. */
+function everywhere(what: 'body' | 'cloth') {
+  remember(`all${Math.random()}`);
+  character.skin = paintAll(plain(skin.value), plain(paint.value!), what);
 }
 function use(s: CharacterSkin) {
   remember(`preset${Math.random()}`);
@@ -153,7 +154,7 @@ const active = (p: PieceId) => selected.value === p || (both.value && twinOf(p) 
         <section>
           <h3>Colores</h3>
           <div class="row">
-            <label v-for="i in PATTERNS[paint.pattern].colors" :key="i" class="color"><input type="color" :value="paint.colors[i - 1]" :aria-label="`Color ${i}`" @input="color(i - 1, ($event.target as HTMLInputElement).value)" /></label>
+            <ColorField v-for="i in PATTERNS[paint.pattern].colors" :key="i" :value="paint.colors[i - 1]!" :label="`Color ${i}`" @change="color(i - 1, $event)" />
             <span class="sep" />
             <button v-for="p in PALETTES" :key="p.name" class="palette" :title="p.name" :aria-label="`Paleta ${p.name}`" @click="change({ colors: p.colors })"><i v-for="c in p.colors" :key="c" :style="{ background: c }" /></button>
           </div>
@@ -164,7 +165,10 @@ const active = (p: PieceId) => selected.value === p || (both.value && twinOf(p) 
             <span class="seg"><button v-for="(n, id) in FINISHES" :key="id" :class="{ on: paint.finish === id }" @click="change({ finish: id as FinishId })">{{ n }}</button></span>
           </label>
         </section>
-        <button v-if="!isWeapon" class="ghost" @click="everywhere">Usar esta pintura en toda la ropa</button>
+        <div v-if="!isWeapon" class="row">
+          <button @click="everywhere('body')">Usar en todo el cuerpo</button>
+          <button class="ghost" @click="everywhere('cloth')">Solo en la ropa, sin guantes ni botas</button>
+        </div>
       </template>
 
       <section>
@@ -175,7 +179,7 @@ const active = (p: PieceId) => selected.value === p || (both.value && twinOf(p) 
       </section>
       <section v-if="isWeapon">
         <h3>Arma de la vista previa</h3>
-        <select v-model="settings.primary"><option v-for="w in WEAPONS.filter((x) => x.slot === 'primary')" :key="w.id" :value="w.id">{{ w.name }}</option></select>
+        <Choice v-model="settings.primary" label="Arma de la vista previa" :options="WEAPONS.filter((x) => x.slot === 'primary')" />
       </section>
       <section class="row">
         <button class="ghost" @click="save">Guardar en un fichero</button>
@@ -254,11 +258,6 @@ h3 {
   height: 44px;
   border-radius: 5px;
   background-size: 72px;
-}
-.color input {
-  width: 44px;
-  height: 36px;
-  padding: 2px;
 }
 .sep {
   width: 1px;

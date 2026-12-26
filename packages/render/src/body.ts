@@ -2,7 +2,7 @@ import { loft, metricUVs, type Section } from '@wts/three-builder';
 import { BufferGeometry, CapsuleGeometry, Color, CylinderGeometry, Euler, Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Chunk } from './merge';
-import { kindOf, sideOf, type CharacterSkin, type PieceId } from './skin';
+import { kindOf, sideOf, type CharacterSkin, type PieceId, type PieceKind } from './skin';
 
 /**
  * The humanoid, piece by piece. Every piece hangs from one bone and is modelled in the bone's own
@@ -55,9 +55,16 @@ export function stick(a: [number, number, number], b: [number, number, number], 
   return new CapsuleGeometry(r, l, 3, seg).applyMatrix4(m);
 }
 
+/**
+ * How much finer the pattern is on the small pieces: at the size of the torso's, a whole glove
+ * would fall inside one patch and look plain.
+ */
+const FINER: Partial<Record<PieceKind, number>> = { hand: 2.2, foot: 1.5, hips: 1.8 };
+
 class Piece {
   private mirror: Matrix4 | null;
   private bone: number;
+  private finer: number;
   constructor(
     private out: Part[],
     private id: PieceId,
@@ -65,6 +72,7 @@ class Piece {
   ) {
     this.mirror = sideOf(id) === 'R' ? new Matrix4().makeScale(-1, 1, 1) : null;
     this.bone = BONES.indexOf(bone);
+    this.finer = FINER[kindOf(id)] ?? 1;
   }
   private add(role: Role, color: Color, geo: BufferGeometry, p?: Place) {
     let matrix = p ? place(p) : undefined;
@@ -73,11 +81,14 @@ class Piece {
   }
   /** In the piece's own pattern; `shade` darkens or lightens it. */
   paint(geo: BufferGeometry, p?: Place, shade = 1) {
+    const uv = this.finer === 1 ? null : geo.getAttribute('uv');
+    // Each part starts somewhere else in the pattern, so they don't all show the same patch.
+    if (uv) for (let i = 0, from = this.out.length * 0.13; i < uv.count; i++) uv.setXY(i, uv.getX(i) * this.finer + from, uv.getY(i) * this.finer + from * 0.7);
     this.add('paint', new Color(shade, shade, shade), geo, p);
   }
   /** In another piece's pattern (the pelvis belongs with the trousers). */
   paintAs(piece: PieceId, geo: BufferGeometry, shade = 1) {
-    this.paint(geo, undefined, shade);
+    this.add('paint', new Color(shade, shade, shade), geo);
     this.out[this.out.length - 1]!.piece = piece;
   }
   plain(color: string, geo: BufferGeometry, p?: Place) {

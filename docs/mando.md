@@ -43,7 +43,7 @@ La vista va a la mitad de velocidad sobre un rival. No mueve la mira sola. Se ac
 
 ### En los menús
 
-Cruceta o palanca izquierda para moverse, A para aceptar, B para volver y la palanca derecha para desplazarse. Sirve en el menú, la sala, la pausa, los ajustes, la tienda y al reaparecer. Quedan fuera el editor de mapas, que necesita ratón, y escribir texto, que necesita teclado.
+Cruceta o palanca izquierda para moverse, A para aceptar, B para volver y la palanca derecha para desplazarse. Las listas (modo, personas, arma) se abren con A y se cierran con B; izquierda y derecha las cambian sin abrirlas. El mapa se elige en una ventana que enseña el plano de cada uno. Los colores del personaje se ajustan con tres barras, porque la ventana de color del sistema solo atiende al ratón. Sirve en el menú, la sala, la pausa, los ajustes, la tienda y al reaparecer. Quedan fuera el editor de mapas, que necesita ratón, y escribir texto, que necesita teclado.
 
 ### Dónde está
 
@@ -52,6 +52,7 @@ Cruceta o palanca izquierda para moverse, A para aceptar, B para volver y la pal
 | `gamepad.ts` | Botones, ejes, nombres y ajustes guardados |
 | `padInput.ts` | Convierte el mando en lo que quiere el jugador |
 | `padMenu.ts` | Mueve el foco por los menús |
+| `../ui/Popup.vue`, `Choice.vue`, `MapPicker.vue`, `ColorField.vue` | Ventanas y listas que sirven con mando, teclado, ratón y táctil. No se usan los `<select>` del navegador: un mando no puede abrirlos |
 | `device.ts` | Qué se está usando, avisos y vibración |
 
 ## Pruebas

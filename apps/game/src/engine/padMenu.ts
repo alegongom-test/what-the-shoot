@@ -8,8 +8,9 @@ import { menuKeys, nextBox, Presses, type Box, type Dir, type MenuKey } from './
  * It works on any screen without it knowing. A few marks help:
  * - `data-pad-scope`: something on top of the rest; the focus stays inside. With the value `go`, A presses its main button without choosing it first.
  * - `data-pad-back` and `data-pad-menu`: what B and the pause button press.
+ * - `data-pad-step`: left and right change its value; it gets a `padstep` event with -1 or 1.
  */
-const FOCUSABLE = 'button:not(:disabled), input:not(:disabled):not([type=file]), select:not(:disabled)';
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled):not([type=file])';
 const FIRST_REPEAT = 0.38;
 const REPEAT = 0.11;
 
@@ -62,11 +63,8 @@ export function startPadMenu(): () => void {
         e.dispatchEvent(new Event('input', { bubbles: true }));
         return;
       }
-      if (e instanceof HTMLSelectElement) {
-        const i = e.selectedIndex + (up ? 1 : -1);
-        if (i < 0 || i >= e.options.length) return;
-        e.selectedIndex = i;
-        e.dispatchEvent(new Event('change', { bubbles: true }));
+      if (e.dataset.padStep !== undefined) {
+        e.dispatchEvent(new CustomEvent('padstep', { detail: up ? 1 : -1 }));
         return;
       }
     }

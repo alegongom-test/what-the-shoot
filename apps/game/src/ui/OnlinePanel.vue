@@ -3,9 +3,11 @@ import { modeById } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { link } from '../engine/link';
 import { settings } from '../settings';
+import Choice from './Choice.vue';
 
 /** Create a match with what's chosen in the menu, or join somebody else's. */
 defineProps<{ map: string }>();
+const PEOPLE = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, name: String(i + 1) }));
 const code = ref('');
 const s = link.state;
 const mode = computed(() => modeById(settings.mode));
@@ -38,7 +40,7 @@ onBeforeUnmount(() => clearInterval(timer));
         </span>
         <span class="dim">{{ settings.open ? 'Sale en la lista y puede entrar cualquiera.' : 'No sale en la lista: solo se entra con el código o el enlace.' }}</span>
       </div>
-      <label class="min">Personas para empezar<select v-model.number="settings.min"><option v-for="n in 8" :key="n" :value="n">{{ n }}</option></select></label>
+      <div class="min">Personas para empezar<Choice v-model="settings.min" label="Personas para empezar" :options="PEOPLE" /></div>
       <p class="dim">Empieza 10 segundos después de que todos estén listos.</p>
       <button class="primary" :disabled="s.status !== 'on'" @click="attempt(link.create())">Crear partida</button>
     </section>
