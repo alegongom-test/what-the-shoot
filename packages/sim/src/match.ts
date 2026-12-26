@@ -1,5 +1,6 @@
 import type { Team } from '@wts/maps';
 import { Bot, type BotLevel } from './bot';
+import { Chat } from './chat';
 import { foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
 import { Horde, POINTS, type HordeState } from './horde';
 import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, tollOf, type Form, type HuntState } from './props';
@@ -253,6 +254,8 @@ export type GameEvent =
   | { type: 'cramped' | 'dare'; player: string }
   | { type: 'whistle'; player: string; at: Vec3; forced: boolean }
   | { type: 'toll'; player: string; cost: number }
+  /** Somebody says one of the quick messages: see `heard`. */
+  | { type: 'say'; player: string; phrase: string }
   /** The doors of a lift open, or close to leave. */
   | { type: 'lift'; at: Vec3; arrives: boolean }
   | { type: 'end' };
@@ -306,6 +309,8 @@ export interface MatchOptions {
   /** Hide and seek: who hunts first or, when it's drawn, who has already been. */
   hunter?: string;
   been?: ReadonlySet<string>;
+  /** A stroll around the map while waiting: nobody can be hurt and nothing counts. */
+  calm?: boolean;
 }
 
 export class Match {
@@ -326,6 +331,8 @@ export class Match {
   /** Hide and seek: how it's going, and who runs it (not on a client's copy). */
   hunt: HuntState | null = null;
   readonly keeper: Hunt | null = null;
+  calm: boolean;
+  readonly chat: Chat;
   readonly zoneCount: number;
   time = 0;
   over = false;
@@ -353,6 +360,8 @@ export class Match {
     this.timeLimit = opts.timeLimit ?? this.mode.timeLimit;
     this.seed = opts.seed ?? 1;
     this.replica = !!opts.replica;
+    this.calm = !!opts.calm;
+    this.chat = new Chat(this);
     // An explosion would search a whole room at once.
     this.locked = new Set([...(opts.locked ?? []), ...(this.mode.hide ? [...WEAPONS.filter((w) => w.projectile).map((w) => w.id), ...THROWABLES.map((t) => t.id)] : [])]);
     this.rng = new Rng(this.seed);
@@ -363,8 +372,9 @@ export class Match {
       return { at: { ...n }, yaw: s.yaw, team: s.team };
     });
     if (!this.spawns.length) this.spawns = nav.mainNodes.filter((_, i) => i % 97 === 0).map((i) => ({ at: { ...nav.nodes[i]! }, yaw: 0 }));
-    this.pickups = this.mode.pickups ? map.pickups.filter((p) => !p.weapon || (!this.locked.has(p.weapon) && !this.mode.coop)).filter((p) => !this.mode.hide || p.kind === 'health' || p.kind === 'weapon').map((p) => ({ id: p.id, kind: p.kind, weapon: p.weapon, backIn: 0, ...at(p) })) : [];
+    this.pickups = this.mode.pickups && (!this.calm || this.replica) ? map.pickups.filter((p) => !p.weapon || (!this.locked.has(p.weapon) && !this.mode.coop)).filter((p) => !this.mode.hide || p.kind === 'health' || p.kind === 'weapon').map((p) => ({ id: p.id, kind: p.kind, weapon: p.weapon, backIn: 0, ...at(p) })) : [];
     this.zoneCount = map.zones.length;
+    if (this.calm) return;
     if (this.mode.id === 'zone' && map.zones.length) this.nextZone(ZONE_TIME);
     if (this.mode.coop) {
       if (!this.replica) this.brain = new Horde(this);
@@ -374,6 +384,15 @@ export class Match {
       if (!this.replica) this.keeper = new Hunt(this, opts.hunter, opts.been);
       this.hunt = this.keeper?.state ?? freshHunt();
     }
+  }
+
+  /** On a client's copy: the stroll is over and the match starts. */
+  rouse() {
+    this.calm = this.over = false;
+    this.time = 0;
+    for (const l of this.world.lifts) l.reset();
+    if (this.mode.coop) this.horde = { round: 0, phase: 'break', left: 0, foes: 0 };
+    if (this.mode.hide) this.hunt = freshHunt();
   }
 
   // ---------- players ----------
@@ -455,7 +474,7 @@ export class Match {
   }
 
   enemies(a: Player, b: Player) {
-    if (a === b || (a.decoyOf ?? a.id) === (b.decoyOf ?? b.id)) return false;
+    if (this.calm || a === b || (a.decoyOf ?? a.id) === (b.decoyOf ?? b.id)) return false;
     if (this.mode.coop) return !a.foe !== !b.foe;
     if (this.hunt) return a.team !== b.team;
     // In the chaos, one side can't tell who's who.
@@ -560,6 +579,7 @@ export class Match {
   step(dt = TICK) {
     if (this.over) return;
     this.time += dt;
+    const news = this.events.length;
     this.runLifts();
     this.settle();
     for (const p of this.players) {
@@ -601,7 +621,7 @@ export class Match {
           p.input = i;
           this.act(p, dt);
         }
-      if (p.alive && !p.decoyOf && p.down <= 0 && !(this.hunt && isProp(p))) this.collect(p);
+      if (p.alive && !p.decoyOf && p.down <= 0 && !this.calm && !(this.hunt && isProp(p))) this.collect(p);
     }
     for (const id of this.gone.splice(0)) this.remove(id);
     for (const p of this.players.filter((q) => q.decoyOf && !q.alive)) this.remove(p.id);
@@ -610,10 +630,11 @@ export class Match {
     this.stepProjectiles(dt);
     this.stepGadgets(dt);
     this.stepWeather(dt);
-    this.mode.tick?.(this, dt);
+    if (!this.calm) this.mode.tick?.(this, dt);
     this.brain?.tick(dt);
     this.keeper?.tick(dt);
-    this.checkEnd();
+    if (!this.calm) this.checkEnd();
+    this.chat.tick(news);
   }
 
   /** Foes to be taken away at the end of the step. */
@@ -653,6 +674,7 @@ export class Match {
   private act(p: Player, dt: number) {
     // On the ground one crawls and shoots, and that's all.
     if (p.down > 0) p.input = { ...p.input, crouch: true, jump: false, sprint: false, ads: false, grenade: false, knife: false, power: false, use: false };
+    if (this.calm) p.input = { ...p.input, fire: false, ads: false, grenade: false, knife: false, power: false };
     if (p.input.use && !p.prevUse && !this.replica) this.liftBy(p)?.lift.press(p, this.time);
     p.prevUse = p.input.use;
     if (this.hunt) return this.seek(p, dt);
@@ -1431,7 +1453,7 @@ export class Match {
   }
 
   damage(attacker: Player | null, victim: Player, amount: number, weapon: string, head: boolean, at: Vec3, dir: Vec3, blast = false) {
-    if (this.replica || !victim.alive || victim.down > 0 || this.over || (this.hunt && this.hunt.phase !== 'hunt')) return;
+    if (this.replica || this.calm || !victim.alive || victim.down > 0 || this.over || (this.hunt && this.hunt.phase !== 'hunt')) return;
     if (victim.protectedFor > 0 && attacker !== victim) {
       if (attacker) this.events.push({ type: 'block', attacker: attacker.id, victim: victim.id, at });
       return;

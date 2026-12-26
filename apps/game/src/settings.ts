@@ -27,6 +27,8 @@ export interface Settings {
   volume: number;
   quality: QualityId | 'auto';
   showFps: boolean;
+  /** Quick messages: reads them and may send them. */
+  chat: boolean;
   primary: string;
   secondary: string;
   /** Attachments of each weapon. */
@@ -71,6 +73,7 @@ const DEFAULTS: Settings = {
   volume: 0.7,
   quality: 'auto',
   showFps: false,
+  chat: true,
   primary: 'rifle',
   secondary: 'pistol',
   mods: {},

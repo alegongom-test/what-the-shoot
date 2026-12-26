@@ -8,6 +8,9 @@ export interface Listener {
   snapshot(s: Snapshot): void;
   join(p: RosterEntry): void;
   gone(id: string): void;
+  /** The wait is over and the match starts. */
+  go(): void;
+  say(from: string | null, phrase: string): void;
 }
 
 /** Address of the server: the one the page came from, unless the build says another. */
@@ -129,8 +132,13 @@ export class Link {
         s.wait = { people: m.people, startAt: m.left === null ? 0 : performance.now() + m.left * 1000 };
         s.people = m.people.map(({ id, name, team }) => ({ id, name, team }));
         break;
+      case 'say':
+        this.listener?.say(m.from, m.phrase);
+        break;
       case 'go':
         s.wait = null;
+        if (this.start) this.start.waiting = false;
+        this.listener?.go();
         this.count();
         break;
       case 'out':

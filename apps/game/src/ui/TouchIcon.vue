@@ -20,6 +20,7 @@ const D: Record<Icon, string> = {
   power: 'M13 2L5 14h6l-1 8 9-13h-6z',
   use: 'M8 10l4-5 4 5M8 14l4 5 4-5',
   shop: 'M3 4h3l2.5 11h9L20 7H7M10 19.5v.1M16.5 19.5v.1',
+  chat: 'M4 5h16v11h-9l-4 4v-4H4zM8 10.5v.1M12 10.5v.1M16 10.5v.1',
   pause: 'M8 5v14M16 5v14',
 };
 </script>

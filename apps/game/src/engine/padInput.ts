@@ -37,7 +37,12 @@ export interface PadContext {
   lift: boolean;
   /** There's a shop: the button of the found weapon opens it. */
   shop: boolean;
+  /** The quick messages are open: the D-pad goes over them, and jumping and crouching say one and close them. */
+  talk?: boolean;
 }
+
+/** Seconds: held for less, the button of the scores is for the messages. */
+const TAP = 0.25;
 
 type Held = 'fire' | 'jump' | 'reload' | 'grenade' | 'knife' | 'power' | 'use';
 const HELD: PadAction[] = ['fire', 'jump', 'reload', 'grenade', 'knife', 'power'];
@@ -48,6 +53,8 @@ export class PadInput {
   /** Buttons down and what they're doing, which may not be the usual. */
   private doing = new Map<PadAction, Held>();
   private running = false;
+  /** Seconds the button of the scores has been down. */
+  private scores = 0;
 
   constructor(private c: Controls) {}
 
@@ -55,6 +62,7 @@ export class PadInput {
   reset() {
     this.doing.clear();
     this.running = false;
+    this.scores = 0;
   }
 
   /**
@@ -63,7 +71,7 @@ export class PadInput {
    */
   update(p: PadState, s: PadSettings, dt: number, mine: boolean, ctx: PadContext, take: () => void): { pause: boolean } {
     const { c } = this;
-    const fresh = this.presses.poll(pressedCodes(p, s.axes), ctx.live);
+    let fresh = this.presses.poll(pressedCodes(p, s.axes), ctx.live);
     if (!ctx.live) {
       this.reset();
       return { pause: false };
@@ -74,6 +82,17 @@ export class PadInput {
       if (!fresh.length && !pushed) return { pause: false };
       this.reset();
       take();
+    }
+    if (ctx.talk) {
+      const std = p.mapping === 'standard';
+      const taken: [string, () => void][] = [
+        [std ? 'b12' : s.keys.weapon1, () => (c.talkMove -= 1)],
+        [std ? 'b13' : s.keys.weapon3, () => (c.talkMove += 1)],
+        [std ? 'b0' : s.keys.jump, () => (c.talkPick = true)],
+        [std ? 'b1' : s.keys.crouch, () => (c.talk = true)],
+      ];
+      for (const [code, f] of taken) if (fresh.includes(code)) f();
+      fresh = fresh.filter((f) => !taken.some(([code]) => code === f));
     }
     const hit = (a: PadAction) => fresh.includes(s.keys[a]);
     const down = (a: PadAction) => padDown(p, s.keys[a]);
@@ -118,7 +137,14 @@ export class PadInput {
       if (ctx.shop) c.shop = true;
       else c.slot = 2;
     }
-    c.scoreboard = down('scoreboard');
+    // A tap is for the messages; held, the scores.
+    if (hit('scoreboard')) this.scores = 1e-6;
+    else if (this.scores > 0 && down('scoreboard')) this.scores += dt;
+    else if (this.scores > 0) {
+      if (this.scores < TAP) c.talk = true;
+      this.scores = 0;
+    }
+    c.scoreboard = this.scores >= TAP;
     return { pause: hit('pause') };
   }
 }

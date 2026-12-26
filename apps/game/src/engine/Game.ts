@@ -5,7 +5,7 @@ import {
   autoQuality, Character, Disguises, drawnAt, Effects, fallRoom, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
 } from '@wts/render';
 import {
-  aimedThing, AMMO, BURST, chestAt, foeById, type FoeKind, eyeOf, forwardOf, heightOf, hidersFit, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, prepareMap, rayBody, RESPAWN, streakById, TICK, viewOf, weaponById, weaponName, FOES, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type Vec3,
+  aimedThing, AMMO, BURST, chestAt, foeById, type FoeKind, eyeOf, forwardOf, heightOf, hidersFit, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, prepareMap, rayBody, RESPAWN, streakById, TICK, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type Vec3,
 } from '@wts/sim';
 import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { reactive } from 'vue';
@@ -54,6 +54,13 @@ export interface Marker {
   y: number;
   color: string;
 }
+/** A quick message on screen. */
+export interface Said {
+  id: number;
+  name: string;
+  color: string;
+  text: string;
+}
 export interface Row {
   id: string;
   name: string;
@@ -68,6 +75,8 @@ export interface Row {
 const newHud = () => ({
   ready: false,
   paused: true,
+  /** Walking around while the match doesn't start. */
+  calm: false,
   /** Paused because the pad has gone away. */
   padLost: false,
   over: false,
@@ -110,6 +119,10 @@ const newHud = () => ({
   /** Points just earned. */
   gains: [] as { id: number; n: number }[],
   shop: false,
+  /** Quick messages: whether the list is open, the one the pad is on, and what has been said. */
+  talk: false,
+  talkAt: 0,
+  says: [] as Said[],
   /** Effects on the own player. */
   ills: [] as string[],
   /** 0…1: how blind a flashbang has left the player. */
@@ -272,13 +285,13 @@ export class Game {
     r.shadowMap.type = PCFShadowMap;
     r.autoClear = false;
     this.ratio = Math.min(devicePixelRatio, this.quality.pixelRatio);
-    this.view = new MapView(prepared.map, this.quality, !!this.match.hunt);
+    this.view = new MapView(prepared.map, this.quality, !!this.match.mode.hide);
     this.scene.add(this.view.root);
     this.light = new Lighting(r, this.scene, prepared.map.sky, this.quality, this.view.lamps, prepared.world.bounds);
     this.effects = new Effects(prepared.world, this.view, this.light, this.quality);
     this.pickups = new Pickups(this.match.pickups);
     this.scene.add(this.effects.root, this.pickups.root, this.zone.root, this.walls.root);
-    if (this.match.hunt) this.scene.add((this.disguises = new Disguises(this.view)).root);
+    if (this.match.mode.hide) this.scene.add((this.disguises = new Disguises(this.view)).root);
     for (const p of this.match.players) this.addActor(p);
     this.mine = this.actor(me.id)!;
     this.mine.body.object.visible = false;
@@ -357,7 +370,16 @@ export class Game {
       const pane = this.view.panes.get(id);
       if (pane) pane.visible = false;
     }
-    link.listener = { snapshot: (s) => this.handle(online.receive(s, performance.now() / 1000)), join: (p) => this.join(p), gone };
+    link.listener = { snapshot: (s) => this.handle(online.receive(s, performance.now() / 1000)), join: (p) => this.join(p), gone, go: () => this.begin(), say: (from, phrase) => this.hear(from ? (this.match.player(from) ?? null) : 'nameless', phrase) };
+    if (!this.match.calm) return;
+    if (now.waiting) link.send({ t: 'stroll' });
+    else this.begin();
+  }
+  /** The wait is over: everything starts from zero on the same map. */
+  private begin() {
+    this.online!.begin();
+    this.earned = null;
+    this.hud.calm = false;
   }
 
   /** Resolves when the first frame can be shown. */
@@ -379,7 +401,7 @@ export class Game {
   private warmUp() {
     const undo: (() => void)[] = [];
     // One of each of the undead: from then on, more of them cost next to nothing.
-    const horde = this.match.horde ? FOES.flatMap((f) => [0, 1, 2].slice(0, f.id === 'walker' ? 3 : f.id === 'runner' ? 2 : 1).map((n) => new Undead(f.id, n))) : [];
+    const horde = this.match.mode.coop ? FOES.flatMap((f) => [0, 1, 2].slice(0, f.id === 'walker' ? 3 : f.id === 'runner' ? 2 : 1).map((n) => new Undead(f.id, n))) : [];
     for (const u of horde) this.scene.add(u.object);
     for (const a of this.actors) {
       this.arm(a);
@@ -424,6 +446,7 @@ export class Game {
   /** Playing with the pad the mouse is free: a click or a key captures it again. */
   private wakeMouse() {
     const o = { signal: this.off.signal };
+    addEventListener('keydown', this.onDigit, { ...o, capture: true });
     const wake = () => {
       if (this.playing && !this.input!.locked) this.input!.lock().catch(() => {});
     };
@@ -453,24 +476,25 @@ export class Game {
     // Waiting to come back, it can still pause or look at the scores.
     const live = hud.ready && !hud.paused && !hud.over && !hud.shop && !device.busy;
     const { lift } = hud;
-    const { pause } = this.pad.update(p, settings.pad, dt, device.pad, { live, lift: !!lift && !lift.moving && (lift.inside || !lift.here), shop: !!hud.horde }, () => usePad(p));
+    const { pause } = this.pad.update(p, settings.pad, dt, device.pad, { live, lift: !!lift && !lift.moving && (lift.inside || !lift.here), shop: !!hud.horde, talk: hud.talk }, () => usePad(p));
     if (pause) this.pause();
     device.playing = this.playing;
   }
 
   /** Starts or resumes. Call it from a click or a touch. */
-  async play() {
+  async play(ready = true) {
     this.sound.unlock();
     if (this.hud.over) return;
     // Waiting to come back, the mouse is for choosing weapons.
     if (this.input && !device.pad && (this.me.alive || this.match.horde || this.match.hunt)) await this.input.lock();
     this.hud.paused = this.hud.padLost = false;
     const { online } = this.opts;
-    if (online && !this.online!.joined) online.link.send({ t: 'ready', loadout: { ...this.me.loadout } });
+    if (online && ready && (this.match.calm || !this.online!.joined)) online.link.send({ t: 'ready', loadout: { ...this.me.loadout } });
   }
   pause() {
     if (this.hud.over) return;
     this.hud.paused = true;
+    this.hud.talk = false;
     this.controls.release();
     this.input?.unlock();
   }
@@ -498,6 +522,48 @@ export class Game {
     this.hud.shop = false;
     this.controls.release();
     if (!this.hud.paused && !this.hud.over) this.capture();
+  }
+  // ---------- quick messages ----------
+  private pace = new Pace();
+  toggleTalk() {
+    const { hud } = this;
+    hud.talk = !hud.talk && this.playing && settings.chat;
+    hud.talkAt = 0;
+  }
+  /** What the keys and the pad ask about the list. */
+  private runTalk() {
+    const { hud, controls: c } = this;
+    if (c.talk) this.toggleTalk();
+    else if (hud.talk && c.talkPick) this.say(PHRASES[hud.talkAt]!.id);
+    else if (hud.talk && c.talkMove) hud.talkAt = (hud.talkAt + c.talkMove + PHRASES.length * 9) % PHRASES.length;
+    c.talk = c.talkPick = false;
+    c.talkMove = 0;
+    if (hud.talk && !this.playing) hud.talk = false;
+  }
+  /** With the list open, the numbers are for it and not for the weapons. */
+  private onDigit = (e: KeyboardEvent) => {
+    const n = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+    if (!n || !this.hud.talk || e.repeat) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    this.say(PHRASES[(Number(n[1]) + 9) % 10]!.id);
+  };
+  say(phrase: string) {
+    this.hud.talk = false;
+    // The server would ignore it anyway.
+    if (!this.pace.take(performance.now() / 1000)) return this.notice('Espera un momento', 'No se pueden mandar tantos mensajes seguidos');
+    if (this.online) return this.opts.online!.link.send({ t: 'say', phrase: phrase as (typeof PHRASES)[number]['id'] });
+    this.match.chat.say(this.me, phrase);
+    this.handle(this.match.drain());
+  }
+  private hear(by: Player | 'nameless' | null, phrase: string) {
+    const p = phraseById(phrase);
+    if (!p || !by || !settings.chat) return;
+    const { hud } = this;
+    const id = this.nextId++;
+    hud.says = [...hud.says.slice(-3), { id, text: p.text, ...(by === 'nameless' ? { name: 'Un objeto', color: '#9fe0b4' } : { name: by.name, color: this.color(by) }) }];
+    this.sound.chat();
+    setTimeout(() => (hud.says = hud.says.filter((s) => s.id !== id)), 7000);
   }
   buy(item: string) {
     if (this.online) this.opts.online!.link.send({ t: 'buy', item });
@@ -549,6 +615,7 @@ export class Game {
     this.last = now;
     this.measure(dt);
     this.readPad(dt);
+    this.runTalk();
     this.advance(dt);
     this.draw(dt);
   };
@@ -876,6 +943,12 @@ export class Game {
           sound.impact(e.at, false);
           effects.splat(e.at, e.gone ? 1.4 : 0.35, '#8a6a45');
           break;
+        case 'say': {
+          const by = this.match.player(e.player);
+          const how = by && heard(this.match, by, me, e.phrase);
+          if (how) this.hear(how === 'named' ? by : how, e.phrase);
+          break;
+        }
         case 'zone':
           this.notice('Nueva zona', 'Ve hacia la señal');
           break;
@@ -923,7 +996,7 @@ export class Game {
           const w = this.match.winners();
           hud.won = w.length ? w.includes(me.id) : null;
           hud.over = true;
-          hud.shop = false;
+          hud.shop = hud.talk = false;
           sound.fanfare(hud.won !== false && !hud.horde);
           this.controls.release();
           this.input?.unlock();
@@ -1360,6 +1433,7 @@ export class Game {
     hud.health = Math.ceil(me.health);
     hud.armor = Math.ceil(me.armor);
     hud.alive = me.alive;
+    hud.calm = match.calm;
     hud.respawnIn = Math.max(0, Math.ceil(me.respawnIn));
     hud.backIn = me.alive ? 0 : match.hunt ? hud.respawnIn : Math.max(0, Math.ceil(me.respawnIn - (RESPAWN.auto - RESPAWN.least)));
     hud.shielded = me.alive && me.protectedFor > 0;
