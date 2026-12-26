@@ -46,14 +46,14 @@ function reset() {
 
 <template>
   <Teleport to="body">
-    <div ref="area" class="editor" role="dialog" aria-label="Colocar los controles">
+    <div ref="area" class="editor" data-pad-scope role="dialog" aria-label="Colocar los controles">
       <div class="panel">
         <p><b>{{ BUTTONS[picked].name }}</b> <span class="dim">Arrastra cada control a su sitio.</span></p>
         <label>Tamaño<input v-model.number="size" type="range" :min="SIZE.min" :max="SIZE.max" step="0.05" /></label>
         <label>Opacidad de todos<input v-model.number="opacity" type="range" min="0.25" max="1" step="0.05" /></label>
         <div class="row">
           <button class="primary" @click="save">Guardar</button>
-          <button @click="emit('close')">Cancelar</button>
+          <button data-pad-back @click="emit('close')">Cancelar</button>
           <button @click="layout = mirror(layout)">Cambiar de mano</button>
           <button @click="reset">Restablecer</button>
         </div>

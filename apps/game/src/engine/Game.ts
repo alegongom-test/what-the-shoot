@@ -11,9 +11,11 @@ import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3,
 import { reactive } from 'vue';
 import { settings, verticalFov } from '../settings';
 import { Sound } from './audio';
-import { keysOf } from './bindings';
 import { Controls, DesktopInput } from './controls';
+import { device, hint, leavePad, onDevice, rumble, usePad } from './device';
+import { currentPad } from './gamepad';
 import type { Link } from './link';
+import { PadInput } from './padInput';
 
 export interface GameOptions {
   map: GameMap;
@@ -64,6 +66,8 @@ export interface Row {
 const newHud = () => ({
   ready: false,
   paused: true,
+  /** Paused because the pad has gone away. */
+  padLost: false,
   over: false,
   won: null as boolean | null,
   health: 100,
@@ -176,6 +180,8 @@ export class Game {
   readonly quality: Quality;
   readonly touch = isTouch();
   private input: DesktopInput | null = null;
+  private pad = new PadInput(this.controls);
+  private off = new AbortController();
   private renderer: WebGLRenderer;
   private scene = new Scene();
   private camera = new PerspectiveCamera(68, 1, 0.05, 420);
@@ -266,7 +272,14 @@ export class Game {
     this.look.yaw = me.yaw;
     this.step.y = me.y;
 
-    if (!this.touch) this.input = new DesktopInput(canvas, this.controls, () => this.pause());
+    if (!this.touch) {
+      this.input = new DesktopInput(canvas, this.controls, () => this.pause());
+      this.wakeMouse();
+    }
+    onDevice(() => {
+      this.pad.reset();
+      this.controls.release();
+    });
     this.sound.setVolume(settings.volume);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(canvas);
@@ -388,13 +401,55 @@ export class Game {
     if (document.hidden) this.pause();
   };
 
+  /** Whether the player is on the field, with nothing on top. */
+  private get playing() {
+    const { hud } = this;
+    return hud.ready && !hud.paused && !hud.over && !hud.shop && this.me.alive;
+  }
+  /** Playing with the pad the mouse is free: a click or a key captures it again. */
+  private wakeMouse() {
+    const o = { signal: this.off.signal };
+    const wake = () => {
+      if (this.playing && !this.input!.locked) this.input!.lock().catch(() => {});
+    };
+    this.canvas.addEventListener('mousedown', wake, o);
+    addEventListener('keydown', (e) => {
+      if (!this.playing || this.input!.locked || e.metaKey || /^F\d+$/.test(e.key)) return;
+      if (e.code === 'Escape') this.pause();
+      else {
+        e.preventDefault();
+        wake();
+      }
+    }, o);
+  }
+  private readPad(dt: number) {
+    const { hud } = this;
+    const p = currentPad();
+    device.playing = this.playing;
+    if (!p) {
+      if (!device.pad) return;
+      const was = !hud.paused && !hud.over;
+      leavePad();
+      if (!was) return;
+      this.pause();
+      hud.padLost = true;
+      return;
+    }
+    // Waiting to come back, it can still pause or look at the scores.
+    const live = hud.ready && !hud.paused && !hud.over && !hud.shop && !device.busy;
+    const { lift } = hud;
+    const { pause } = this.pad.update(p, settings.pad, dt, device.pad, { live, lift: !!lift && !lift.moving && (lift.inside || !lift.here), shop: !!hud.horde }, () => usePad(p));
+    if (pause) this.pause();
+    device.playing = this.playing;
+  }
+
   /** Starts or resumes. Call it from a click or a touch. */
   async play() {
     this.sound.unlock();
     if (this.hud.over) return;
     // Waiting to come back, the mouse is for choosing weapons.
-    if (this.input && (this.me.alive || this.match.horde)) await this.input.lock();
-    this.hud.paused = false;
+    if (this.input && !device.pad && (this.me.alive || this.match.horde)) await this.input.lock();
+    this.hud.paused = this.hud.padLost = false;
     const { online } = this.opts;
     if (online && !this.online!.joined) online.link.send({ t: 'ready', loadout: { ...this.me.loadout } });
   }
@@ -412,6 +467,7 @@ export class Game {
     this.controls.press('respawn', false);
   }
   private capture() {
+    if (device.pad) return;
     this.input?.lock().catch(() => this.pause());
   }
   /** What points buy: the mouse is needed there, and the match goes on. */
@@ -440,6 +496,9 @@ export class Game {
 
   dispose() {
     this.stopped = true;
+    this.off.abort();
+    onDevice(null);
+    device.playing = false;
     this.walls.dispose();
     if (this.opts.online) this.opts.online.link.listener = null;
     cancelAnimationFrame(this.raf);
@@ -473,6 +532,7 @@ export class Game {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.measure(dt);
+    this.readPad(dt);
     this.advance(dt);
     this.draw(dt);
   };
@@ -521,22 +581,23 @@ export class Game {
     this.handle(online.frame(performance.now() / 1000));
   }
 
-  /** Mouse or finger movement, recoil and its recovery. */
+  /** Mouse, finger or stick movement, recoil and its recovery. */
   private turn(dt: number) {
     const { me, look } = this;
     const t = this.controls.takeTurn();
     if (!me.alive) return;
-    let k = this.touch ? settings.touchSensitivity : settings.sensitivity;
+    const { pad } = device;
+    let k = pad ? settings.pad.sensitivity : this.touch ? settings.touchSensitivity : settings.sensitivity;
     // Same feel at any zoom.
     if (me.ads > 0) k *= 1 + ((this.zoomed() / verticalFov(settings.fov)) * settings.aimSensitivity - 1) * me.ads;
-    if (this.touch && settings.aimAssist && this.hud.onEnemy) k *= 0.5;
+    if (this.assisted && this.hud.onEnemy) k *= 0.5;
     if (me.slow > 0) {
       // Stunned: the view drifts by itself.
       look.yaw += Math.cos(this.clock * 2.1) * dt * 0.32;
       look.pitch += Math.sin(this.clock * 3.3) * dt * 0.2;
     }
     look.yaw = wrap(look.yaw - t.x * k);
-    look.pitch = clamp(look.pitch - t.y * k * (settings.invertY ? -1 : 1), -1.5, 1.5);
+    look.pitch = clamp(look.pitch - t.y * k * ((pad ? settings.pad.invertY : settings.invertY) ? -1 : 1), -1.5, 1.5);
     // The view comes back most of the way when the shooting stops.
     const back = 1 - Math.exp(-dt * (me.cooldown > 0 ? 1.5 : 8));
     look.pitch = clamp(look.pitch - this.recoil.pitch * back, -1.5, 1.5);
@@ -545,12 +606,17 @@ export class Game {
     this.recoil.yaw *= 1 - back;
   }
 
+  /** Thumbs get help to aim, unless the player doesn't want it. The mouse never does. */
+  private get assisted() {
+    return device.pad ? settings.pad.aimAssist : this.touch && settings.aimAssist;
+  }
+
   private readInput(): Input {
     const c = this.controls;
     const b = c.takeButtons();
     const i: Input = {
       ...idleInput(), ...b, forward: c.forward, right: c.right, yaw: this.look.yaw, pitch: this.look.pitch, crouch: c.crouch, sprint: c.sprint, slot: c.slot,
-      fire: b.fire || (this.touch && settings.autoFire && this.hud.onEnemy), ads: c.ads,
+      fire: b.fire || (this.touch && !device.pad && settings.autoFire && this.hud.onEnemy), ads: c.ads,
     };
     if (c.cycle) {
       const n = this.me.weapons.length;
@@ -669,6 +735,7 @@ export class Game {
           if (e.weapon === 'burst') sound.splat(e.at, false);
           const d = this.camera.position.distanceTo(tmp.set(e.at.x, e.at.y, e.at.z));
           this.shake = Math.min(1, this.shake + Math.max(0, 1 - d / 16) * 0.9);
+          if (d < 16) rumble(0.9 * (1 - d / 16), 0.4, 300);
           break;
         }
         case 'flash':
@@ -744,7 +811,7 @@ export class Game {
         }
         case 'cleared':
           sound.fanfare(true);
-          this.notice('Ronda superada', this.touch ? 'Gasta tus puntos en la tienda' : `Tienda: ${keysOf(settings.keys, 'shop').split(' o ')[0]}`, 4000);
+          this.notice('Ronda superada', hint('shop') ? `Tienda: ${hint('shop')}` : 'Gasta tus puntos en la tienda', 4000);
           break;
         case 'down': {
           const p = this.match.player(e.player);
@@ -817,6 +884,8 @@ export class Game {
     this.recoil.pitch += dp * 0.75;
     this.recoil.yaw += dy * 0.5;
     this.hands.fire(clamp(up / 0.018, 0.45, 1.5));
+    const force = clamp(up / 0.05, 0.15, 1);
+    rumble(force * 0.35, force * 0.7, 60 + force * 80);
   }
 
   private onHit(e: Extract<GameEvent, { type: 'hit' }>) {
@@ -830,6 +899,7 @@ export class Game {
     if (e.victim === me.id) {
       this.sound.hurt();
       this.shake = Math.min(1, this.shake + e.damage / 160);
+      rumble(0.4 + e.damage / 100, 0.5, 180);
       const from = e.attacker && e.attacker !== me.id ? this.match.player(e.attacker) : null;
       const at = from ?? e.at;
       const angle = wrap(Math.atan2(-(at.x - me.x), -(at.z - me.z)) - this.look.yaw);
@@ -1281,7 +1351,7 @@ export class Game {
       if (!q.alive || !match.enemies(me, q)) continue;
       const h = rayBody(o, d, q, 80);
       if (h && match.world.sees(o, { x: o.x + d.x * h.t, y: o.y + d.y * h.t, z: o.z + d.z * h.t })) return true;
-      if (!this.touch) continue;
+      if (!(device.pad ? this.assisted : this.touch)) continue;
       // Fingers are less precise: a bit around the body counts too.
       const c = chestAt(q);
       tmp.set(c.x, c.y, c.z);

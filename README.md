@@ -1,6 +1,6 @@
 # What the Shoot
 
-Juego de disparos en primera persona para el navegador, en ordenador y móvil, contra bots, en línea o en equipo contra no muertos, con editor de mapas propio.
+Juego de disparos en primera persona para el navegador, en ordenador y móvil, con teclado, pantalla táctil o mando, contra bots, en línea o en equipo contra no muertos, con editor de mapas propio.
 
 ```bash
 npm install
@@ -72,6 +72,8 @@ Todos se pueden cambiar en Ajustes: las teclas y botones del ratón en ordenador
 | Cambiar de arma | 1, 2, 3, Q o rueda | Botón |
 | Marcador, pausa | Tab, Esc | Botón de pausa |
 
+Con un mando de Xbox, PlayStation o compatible se juega y se manejan los menús sin tocar nada más: basta con pulsar un botón. Los botones, la sensibilidad y la ayuda de apuntado están en Ajustes > Mando, y los de serie en [docs/mando.md](docs/mando.md).
+
 Al caer se pueden cambiar las armas. A los 3 segundos se puede volver, con el botón o la tecla de saltar, y a los 10 se vuelve solo. Durante 1,5 segundos no se recibe daño, salvo que se ataque antes.
 
 ## Equipo
@@ -105,4 +107,4 @@ packages/render          Gráficos: personajes, armas, mapa, luces, efectos
 - **Objeto nuevo**: ficha en `packages/core/src/objects.ts` y modelo en `packages/three-builder/src/objects.ts`. Después, `npm run gen:hitboxes` para que las balas choquen con su forma.
 - **Pieza o estampado del personaje**: `packages/render/src/skin.ts`, `body.ts` y `patterns.ts`.
 
-Decisiones: [docs/plan.md](docs/plan.md). Mejoras hechas y pendientes: [docs/mejoras.md](docs/mejoras.md) y [docs/mando.md](docs/mando.md).
+Decisiones: [docs/plan.md](docs/plan.md). Mejoras hechas y pendientes: [docs/mejoras.md](docs/mejoras.md) y [docs/mando.md](docs/mando.md). Próximo modo: [docs/objetos.md](docs/objetos.md).

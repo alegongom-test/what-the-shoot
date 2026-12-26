@@ -3,8 +3,7 @@ import { TEAM_COLORS } from '@wts/render';
 import { modeById, throwableById, weaponById, weaponName, ZONE_TIME } from '@wts/sim';
 import { computed } from 'vue';
 import type { GameOptions, Hud } from '../engine/Game';
-import { isTouch } from '@wts/render';
-import { keyName } from '../engine/bindings';
+import { device, hint } from '../engine/device';
 import { settings } from '../settings';
 import Scoreboard from './Scoreboard.vue';
 import { weaponThumbs } from './thumbs';
@@ -12,17 +11,17 @@ import { weaponThumbs } from './thumbs';
 const props = defineProps<{ hud: Hud; options: GameOptions }>();
 const mode = computed(() => modeById(props.options.mode));
 const thumbs = weaponThumbs();
-const touch = isTouch();
-const weaponKey = (i: number) => keyName(settings.keys[(['weapon1', 'weapon2', 'weapon3'] as const)[i] ?? 'weapon1'].find(Boolean) ?? '');
-const powerKey = computed(() => keyName(settings.keys.power.find(Boolean) ?? ''));
-const useKey = computed(() => keyName(settings.keys.use.find(Boolean) ?? ''));
+/** On the pad, with a shop, the third weapon's button opens it. */
+const weaponKey = (i: number) => (device.pad && props.hud.horde && i > 1 ? '' : hint((['weapon1', 'weapon2', 'weapon3'] as const)[i] ?? 'weapon1'));
+const powerKey = computed(() => hint('power'));
+const useKey = computed(() => hint('use'));
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const def = computed(() => weaponById(props.hud.weapon));
 const ladder = computed(() => mode.value.loadout === 'ladder');
 const low = computed(() => props.hud.alive && props.hud.health <= 30);
 const mine = computed(() => props.hud.teams?.mine ?? 'a');
 const other = computed(() => (mine.value === 'a' ? 'b' : 'a'));
-const shopKey = computed(() => keyName(settings.keys.shop.find(Boolean) ?? ''));
+const shopKey = computed(() => hint('shop'));
 const zoneText = computed(() => {
   const z = props.hud.zone;
   if (!z) return '';
@@ -84,17 +83,17 @@ const zoneText = computed(() => {
       <template v-if="hud.lift.inside">
         <ol><li v-for="(f, i) in hud.lift.floors" :key="f" :class="{ at: i === hud.lift.at, pick: i === hud.lift.pick }">{{ f }}</li></ol>
         <p v-if="hud.lift.moving">{{ hud.lift.floors[hud.lift.pick] }}</p>
-        <p v-else><kbd v-if="!touch">{{ useKey }}</kbd>{{ hud.lift.pick >= 0 && hud.lift.floors.length > 2 ? 'Cambiar de planta' : 'Elegir planta' }}</p>
+        <p v-else><kbd v-if="useKey">{{ useKey }}</kbd>{{ hud.lift.pick >= 0 && hud.lift.floors.length > 2 ? 'Cambiar de planta' : 'Elegir planta' }}</p>
       </template>
       <p v-else-if="hud.lift.here">Ascensor abierto</p>
       <p v-else-if="hud.lift.called">El ascensor viene</p>
-      <p v-else><kbd v-if="!touch">{{ useKey }}</kbd>Llamar al ascensor</p>
+      <p v-else><kbd v-if="useKey">{{ useKey }}</kbd>Llamar al ascensor</p>
     </div>
 
     <div v-if="hud.horde && hud.alive && !hud.over" class="points">
       <b>{{ hud.horde.points }}</b><span>puntos</span>
       <TransitionGroup name="gain"><em v-for="g in hud.gains" :key="g.id">+{{ g.n }}</em></TransitionGroup>
-      <small v-if="!touch && !hud.shop && !hud.horde.down"><kbd>{{ shopKey }}</kbd> Tienda</small>
+      <small v-if="shopKey && !hud.shop && !hud.horde.down"><kbd>{{ shopKey }}</kbd> Tienda</small>
       <small v-if="hud.horde.spare">Segundo aliento</small>
     </div>
     <div v-if="hud.horde?.down && hud.alive && !hud.over" class="down" role="status">
@@ -114,7 +113,7 @@ const zoneText = computed(() => {
         <b>{{ hud.health }}</b>
       </div>
       <div class="ammo">
-        <ul v-if="hud.weapons.length > 1"><li v-for="(w, i) in hud.weapons" :key="i" :class="{ on: w.active }"><kbd v-if="!touch">{{ weaponKey(i) }}</kbd><img v-if="thumbs[w.id]" :src="thumbs[w.id]" :alt="w.name" /></li></ul>
+        <ul v-if="hud.weapons.length > 1"><li v-for="(w, i) in hud.weapons" :key="i" :class="{ on: w.active }"><kbd v-if="weaponKey(i)">{{ weaponKey(i) }}</kbd><img v-if="thumbs[w.id]" :src="thumbs[w.id]" :alt="w.name" /></li></ul>
         <div class="count" :class="{ empty: hud.mag <= Math.ceil(hud.magSize / 5) }">
           <span>{{ def.name }}<em v-if="hud.reloading"> · recargando</em></span>
           <b>{{ hud.mag }}</b><small>/ {{ hud.reserve ?? '∞' }}</small>
@@ -124,7 +123,7 @@ const zoneText = computed(() => {
       <ul v-if="hud.bank.length || hud.boosts.length || hud.ills.length" class="boosts">
         <li v-for="i in hud.ills" :key="i" class="bad">{{ i }}</li>
         <li v-for="b in hud.boosts" :key="b.id" :class="{ bad: b.bad }">{{ b.text }} <b>{{ b.left }}</b></li>
-        <li v-for="(b, i) in hud.bank" :key="`${b.id}${i}`" class="ready" :class="{ later: i }"><kbd v-if="!i && !touch">{{ powerKey }}</kbd>{{ b.name }}</li>
+        <li v-for="(b, i) in hud.bank" :key="`${b.id}${i}`" class="ready" :class="{ later: i }"><kbd v-if="!i && powerKey">{{ powerKey }}</kbd>{{ b.name }}</li>
       </ul>
     </template>
 

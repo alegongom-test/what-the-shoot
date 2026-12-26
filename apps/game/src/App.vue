@@ -2,13 +2,21 @@
 import { loadMap } from '@wts/maps';
 import type { MatchStart } from '@wts/net';
 import { MODES, type ModeId } from '@wts/sim';
-import { ref, shallowRef } from 'vue';
+import { onBeforeUnmount, onMounted, ref, shallowRef, watchEffect } from 'vue';
 import type { GameOptions } from './engine/Game';
+import { device } from './engine/device';
 import { link } from './engine/link';
+import { startPadMenu } from './engine/padMenu';
 import { character, loadout, settings } from './settings';
 import CharacterEditor from './ui/CharacterEditor.vue';
 import GameView from './ui/GameView.vue';
 import MainMenu from './ui/MainMenu.vue';
+
+let stopPad = () => {};
+onMounted(() => (stopPad = startPadMenu()));
+onBeforeUnmount(() => stopPad());
+// The focus is drawn thicker while it's moved with the pad.
+watchEffect(() => document.documentElement.classList.toggle('pad', device.pad));
 
 const screen = ref<'menu' | 'character' | 'game'>('menu');
 const options = shallowRef<GameOptions>();

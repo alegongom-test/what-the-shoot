@@ -11,7 +11,7 @@
 | Armas, de pistolas a lanzamisiles | 22 armas con accesorios y tres tipos de granada |
 | Varios modos de juego | Todos contra todos, por equipos, zona, carrera de armas, no muertos y práctica |
 | Asistencias | Cuentan desde 20 de daño en los 10 segundos anteriores a la baja, en todos los modos |
-| Controles configurables | Teclas y ratón en ordenador; posición, tamaño y opacidad en móvil |
+| Controles configurables | Teclas y ratón en ordenador; posición, tamaño y opacidad en móvil; botones y palancas en el mando |
 | Mapas cerrados con barreras naturales | Lomas, riscos o bosque alrededor de cada mapa, a elegir en el editor |
 | Aliados y enemigos | Se eligen por separado en los modos por equipos |
 | Armas y personajes que atravesaban paredes | El arma se recoge o se levanta según el hueco que haya, y los cuerpos caen hacia donde caben |
@@ -45,6 +45,6 @@
 
 1. Probar en teléfonos reales y ajustar los controles táctiles.
 2. Publicar el servidor y probar partidas reales por Internet.
-3. Arsenal, rachas, mapas grandes y no muertos: [mejoras.md](mejoras.md). Incluye jugar con mando: [mando.md](mando.md).
+3. Arsenal, rachas, mapas grandes y no muertos: [mejoras.md](mejoras.md). Incluye jugar con mando: [mando.md](mando.md). Modo siguiente: [objetos.md](objetos.md).
 4. Modelos de armas y personajes hechos con Blender o similar (GLB), con un acabado más detallado.
 5. Compartir mapas mediante un enlace.

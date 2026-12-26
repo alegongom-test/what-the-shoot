@@ -38,6 +38,10 @@ export interface PadSettings {
   /** Part of the stick's travel that does nothing, 0…0.4. */
   deadzone: number;
   invertY: boolean;
+  /** Aim and crouch: press once, or hold the button. */
+  toggleAim: boolean;
+  toggleCrouch: boolean;
+  /** Slows the view down over an enemy. */
   aimAssist: boolean;
   vibration: boolean;
   /** Names of the buttons: by what's connected, or a fixed one. */
@@ -54,6 +58,8 @@ export const DEFAULT_PAD: PadSettings = {
   sensitivity: 1,
   deadzone: 0.12,
   invertY: false,
+  toggleAim: false,
+  toggleCrouch: true,
   aimAssist: true,
   vibration: true,
   names: 'auto',
@@ -131,7 +137,7 @@ export function parsePad(saved: unknown): PadSettings {
   const out = structuredClone(DEFAULT_PAD);
   if (!saved || typeof saved !== 'object') return out;
   const o = saved as Record<string, unknown>;
-  for (const k of ['swap', 'invertY', 'aimAssist', 'vibration'] as const) if (typeof o[k] === 'boolean') out[k] = o[k];
+  for (const k of ['swap', 'invertY', 'toggleAim', 'toggleCrouch', 'aimAssist', 'vibration'] as const) if (typeof o[k] === 'boolean') out[k] = o[k];
   for (const [k, [a, b]] of Object.entries(PAD_LIMITS) as [keyof typeof PAD_LIMITS, readonly [number, number]][])
     if (Number.isFinite(o[k])) out[k] = Math.min(b, Math.max(a, o[k] as number));
   if (o.names === 'xbox' || o.names === 'playstation') out.names = o.names;

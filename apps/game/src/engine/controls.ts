@@ -1,5 +1,6 @@
 import { settings } from '../settings';
 import { actionOf, type Action, type Bindings } from './bindings';
+import { device, leavePad } from './device';
 
 type Button = 'fire' | 'jump' | 'reload' | 'grenade' | 'knife' | 'power' | 'use' | 'respawn';
 const NONE: Record<Button, boolean> = { fire: false, jump: false, reload: false, grenade: false, knife: false, power: false, use: false, respawn: false };
@@ -92,6 +93,7 @@ export class DesktopInput {
       if (!this.locked) return;
       // Some browsers report a wild jump right after locking.
       if (Math.abs(e.movementX) > 600 || Math.abs(e.movementY) > 600) return;
+      if (device.pad && Math.abs(e.movementX) + Math.abs(e.movementY) > 8) leavePad();
       c.look(e.movementX * RAD_PER_PIXEL, e.movementY * RAD_PER_PIXEL);
     }, o);
     const button = (e: MouseEvent, down: boolean) => {

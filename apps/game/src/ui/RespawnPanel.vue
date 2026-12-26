@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { Game } from '../engine/Game';
-import { actionOf, keysOf } from '../engine/bindings';
+import { actionOf } from '../engine/bindings';
+import { device, hint } from '../engine/device';
 import { settings } from '../settings';
 import Arsenal from './Arsenal.vue';
 
@@ -9,7 +10,8 @@ import Arsenal from './Arsenal.vue';
 const props = defineProps<{ game: Game; free: boolean }>();
 const hud = computed(() => props.game.hud);
 const horde = computed(() => !!hud.value.horde);
-const jump = computed(() => keysOf(settings.keys, 'jump').split(' o ')[0]);
+/** In the menus, the pad always accepts with the same button. */
+const jump = computed(() => (device.pad ? '' : hint('jump')));
 /** Whoever falls while shooting is still clicking: the first ones don't count. */
 const armed = ref(false);
 const timer = setTimeout(() => (armed.value = true), 450);
@@ -36,7 +38,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="respawn" :class="{ armed }">
+  <div class="respawn" :class="{ armed }" data-pad-scope="go">
     <h2 v-if="horde">Nadie ha llegado a tiempo</h2>
     <h2 v-else>{{ hud.killedBy ? `Te ha eliminado ${hud.killedBy}` : 'Has caído' }}</h2>
     <div v-if="free" class="panel">
@@ -46,7 +48,7 @@ onBeforeUnmount(() => {
     <button v-else class="primary back" :disabled="hud.backIn > 0" @click="game.comeBack()">
       {{ hud.backIn > 0 ? `Volver al campo de batalla en ${hud.backIn}` : 'Volver al campo de batalla' }}
     </button>
-    <p v-if="!horde">Vuelves sin pulsar nada en {{ hud.respawnIn }} s<template v-if="!game.touch"> · también con <b>{{ jump }}</b></template></p>
+    <p v-if="!horde">Vuelves sin pulsar nada en {{ hud.respawnIn }} s<template v-if="jump"> · también con <b>{{ jump }}</b></template></p>
     <button v-if="game.touch" class="ghost pause" @click="game.pause()">Pausa</button>
   </div>
 </template>

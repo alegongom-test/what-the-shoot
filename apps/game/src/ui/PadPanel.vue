@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watchEffect } from 'vue';
 import { bindPad, brandOf, currentPad, DEFAULT_PAD, movedAxis, PAD_ACTIONS, PAD_LIMITS, padName, padsAllowed, pressedCodes, sticks, type PadAction, type PadAxes } from '../engine/gamepad';
+import { device } from '../engine/device';
 import { settings } from '../settings';
 import PadDrawing from './PadDrawing.vue';
 
@@ -17,6 +18,9 @@ const message = ref('');
 const waiting = ref<{ action: PadAction; armed: boolean } | null>(null);
 const STICKS = ['Mueve hacia la derecha la palanca para andar', 'Ahora la misma, hacia abajo', 'Mueve hacia la derecha la palanca para mirar', 'Y la misma, hacia abajo'];
 const learning = ref<{ step: number; rest: number[] | null; got: string[] } | null>(null);
+
+// While it waits for a button, the pad doesn't move around the menu.
+watchEffect(() => (device.busy = !!waiting.value || !!learning.value));
 
 const brand = computed(() => (cfg.names === 'auto' ? (info.value?.brand ?? 'xbox') : cfg.names));
 const standard = computed(() => info.value?.standard ?? true);
@@ -108,6 +112,7 @@ onMounted(() => {
   if (allowed) read();
 });
 onBeforeUnmount(() => {
+  device.busy = false;
   removeEventListener('keydown', onKey, { capture: true });
   cancelAnimationFrame(frame);
 });
@@ -115,7 +120,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="pad">
-    <p class="note">Aún no se puede jugar con el mando. Aquí ya puedes probarlo y dejarlo a tu gusto: se guarda.</p>
+    <p class="note">Coge el mando cuando quieras: el juego cambia solo entre mando, teclado y pantalla táctil. En los menús, muévete con la cruceta o la palanca, acepta con {{ standard ? nameOf('b0') : nameOf(cfg.keys.jump) }} y vuelve con {{ standard ? nameOf('b1') : nameOf(cfg.keys.crouch) }}.</p>
     <section>
       <p v-if="!allowed" role="status">Este navegador no permite usar mandos, al menos en esta dirección. Prueba por HTTPS o en localhost.</p>
       <p v-else-if="!info" role="status"><b>Ningún mando detectado.</b> <span class="dim">Conéctalo por cable o Bluetooth y pulsa cualquier botón.</span></p>
@@ -136,7 +141,9 @@ onBeforeUnmount(() => {
       <label>Zona muerta <b>{{ pct(cfg.deadzone) }}</b><input v-model.number="cfg.deadzone" type="range" :min="PAD_LIMITS.deadzone[0]" :max="PAD_LIMITS.deadzone[1]" step="0.01" /><small>Súbela si la vista se mueve sola con la palanca suelta.</small></label>
       <label class="check"><input v-model="cfg.invertY" type="checkbox" /> Invertir el eje vertical</label>
       <label class="check"><input v-model="cfg.swap" type="checkbox" /> Andar con la derecha y mirar con la izquierda</label>
-      <label class="check"><input v-model="cfg.aimAssist" type="checkbox" /> Ayuda de apuntado</label>
+      <label class="check"><input v-model="cfg.aimAssist" type="checkbox" /> Ayuda de apuntado: la vista va más despacio sobre un rival</label>
+      <label class="check"><input v-model="cfg.toggleAim" type="checkbox" /> Apuntar con una pulsación (sin mantener)</label>
+      <label class="check"><input v-model="cfg.toggleCrouch" type="checkbox" /> Agacharse con una pulsación (sin mantener)</label>
       <div class="row">
         <label class="check"><input v-model="cfg.vibration" type="checkbox" /> Vibración</label>
         <button v-if="info?.vibrates && cfg.vibration" class="small" @click="rumble">Probar</button>
@@ -152,6 +159,7 @@ onBeforeUnmount(() => {
     <section>
       <h3>Botones</h3>
       <p class="dim">{{ info ? 'Elige una acción y pulsa el botón del mando. Al pulsar un botón se ilumina lo que hace.' : 'Conecta un mando para cambiarlos.' }}</p>
+      <p class="dim">Cerca de un ascensor, el botón de recargar lo llama o elige planta. Contra los no muertos, el del arma recogida abre la tienda.</p>
       <p v-if="message" class="ask" role="status">{{ message }}</p>
       <div class="keys">
         <button

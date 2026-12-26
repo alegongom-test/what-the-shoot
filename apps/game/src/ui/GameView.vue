@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { Game, type GameOptions } from '../engine/Game';
 import { loadout, settings } from '../settings';
 import { keysOf, type Action } from '../engine/bindings';
+import { device, hint as press, padHint } from '../engine/device';
 import Arsenal from './Arsenal.vue';
 import Hud from './Hud.vue';
 import RespawnPanel from './RespawnPanel.vue';
@@ -22,6 +23,16 @@ const started = ref(false);
 const showSettings = ref(false);
 const hint = ref('');
 const key = (...a: Action[]) => a.map((x) => keysOf(settings.keys, x).split(' o ')[0]).join(' ');
+/** What to press for each thing, on the keyboard or on the pad. */
+const help = computed(() => {
+  const { swap } = settings.pad;
+  const move: [string, string][] = device.pad ? [[swap ? 'Palanca der.' : 'Palanca izq.', 'moverse'], [swap ? 'Palanca izq.' : 'Palanca der.', 'mirar'], [press('fire'), 'disparar'], [press('ads'), 'apuntar']] : [[key('forward', 'left', 'back', 'right'), 'moverse']];
+  return [
+    ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('crouch'), 'agacharse'], [press('reload'), 'recargar'], [press('grenade'), 'granada'], [press('knife'), 'cuchillo'], [press('power'), 'recompensa'],
+    ...(props.options.map.lifts.length ? [[press('use'), 'ascensor']] : []), ...(mode.value.coop ? [[press('shop'), 'tienda']] : []),
+    [device.pad ? press('next') : key('weapon1', 'weapon2', 'weapon3'), device.pad ? 'cambiar de arma' : 'armas'], [press('scoreboard'), 'marcador'], ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
+  ];
+});
 const wait = computed(() => props.options.online?.link.state.wait);
 const ready = computed(() => !!wait.value?.people.find((p) => p.id === props.options.online!.link.state.id)?.ready);
 const mode = computed(() => modeById(props.options.mode));
@@ -84,26 +95,27 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
     <canvas ref="canvas" />
     <template v-if="game && hud?.ready">
       <Hud v-if="started && !wait" :hud="hud" :options="options" />
-      <div v-if="wait && !hud.paused" class="waiting"><WaitStatus big /><p v-if="!game.touch" class="dim">Esc para ver la sala</p></div>
-      <TouchControls v-if="game.touch && !hud.paused && !hud.over && hud.alive && !hud.shop" :game="game" />
+      <div v-if="wait && !hud.paused" class="waiting"><WaitStatus big /><p v-if="device.pad || !game.touch" class="dim">{{ device.pad ? padHint('pause') : 'Esc' }} para ver la sala</p></div>
+      <TouchControls v-if="game.touch && !device.pad && !hud.paused && !hud.over && hud.alive && !hud.shop" :game="game" />
       <ShopPanel v-if="hud.shop && hud.alive && !hud.paused && !hud.over" :game="game" />
       <RespawnPanel v-if="started && !wait && !hud.alive && !hud.paused && !hud.over" :game="game" :free="free" />
-      <Scoreboard v-if="hud.over" class="end" :hud="hud" :mode="mode">
+      <Scoreboard v-if="hud.over" class="end" data-pad-scope :hud="hud" :mode="mode">
         <div class="buttons">
           <button v-if="!options.online" class="primary" @click="emit('again')">Otra partida</button>
           <button @click="emit('leave')">Menú</button>
         </div>
         <RoomPanel v-if="options.online" />
       </Scoreboard>
-      <div v-else-if="hud.paused" class="pause">
+      <div v-else-if="hud.paused" class="pause" data-pad-scope>
         <div class="box">
           <h2>{{ started && !wait ? (options.online ? 'Menú' : 'Pausa') : options.map.name }}</h2>
+          <p v-if="hud.padLost" class="hint" role="status">El mando se ha desconectado. Vuelve a conectarlo y pulsa un botón, o sigue sin él.</p>
           <p v-if="started && options.online && !wait" class="dim">La partida sigue mientras tanto.</p>
           <p v-if="!started || wait" class="dim">{{ mode.name }}. {{ mode.description }}</p>
           <div class="buttons">
-            <button class="primary big" @click="play">{{ wait ? (ready ? 'Volver' : 'Listo') : started ? 'Seguir' : game.touch ? 'Toca para empezar' : 'Empezar' }}</button>
+            <button class="primary big" data-pad-menu :data-pad-back="started && !showSettings ? '' : null" @click="play">{{ wait ? (ready ? 'Volver' : 'Listo') : started ? 'Seguir' : game.touch && !device.pad ? 'Toca para empezar' : 'Empezar' }}</button>
             <button v-if="ready" @click="options.online!.link.send({ t: 'unready' })">Ya no estoy listo</button>
-            <button @click="showSettings = !showSettings">Ajustes</button>
+            <button :data-pad-back="showSettings ? '' : null" @click="showSettings = !showSettings">Ajustes</button>
             <button @click="emit('leave')">{{ started || options.online ? 'Salir de la partida' : 'Volver' }}</button>
           </div>
           <p v-if="hint" class="hint" role="status">{{ hint }}</p>
@@ -115,7 +127,7 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
               <small v-if="started && !wait">Los cambios llegan al reaparecer.</small>
             </div>
             <Scoreboard v-if="started && !wait" :hud="hud" :mode="mode" plain />
-            <p v-else-if="!game.touch" class="keys"><b>{{ key('forward', 'left', 'back', 'right') }}</b> moverse · <b>{{ key('sprint') }}</b> correr · <b>{{ key('jump') }}</b> saltar · <b>{{ key('crouch') }}</b> agacharse · <b>{{ key('reload') }}</b> recargar · <b>{{ key('grenade') }}</b> granada · <b>{{ key('knife') }}</b> cuchillo · <b>{{ key('power') }}</b> recompensa<template v-if="options.map.lifts.length"> · <b>{{ key('use') }}</b> ascensor</template><template v-if="mode.coop"> · <b>{{ key('shop') }}</b> tienda</template> · <b>{{ key('weapon1', 'weapon2', 'weapon3') }}</b> armas · <b>{{ key('scoreboard') }}</b> marcador</p>
+            <p v-else-if="device.pad || !game.touch" class="keys"><template v-for="([k, what], i) in help" :key="what">{{ i ? ' · ' : '' }}<b>{{ k }}</b> {{ what }}</template></p>
           </template>
         </div>
       </div>

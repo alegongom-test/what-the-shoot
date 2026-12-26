@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { EXTRAS, MOD_PRICE, MOD_SLOTS, modsForSale, noSale, priceOf, weaponsForSale, type WeaponClass } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
-import { actionOf, keysOf } from '../engine/bindings';
+import { actionOf } from '../engine/bindings';
+import { device, hint } from '../engine/device';
 import type { Game } from '../engine/Game';
 import { settings } from '../settings';
 import { weaponThumbs } from './thumbs';
@@ -56,13 +57,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="shop" role="dialog" aria-label="Tienda">
+  <div class="shop" data-pad-scope role="dialog" aria-label="Tienda">
     <header>
       <div class="tabs" role="group" aria-label="Qué comprar">
         <button v-for="[id, name] in TABS" :key="id" :class="{ on: tab === id }" :aria-pressed="tab === id" @click="tab = id">{{ name }}</button>
       </div>
       <p class="points"><b>{{ points }}</b> puntos</p>
-      <button class="close" @click="game.closeShop()">Cerrar<small v-if="!game.touch" style="margin-left: 0.4em">{{ keysOf(settings.keys, 'shop').split(' o ')[0] }}</small></button>
+      <button class="close" data-pad-back data-pad-menu @click="game.closeShop()">Cerrar<small v-if="!device.pad && hint('shop')" style="margin-left: 0.4em">{{ hint('shop') }}</small></button>
     </header>
     <div class="body">
       <div v-if="tab === 'basic'" class="cards">

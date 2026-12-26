@@ -1,6 +1,6 @@
 # Plan: arsenal, rachas, mapas grandes y no muertos
 
-Estado: terminadas todas las fases menos la 2, jugar con mando, que se dejó para el final.
+Estado: terminadas todas las fases. Lo siguiente es el modo Objetos: [objetos.md](objetos.md).
 
 ## Orden
 
@@ -11,7 +11,7 @@ Estado: terminadas todas las fases menos la 2, jugar con mando, que se dejó par
 | 4. Rachas | Mejoras por bajas seguidas | Aprovecha los efectos de estado de las granadas |
 | 5. Mapas grandes | Ascensores y tres mapas | Hay que medir el rendimiento antes de la fase 6 |
 | 6. No muertos | Cooperativo de hasta 10 personas, con jefes | Usa todo lo anterior |
-| 2. Jugar con mando (pendiente) | Lo que falta de [mando.md](mando.md) | Se dejó para el final |
+| 2. Jugar con mando | [mando.md](mando.md) | Se dejó para el final |
 
 ## Fase 1. Arreglos y combate básico (hecha)
 
@@ -19,7 +19,7 @@ Estado: terminadas todas las fases menos la 2, jugar con mando, que se dejó par
 - **Partidas privadas.** Al crear la partida se elige **Pública** o **Privada**. En las privadas solo se entra con el código o el enlace, y la sala lo indica.
 - **Protección al renacer.** 1,5 segundos. Se ve un halo azul en el personaje, hay un aviso en pantalla y suena distinto al darle. Se pierde al disparar, lanzar una granada o usar el cuchillo.
 - **Espera de 10 segundos.** Se eligen armas para esa misma vuelta. A los 3 segundos se activa **Volver al campo de batalla** (o la tecla de saltar) y a los 10 se vuelve solo. En carrera de armas no se eligen armas. Los bots vuelven entre 3 y 6 segundos, para que los mapas no se queden vacíos.
-- **Cuchillo.** Tecla V o botón en móvil, sin cambiar de arma. 50 de daño, 1,8 m de alcance y 0,6 ataques por segundo. No atraviesa paredes. En el mando tiene asignado pulsar la palanca derecha, que funcionará con la fase 2.
+- **Cuchillo.** Tecla V o botón en móvil, sin cambiar de arma. 50 de daño, 1,8 m de alcance y 0,6 ataques por segundo. No atraviesa paredes. En el mando, pulsar la palanca derecha.
 
 ## Fase 3. Arsenal (hecha)
 

@@ -115,14 +115,14 @@ onBeforeUnmount(() => {
     </footer>
 
     <div v-if="showSettings" class="veil" @click.self="showSettings = false" @keydown.esc="showSettings = false">
-      <div class="sheet" role="dialog" aria-label="Ajustes">
-        <div class="top"><h2>Ajustes</h2><button @click="showSettings = false">Cerrar</button></div>
+      <div class="sheet" data-pad-scope role="dialog" aria-label="Ajustes">
+        <div class="top"><h2>Ajustes</h2><button data-pad-back @click="showSettings = false">Cerrar</button></div>
         <SettingsPanel />
       </div>
     </div>
     <div v-if="showOnline" class="veil" @click.self="showOnline = false" @keydown.esc="showOnline = false">
-      <div class="sheet" role="dialog" aria-label="Jugar online">
-        <div class="top"><h2>Jugar online</h2><button @click="showOnline = false">Cerrar</button></div>
+      <div class="sheet" data-pad-scope role="dialog" aria-label="Jugar online">
+        <div class="top"><h2>Jugar online</h2><button data-pad-back @click="showOnline = false">Cerrar</button></div>
         <OnlinePanel :map="map?.name ?? ''" />
       </div>
     </div>

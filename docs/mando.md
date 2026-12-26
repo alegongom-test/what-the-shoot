@@ -1,6 +1,6 @@
-# Plan: jugar con mando
+# Jugar con mando
 
-Estado: el menú de configuración (paso 2) está hecho, en Ajustes > Mando. Falta que el mando sirva para jugar.
+Estado: hecho. Falta probarlo con mandos reales.
 
 ## Es posible
 
@@ -17,47 +17,45 @@ Los navegadores leen mandos con la Gamepad API. Los de Xbox y PlayStation (DualS
 | Moverse, mirar | Palanca izquierda, derecha | Igual |
 | Disparar, apuntar | RT, LT | R2, L2 |
 | Saltar, agacharse | A, B | ✕, ○ |
-| Recargar, cambiar de arma | X, Y | □, △ |
-| Granada | RB | R1 |
+| Recargar, arma siguiente, anterior | X, Y, LB | □, △, L1 |
+| Granada, cuchillo | RB, pulsar la palanca derecha | R1, R3 |
 | Correr | Pulsar la palanca izquierda | L3 |
-| Armas directas | Cruceta | Cruceta |
+| Armas directas | Cruceta arriba, derecha y abajo | Igual |
+| Usar recompensa | Cruceta izquierda | Igual |
 | Marcador, pausa | Vista, Menú | Create, Options |
 
-## Pasos
+## Cómo funciona (hecho)
 
-### 1. Jugar
+### En la partida
 
-- `engine/gamepad.ts`: lee el mando en cada imagen y escribe en `Controls`, igual que hacen ya el teclado y los botones táctiles. La simulación y las partidas en línea no cambian.
+- El juego cambia solo entre mando, teclado y pantalla táctil, según lo último que se use. Los avisos muestran el botón que toca (A o ✕) y en móvil se ocultan los botones táctiles.
+- Se empieza y se sigue con un botón, sin capturar el ratón. Un clic o una tecla lo vuelve a capturar.
 - Zona muerta y curva en las palancas, para apuntar fino cerca del centro.
-- Empezar y seguir con un botón, sin capturar el ratón.
-- Cambio automático entre teclado y mando según lo último que se use.
-- Si el mando se desconecta, pausa.
+- Correr: se pulsa la palanca una vez y dura hasta soltarla.
+- Agacharse es con una pulsación y apuntar, manteniendo. Las dos cosas se pueden cambiar.
+- Botones con doble uso, porque no quedan libres: recargar llama al ascensor cuando se está cerca, y en No muertos el del arma recogida (cruceta abajo) abre la tienda. Allí se cambia de arma con Y y LB.
+- Vibra al disparar, al recibir daño y con las explosiones cercanas, donde el navegador lo admite.
+- Si el mando se desconecta, la partida se pausa y avisa.
 
-### 2. Configurar (hecho)
+### Ayuda de apuntado
 
-- Sección «Mando» en Ajustes: reasignar botones con el mismo sistema que las teclas, sensibilidad, zona muerta, invertir el eje, cambiar las palancas de lado y vibración.
-- Nombres de botones según el mando (A o ✕). En las ayudas de la partida llegarán con el paso 1.
-- Dibujo del mando que se ilumina con lo que se pulsa, y asistente para asignar las palancas.
-- Pulsar la palanca derecha es el cuchillo. La cruceta izquierda queda para las recompensas.
+La vista va a la mitad de velocidad sobre un rival. No mueve la mira sola. Se activa o desactiva en Ajustes > Mando, y también vale en línea. La de la pantalla táctil es otra opción, en Ajustes > General. De serie, las dos están activadas.
 
-- Falta decidir el botón de la tienda del modo No muertos. El ascensor puede usar el de recargar cuando se está cerca.
+### En los menús
 
-### 3. Que se juegue bien
+Cruceta o palanca izquierda para moverse, A para aceptar, B para volver y la palanca derecha para desplazarse. Sirve en el menú, la sala, la pausa, los ajustes, la tienda y al reaparecer. Quedan fuera el editor de mapas, que necesita ratón, y escribir texto, que necesita teclado.
 
-- Ayuda de apuntado: reutiliza la del móvil, que frena la vista sobre un rival, ajustada a la palanca.
-- Vibración al disparar y al recibir daño, donde el navegador la admita.
+### Dónde está
 
-### 4. Menús con el mando
-
-- Mover el foco con la cruceta, aceptar con A y volver con B, en el menú, la sala y la pausa. El editor de mapas se queda con ratón.
+| Fichero de `apps/game/src/engine` | Qué hace |
+| --- | --- |
+| `gamepad.ts` | Botones, ejes, nombres y ajustes guardados |
+| `padInput.ts` | Convierte el mando en lo que quiere el jugador |
+| `padMenu.ts` | Mueve el foco por los menús |
+| `device.ts` | Qué se está usando, avisos y vibración |
 
 ## Pruebas
 
-- Automáticas: un mando simulado para la zona muerta, la reasignación, las pulsaciones cortas y la desconexión.
-- A mano: hace falta un mando real de cada tipo. La vibración y la disposición de los botones no se pueden dar por buenas sin él.
-
-## Por decidir
-
-1. **Ayuda de apuntado en línea.** Propuesta: activa con mando, como ya lo está en móvil. Sin ella, quien juega con mando sale perdiendo frente al ratón.
-2. **Alcance de la primera entrega.** Propuesta: pasos 1, 2 y 3 juntos, y los menús después.
-3. **Mandos disponibles para probar.** De ellos depende cuáles se dan por comprobados.
+- Automáticas: zona muerta, reasignación, pulsaciones cortas, cambio de dispositivo, botones con doble uso y movimiento por los menús.
+- En Chrome, con un mando simulado: menús, partida, tienda, muerte, desconexión y vuelta al teclado.
+- **Falta con mandos reales:** la sensibilidad, la vibración y la disposición de botones de cada modelo, en ordenador y en móvil.

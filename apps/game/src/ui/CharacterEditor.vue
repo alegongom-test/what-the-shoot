@@ -104,7 +104,7 @@ const active = (p: PieceId) => selected.value === p || (both.value && twinOf(p) 
       <CharacterPreview :skin="skin" :weapon="settings.primary" :selected="isWeapon ? null : (selected as PieceId)" pick @select="selected = $event" />
       <p class="hint">Toca una pieza para editarla · arrastra para girar · rueda o pellizco para acercar</p>
       <div class="bar">
-        <button class="ghost" @click="$emit('close')">← Volver</button>
+        <button class="ghost" data-pad-back @click="$emit('close')">← Volver</button>
         <input v-model="character.skin.name" class="name" maxlength="40" aria-label="Nombre del personaje" />
         <button class="ghost" :disabled="!undo.length" @click="back">Deshacer</button>
       </div>
