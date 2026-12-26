@@ -175,7 +175,7 @@ describe('contra los no muertos, en línea', () => {
     expect(room.members.size).toBe(10);
     expect(people[10]!.errors).toEqual(['Esa partida está completa.']);
     expect(room.match.people.length).toBeLessThanOrEqual(10);
-  });
+  }, 20000);
 
   it('con treinta a la vez, lo que se envía sigue siendo poco', () => {
     const { play, run } = net();

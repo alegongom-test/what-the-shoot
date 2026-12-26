@@ -116,4 +116,4 @@ packages/render          Gráficos: personajes, armas, mapa, luces, efectos
 - **Objeto nuevo**: ficha en `packages/core/src/objects.ts` y modelo en `packages/three-builder/src/objects.ts`. Después, `npm run gen:hitboxes` para que las balas choquen con su forma.
 - **Pieza o estampado del personaje**: `packages/render/src/skin.ts`, `body.ts` y `patterns.ts`.
 
-Decisiones: [docs/plan.md](docs/plan.md). Mejoras hechas y pendientes: [docs/mejoras.md](docs/mejoras.md) y [docs/mando.md](docs/mando.md). Modo Objetos: [docs/objetos.md](docs/objetos.md).
+Decisiones: [docs/plan.md](docs/plan.md). Mejoras hechas y pendientes: [docs/mejoras.md](docs/mejoras.md) y [docs/mando.md](docs/mando.md). Modo Objetos: [docs/objetos.md](docs/objetos.md). Escenario destructible, sin empezar: [docs/destruccion.md](docs/destruccion.md).

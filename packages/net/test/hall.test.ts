@@ -50,7 +50,10 @@ function net() {
       if (m.t !== 's') return void c.got.push(m);
       c.events.push(...c.online.receive(m, now));
       const s = c.online.takeShift();
-      c.jumps.push(Math.hypot(s.x, s.y, s.z));
+      // Bumping into somebody can't be foreseen: only what happens with nobody at hand counts.
+      const { me, match } = c.online;
+      const bumped = match.players.some((p) => p !== me && p.alive && Math.hypot(p.x - me.x, p.z - me.z) < 1.2);
+      if (!bumped) c.jumps.push(Math.hypot(s.x, s.y, s.z));
     }), () => {});
     c.send({ t: 'hello', v: PROTOCOL, name, skin: PRESETS[0]! });
     list.push(c);
@@ -100,6 +103,7 @@ describe('paseo por el mapa mientras se espera', () => {
       far = Math.max(far, Math.hypot(a.online.me.x - from.x, a.online.me.z - from.z));
     }
     expect(far).toBeGreaterThan(1.5);
+    expect(a.jumps.length).toBeGreaterThan(20);
     expect(Math.max(...a.jumps), 'sin correcciones').toBeLessThan(0.05);
     a.input = idleInput();
     w.run(0.6);

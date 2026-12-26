@@ -30,6 +30,9 @@
 8. **Sin conexión, todo o nada.** El navegador guarda el juego y el editor completos. Con conexión pide antes la página al servidor, para recibir las versiones nuevas.
 9. **Mensajes fijos en lugar de escribir.** Se mandan con una tecla, no hay que moderarlos y el servidor decide a quién le llega cada uno, sin decir desde dónde. Una persona puede mandar 4 cada 12 segundos; entre todos los bots, uno cada 7, salvo que contesten a alguien.
 10. **El cierre del mapa se calcula a partir del plano**, así que también lo tienen los mapas ya hechos.
+11. **Lo que se ve es lo que choca.** `packages/render/test/solid.test.ts` recorre cada mapa incluido y compara lo dibujado con lo sólido desde todas partes. Un muro que se ve y se atraviesa, o un techo que falta, hace fallar la prueba.
+12. **Las escaleras son un bloque macizo.** No se pasa por debajo, y el hueco del piso de arriba tiene barandilla sólida. Los bots y los no muertos solo entran por el pie o por arriba, nunca por un lado.
+13. **Los bots saltan y se agachan; los no muertos, no.** Las rutas marcan qué pasos exigen un salto y solo los usa quien puede darlo. En No muertos, nadie salta las vallas ni las barandillas, para que no haya sitios a los que no lleguen los jefes.
 
 ## Límites conocidos
 
@@ -47,5 +50,6 @@
 1. Probar en teléfonos reales y ajustar los controles táctiles.
 2. Publicar el servidor y probar partidas reales por Internet.
 3. Arsenal, rachas, mapas grandes y no muertos: [mejoras.md](mejoras.md). Incluye jugar con mando: [mando.md](mando.md). Modo Objetos: [objetos.md](objetos.md).
-4. Modelos de armas y personajes hechos con Blender o similar (GLB), con un acabado más detallado.
-5. Compartir mapas mediante un enlace.
+4. Romper partes del escenario: plan y decisiones pendientes en [destruccion.md](destruccion.md).
+5. Modelos de armas y personajes hechos con Blender o similar (GLB), con un acabado más detallado.
+6. Compartir mapas mediante un enlace.
