@@ -18,7 +18,7 @@ export const PAD_ACTIONS = {
   weapon1: 'Arma principal',
   weapon2: 'Arma secundaria',
   weapon3: 'Arma recogida',
-  scoreboard: 'Marcador',
+  scoreboard: 'Marcador (mantener) y mensajes (tocar)',
   pause: 'Pausa',
 } as const;
 export type PadAction = keyof typeof PAD_ACTIONS;

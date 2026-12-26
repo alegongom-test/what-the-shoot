@@ -34,7 +34,7 @@ const zoneText = computed(() => {
 </script>
 
 <template>
-  <div class="hud">
+  <div class="hud" :class="{ calm: hud.calm }">
     <div v-if="hud.blind" class="blind" :class="{ soft: settings.softFlash }" :style="{ opacity: hud.blind }" />
     <div class="danger" :class="{ on: low }" />
 
@@ -405,6 +405,10 @@ const zoneText = computed(() => {
 }
 .hud > * {
   position: absolute;
+}
+/* Waiting for the match there's nothing to count: only what helps to walk around. */
+.hud.calm > :not(.cross, .lift, .marker, .notice, .fps) {
+  display: none;
 }
 .blind {
   inset: 0;

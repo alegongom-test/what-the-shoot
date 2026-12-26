@@ -37,7 +37,7 @@ export class OnlineMatch {
     private send: (inputs: number[][]) => void,
   ) {
     this.prepared = prepareMap(start.map);
-    this.match = new Match(this.prepared, { mode: start.setup.mode, seed: start.seed, replica: true, locked: start.locked });
+    this.match = new Match(this.prepared, { mode: start.setup.mode, seed: start.seed, replica: true, locked: start.locked, calm: start.waiting });
     this.me = this.match.add({ id, name, loadout: { ...DEFAULT_LOADOUT } });
     for (const p of start.players) this.join(p);
     for (const pane of start.panes) this.match.world.breakPane(pane);
@@ -59,6 +59,19 @@ export class OnlineMatch {
   }
   leave(id: string) {
     if (id !== this.me.id) this.match.remove(id);
+  }
+
+  /** The wait is over: the match starts from zero, on the same map. */
+  begin() {
+    this.match.rouse();
+    this.match.drain();
+    this.joined = false;
+    this.pending = [];
+    this.unsent = [];
+    this.snaps = [];
+    this.later = [];
+    this.offset = null;
+    this.view = 0;
   }
 
   /** Plays one step of the own player and sends it. */

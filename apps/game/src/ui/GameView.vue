@@ -6,6 +6,7 @@ import { loadout, settings } from '../settings';
 import { keysOf, type Action } from '../engine/bindings';
 import { device, hint as press, padHint } from '../engine/device';
 import Arsenal from './Arsenal.vue';
+import ChatPanel from './ChatPanel.vue';
 import Hud from './Hud.vue';
 import RespawnPanel from './RespawnPanel.vue';
 import RoomPanel from './RoomPanel.vue';
@@ -30,12 +31,12 @@ const help = computed(() => {
   if (mode.value.hide)
     return [
       ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('reload'), 'recargar'], ...(device.pad ? [] : [[press('fire'), 'disparar o copiar']]),
-      [press('crouch'), 'siendo objeto, quedarse quieto; otra vez, girar'], [press('grenade'), 'silbar'], [press('reload'), 'cambiar de forma'], [press('scoreboard'), 'marcador'], ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
+      [press('crouch'), 'siendo objeto, quedarse quieto; otra vez, girar'], [press('grenade'), 'silbar'], [press('reload'), 'cambiar de forma'], [press('scoreboard'), 'marcador'], [press('chat'), 'mensajes'], ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
     ];
   return [
     ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('crouch'), 'agacharse'], [press('reload'), 'recargar'], [press('grenade'), 'granada'], [press('knife'), 'cuchillo'], [press('power'), 'recompensa'],
     ...(props.options.map.lifts.length ? [[press('use'), 'ascensor']] : []), ...(mode.value.coop ? [[press('shop'), 'tienda']] : []),
-    [device.pad ? press('next') : key('weapon1', 'weapon2', 'weapon3'), device.pad ? 'cambiar de arma' : 'armas'], [press('scoreboard'), 'marcador'], ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
+    [device.pad ? press('next') : key('weapon1', 'weapon2', 'weapon3'), device.pad ? 'cambiar de arma' : 'armas'], [press('scoreboard'), 'marcador'], [press('chat'), 'mensajes'], ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
   ];
 });
 const wait = computed(() => props.options.online?.link.state.wait);
@@ -67,7 +68,8 @@ onBeforeUnmount(() => {
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
 });
 
-async function play() {
+/** `ready`: before an online match, also says that it may start. */
+async function play(ready = true) {
   const g = game.value;
   if (!g) return;
   hint.value = '';
@@ -81,7 +83,7 @@ async function play() {
     }
   }
   try {
-    await g.play();
+    await g.play(ready);
     started.value = true;
     showSettings.value = false;
     // Otherwise the space bar would press the button that keeps the focus.
@@ -99,14 +101,16 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
   <div class="game">
     <canvas ref="canvas" />
     <template v-if="game && hud?.ready">
-      <Hud v-if="started && !wait" :hud="hud" :options="options" />
-      <div v-if="wait && !hud.paused" class="waiting"><WaitStatus big /><p v-if="device.pad || !game.touch" class="dim">{{ device.pad ? padHint('pause') : 'Esc' }} para ver la sala</p></div>
+      <Hud v-if="started" :hud="hud" :options="options" />
+      <div v-if="wait && !hud.paused" class="waiting"><WaitStatus big /><p v-if="device.pad || !game.touch" class="dim">{{ device.pad ? padHint('pause') : 'Esc' }} para {{ ready ? 'ver la sala' : 'volver a la sala y decir que estás listo' }}</p></div>
       <TouchControls v-if="game.touch && !device.pad && !hud.paused && !hud.over && hud.alive && !hud.shop" :game="game" />
+      <ChatPanel v-if="started && !hud.paused && settings.chat" :hud="hud" @say="(p) => game!.say(p)" />
       <ShopPanel v-if="hud.shop && hud.alive && !hud.paused && !hud.over" :game="game" />
       <RespawnPanel v-if="started && !wait && !hud.alive && !hud.paused && !hud.over" :game="game" :free="free && !mode.hide" />
       <Scoreboard v-if="hud.over" class="end" data-pad-scope :hud="hud" :mode="mode">
         <div class="buttons">
           <button v-if="!options.online" class="primary" @click="emit('again')">Otra partida</button>
+          <button v-if="settings.chat" @click="game.say('well')">Decir «¡Bien jugado!»</button>
           <button @click="emit('leave')">Menú</button>
         </div>
         <RoomPanel v-if="options.online" />
@@ -118,7 +122,8 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
           <p v-if="started && options.online && !wait" class="dim">La partida sigue mientras tanto.</p>
           <p v-if="!started || wait" class="dim">{{ mode.name }}. {{ mode.description }}</p>
           <div class="buttons">
-            <button class="primary big" data-pad-menu :data-pad-back="started && !showSettings ? '' : null" @click="play">{{ wait ? (ready ? 'Volver' : 'Listo') : started ? 'Seguir' : game.touch && !device.pad ? 'Toca para empezar' : 'Empezar' }}</button>
+            <button class="primary big" data-pad-menu :data-pad-back="started && !showSettings ? '' : null" @click="play(!ready)">{{ wait ? (ready ? 'Volver' : 'Listo') : started ? 'Seguir' : game.touch && !device.pad ? 'Toca para empezar' : 'Empezar' }}</button>
+            <button v-if="wait && !ready" @click="play(false)">Pasear por el mapa</button>
             <button v-if="ready" @click="options.online!.link.send({ t: 'unready' })">Ya no estoy listo</button>
             <button :data-pad-back="showSettings ? '' : null" @click="showSettings = !showSettings">Ajustes</button>
             <button @click="emit('leave')">{{ started || options.online ? 'Salir de la partida' : 'Volver' }}</button>
@@ -163,6 +168,9 @@ canvas {
   text-align: center;
   pointer-events: none;
   text-shadow: 0 1px 4px rgb(0 0 0 / 0.9);
+}
+.waiting .dim {
+  color: #dfe5ea;
 }
 .loading,
 .pause {

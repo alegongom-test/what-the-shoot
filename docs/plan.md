@@ -26,9 +26,10 @@
 4. **Mapas en el navegador.** Se guardan en `localStorage` y se exportan e importan como fichero. No hace falta servidor. En una partida en línea, el mapa de quien la crea se envía al servidor, que lo comprueba antes de usarlo.
 5. **Tres calidades gráficas.** Baja en móvil y media en ordenador por defecto. La resolución baja sola si el juego no llega a 45 imágenes por segundo.
 6. **El servidor manda.** El navegador envía lo que se pulsa, no dónde está ni a quién da. Su movimiento se adelanta para que responda al instante y se corrige con lo que diga el servidor. Al disparar, el servidor retrocede hasta 0,35 segundos para juzgar lo que veía quien disparó.
-7. **Nadie juega antes de tiempo.** En línea, el servidor prepara la partida pero no la avanza hasta que hay gente suficiente y toda está lista. Los bots tampoco se mueven.
+7. **Nadie juega antes de tiempo.** En línea, el servidor prepara la partida pero no la avanza hasta que hay gente suficiente y toda está lista. Mientras, se pasea por el mismo mapa en una partida aparte en la que nada cuenta, que se tira al empezar.
 8. **Sin conexión, todo o nada.** El navegador guarda el juego y el editor completos. Con conexión pide antes la página al servidor, para recibir las versiones nuevas.
-9. **El cierre del mapa se calcula a partir del plano**, así que también lo tienen los mapas ya hechos.
+9. **Mensajes fijos en lugar de escribir.** Se mandan con una tecla, no hay que moderarlos y el servidor decide a quién le llega cada uno, sin decir desde dónde. Una persona puede mandar 4 cada 12 segundos; entre todos los bots, uno cada 7, salvo que contesten a alguien.
+10. **El cierre del mapa se calcula a partir del plano**, así que también lo tienen los mapas ya hechos.
 
 ## Límites conocidos
 

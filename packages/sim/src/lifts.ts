@@ -106,6 +106,14 @@ export class Lift {
     this.last = this.y;
   }
 
+  /** As at the start of a match. */
+  reset() {
+    this.state = { at: 0, to: 0, shut: null, pick: null, calls: [] };
+    this.stopped = -99;
+    this.picked = 0;
+    this.seal(false);
+  }
+
   /** Seconds a trip takes, between doors. */
   private trip(from: number, to: number) {
     const d = Math.abs(this.floors[to]! - this.floors[from]!);

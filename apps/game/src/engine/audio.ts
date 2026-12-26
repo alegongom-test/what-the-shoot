@@ -313,6 +313,11 @@ export class Sound {
     const out = this.out({ gain: 0.25 }, 9, 0.35);
     [660, 990, 1320].forEach((f, i) => out && this.tone(out, { type: 'triangle', from: f, time: 0.12, gain: 0.7, delay: i * 0.055 }));
   }
+  /** Somebody says a quick message. It never comes from anywhere: it would tell where they are. */
+  chat() {
+    const out = this.out({ gain: 0.16 }, 9, 0.25);
+    [784, 1047].forEach((f, i) => out && this.tone(out, { type: 'sine', from: f, time: 0.1, gain: 0.7, delay: i * 0.07 }));
+  }
   /** A round of undead begins. */
   horn(boss: boolean) {
     const out = this.out({ gain: 0.4 }, 9, 2.2);

@@ -39,6 +39,7 @@ function net() {
       }
       if (m.t === 'join') c.online?.join(m.p);
       if (m.t === 'gone') c.online?.leave(m.id);
+      if (m.t === 'go') c.online?.begin();
       if (m.t !== 's') return;
       c.bytes.push(text.length);
       c.got.push(m);

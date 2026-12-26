@@ -24,7 +24,7 @@ npm run dev
 
 1. Elige modo, mapa y bots en el menú y pulsa **Jugar online** y **Crear partida**.
 2. Comparte el enlace o el código de 4 letras. Si la partida es **Pública**, también sale en la lista de partidas abiertas; si es **Privada**, solo se entra con el código o el enlace.
-3. Cada persona pulsa **Listo**. Con el mínimo de personas (2, se puede cambiar al crear la partida) y todas listas, empieza una cuenta atrás de 10 segundos. Si entra alguien, se corta y vuelve a 10 cuando confirme. Hasta entonces no se mueve nadie, tampoco los bots.
+3. Cada persona pulsa **Listo**. Con el mínimo de personas (2, se puede cambiar al crear la partida) y todas listas, empieza una cuenta atrás de 10 segundos. Si entra alguien, se corta y vuelve a 10 cuando confirme. Mientras tanto se puede **Pasear por el mapa**, con los bots: nadie dispara ni recibe daño, y al empezar todo vuelve a cero.
 4. Cada persona que entra ocupa el sitio de un bot, y al irse lo recupera un bot. Con la partida empezada se puede entrar directamente. Quien la creó elige la siguiente y puede sacar a alguien que no responda.
 
 En la misma red basta con abrir la dirección de red que muestra la consola. `localhost` solo funciona en tu ordenador, y el cortafuegos de Windows puede pedir permiso para Node.
@@ -74,11 +74,16 @@ Todos se pueden cambiar en Ajustes: las teclas y botones del ratón en ordenador
 | Llamar al ascensor o elegir planta | E | Botón, al acercarse |
 | Tienda, contra los no muertos | B | Botón |
 | Cambiar de arma | 1, 2, 3, Q o rueda | Botón |
+| Mensajes rápidos | T y un número | Botón |
 | Marcador, pausa | Tab, Esc | Botón de pausa |
 
 Con un mando de Xbox, PlayStation o compatible se juega y se manejan los menús sin tocar nada más: basta con pulsar un botón. Los botones, la sensibilidad y la ayuda de apuntado están en Ajustes > Mando, y los de serie en [docs/mando.md](docs/mando.md).
 
 Al caer se pueden cambiar las armas. A los 3 segundos se puede volver, con el botón o la tecla de saltar, y a los 10 se vuelve solo. Durante 1,5 segundos no se recibe daño, salvo que se ataque antes.
+
+## Mensajes rápidos
+
+Hay diez mensajes fijos, en todos los modos. Los de equipo solo los lee tu equipo; «¡Bien jugado!» y las dos burlas, todos. Si no hay equipos, todo lo leen todos. Los bots también los usan. En Objetos, a quien busca le llegan sin nombre los de quien se esconde. Se pueden quitar en Ajustes. La lista está en `packages/sim/src/chat.ts`.
 
 ## Equipo
 
