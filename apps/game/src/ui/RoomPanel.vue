@@ -6,6 +6,8 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 import { link } from '../engine/link';
 import { settings } from '../settings';
 import BotsPicker from './BotsPicker.vue';
+import Choice from './Choice.vue';
+import MapPicker from './MapPicker.vue';
 import WaitStatus from './WaitStatus.vue';
 
 /** The room, from inside a match: the code to invite people, who's here, and the next match. */
@@ -61,10 +63,8 @@ const left = computed(() => (s.nextAt ? Math.max(0, Math.ceil((s.nextAt - now.va
     </div>
     <p v-if="s.error" class="error" role="alert">{{ s.error }}</p>
     <div v-if="host && changing" class="change">
-      <div class="row">
-        <label>Modo<select v-model="settings.mode"><option v-for="m in MODES" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
-        <label>Mapa<select v-model="settings.map"><option v-for="m in maps" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
-      </div>
+      <div class="field">Modo<Choice v-model="settings.mode" label="Modo" :options="MODES" /></div>
+      <div class="field">Mapa<MapPicker v-model="settings.map" :maps="maps" small /></div>
       <BotsPicker />
       <button class="primary" @click="link.next()">Preparar partida nueva para todos</button>
     </div>
@@ -130,15 +130,11 @@ li {
   gap: 12px;
   justify-items: start;
 }
-.change .row label {
+.field {
   display: grid;
   gap: 4px;
   color: var(--dim);
   font-size: 13px;
-}
-select {
-  color: var(--text);
-  font-size: 15px;
 }
 .error {
   color: #ffb4ad;
