@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { BUILDS, carryOf, crazyForSale, EXTRAS, MAX_TURRETS, MOD_SLOTS, modById, modsForSale, noSale, POWERS, priceOf, weaponById, weaponsForSale, type WeaponClass } from '@wts/sim';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { actionOf } from '../engine/bindings';
 import { device, hint } from '../engine/device';
 import type { Game } from '../engine/Game';
@@ -46,6 +46,12 @@ function take(i: Item & { weapon: string }) {
   if (room.value) buy(i);
   else taking.value = i;
 }
+/** Back to the list, to the one it was on. */
+function keep() {
+  const id = taking.value?.id;
+  taking.value = null;
+  void nextTick(() => document.querySelector<HTMLElement>(`.shop [data-item="${id}"]`)?.focus());
+}
 function replace(at: number) {
   const i = taking.value;
   taking.value = null;
@@ -60,7 +66,7 @@ function onKey(e: KeyboardEvent) {
   const action = actionOf(settings.keys, e.code);
   if (action !== 'shop' && e.code !== 'Escape') return;
   e.preventDefault();
-  if (taking.value && action !== 'shop') taking.value = null;
+  if (taking.value && action !== 'shop') keep();
   else props.game.closeShop();
 }
 onMounted(() => {
@@ -90,7 +96,7 @@ onBeforeUnmount(() => {
           <img v-if="thumbs[w.id]" :src="thumbs[w.id]" alt="" /><b>{{ w.name }}</b><small>{{ w.mods || 'Sin accesorios' }}</small><em>{{ w.active ? 'Dejar esta (en la mano)' : 'Dejar esta' }}</em>
         </button>
       </div>
-      <button class="cancel" data-pad-back @click="taking = null">No cambiar</button>
+      <button class="cancel" data-pad-back @click="keep">No cambiar</button>
     </div>
     <div v-else class="body">
       <div v-if="tab === 'basic'" class="cards">
@@ -103,7 +109,7 @@ onBeforeUnmount(() => {
         <section v-for="f in families" :key="f.name">
           <h3>{{ f.name }}</h3>
           <div class="guns">
-            <button v-for="i in f.list" :key="i.id" :title="i.about" :disabled="!!i.no || i.price > points" @click="take(i)">
+            <button v-for="i in f.list" :key="i.id" :title="i.about" :data-item="i.id" :disabled="!!i.no || i.price > points" @click="take(i)">
               <img v-if="thumbs[i.weapon]" :src="thumbs[i.weapon]" alt="" /><b>{{ i.name }}</b><em :class="{ short: !i.no && i.price > points }">{{ i.no ?? i.price }}</em>
             </button>
           </div>
@@ -113,7 +119,7 @@ onBeforeUnmount(() => {
         <p class="dim">Solo contra los no muertos. A veces una de ellas aparece en un baúl por el mapa, mucho más barata. {{ room ? 'Te cabe otra arma.' : 'No te caben más: al comprar eliges cuál dejas, y esa se pierde.' }}</p>
         <p v-if="!crazy.length">Este servidor no las ofrece.</p>
         <div class="cards">
-          <button v-for="i in crazy" :key="i.id" :disabled="!!i.no || i.price > points" @click="take(i)">
+          <button v-for="i in crazy" :key="i.id" :data-item="i.id" :disabled="!!i.no || i.price > points" @click="take(i)">
             <b>{{ i.name }}</b><small><img v-if="thumbs[i.weapon]" :src="thumbs[i.weapon]" alt="" />{{ i.about }}</small><em :class="{ short: !i.no && i.price > points }">{{ i.no ?? i.price }}</em>
           </button>
         </div>

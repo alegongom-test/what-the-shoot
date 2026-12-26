@@ -33,7 +33,7 @@ Los navegadores leen mandos con la Gamepad API. Los de Xbox y PlayStation (DualS
 - Zona muerta y curva en las palancas, para apuntar fino cerca del centro.
 - Correr: se pulsa la palanca una vez y dura hasta soltarla.
 - Agacharse es con una pulsación y apuntar, manteniendo. Las dos cosas se pueden cambiar.
-- Botones con doble uso, porque no quedan libres: recargar llama al ascensor cuando se está cerca, y en No muertos el del arma recogida (cruceta abajo) abre la tienda. Allí se cambia de arma con Y y LB. En Objetos, quien se esconde copia y golpea con RT, se queda quieto con B, silba con RB y cambia de forma con X.
+- Botones con doble uso, porque no quedan libres: recargar llama al ascensor cuando se está cerca y, con el cargador lleno o sin balas de reserva, también compra del baúl y quita torretas y barricadas. En No muertos, el del arma recogida (cruceta abajo) abre la tienda. Allí se cambia de arma con Y y LB. En Objetos, quien se esconde copia y golpea con RT, se queda quieto con B, silba con RB y cambia de forma con X.
 - Vibra al disparar, al recibir daño y con las explosiones cercanas, donde el navegador lo admite.
 - Si el mando se desconecta, la partida se pausa y avisa.
 

@@ -1,0 +1,135 @@
+# Modo No muertos
+
+De 1 a 10 personas, en línea o sin conexión, con bots para completar el grupo. Este documento recoge las reglas, los precios y las cifras. Lo básico del modo (rondas, caer, enemigos y jefes) está en [mejoras.md](mejoras.md).
+
+## Rondas
+
+- Vida de los no muertos: un 8 % más por ronda respecto a la primera, y otro 12 % adicional por ronda desde la 13. No hay tope.
+- Fuerza de sus golpes: un 3 % más por ronda, y otro 4 % desde la 13, hasta el triple.
+- **Saltarín** (desde la ronda 4, 55 de vida): se agacha un instante y salta. Pasa por encima de barricadas, cae sobre quien tiene cerca y sube a sitios altos. Es el único no muerto que salta.
+- **Daño por caída:** un no muerto que cae a más de 7 m/s pierde un 15 % de su vida por cada m/s de más. Los jefes, casi siete veces menos. La baja es de quien lo lanzó. A los saltarines no les duelen sus propios saltos.
+
+## Tienda
+
+Se abre en cualquier momento, pero la partida no se detiene.
+
+| Lo básico | Precio | |
+| --- | --- | --- |
+| Munición | 500 | Llena todas las armas que se llevan. 750 con tres |
+| Chaleco | 400 | Para la mitad de cada golpe |
+| Dos granadas | 250 | Hasta 4 |
+| Segundo aliento | 1500 | La próxima vez que se cae, uno se levanta sin ayuda |
+
+| Armas | Precio |
+| --- | --- |
+| Pistolas | 500 |
+| Subfusiles | 900 |
+| Escopetas | 1000 |
+| Fusiles | 1400 |
+| Precisión | 1500 |
+| Ametralladoras | 2000 |
+| Lanzadores | 2600 |
+| Armas locas | 5000 |
+| Accesorio normal | 500 |
+| Accesorio loco | 1200 |
+
+**Cambiar de arma:** se llevan dos, o tres con la mejora «Tercera arma». Si no queda hueco, la tienda avisa de que se pierde una y deja elegir cuál, con sus accesorios a la vista.
+
+## Armas locas
+
+Solo existen en este modo. No hacen daño a los compañeros.
+
+| Arma | Qué hace |
+| --- | --- |
+| Dragón | Lanzallamas de 9 m. Lo que alcanza sigue ardiendo, y el suelo también |
+| Ventisca | Congela 3,5 s. Un congelado recibe 2,2 veces el daño de cualquier otra arma |
+| Calambrazo | Rayo de 95 de daño que salta hasta a cinco enemigos |
+| Ingrávida | Los deja flotando 2,2 s y luego los estampa contra el suelo |
+| Vendaval | Golpe de viento que los lanza. Contra una pared duele el doble |
+| Sumidero | Agujero negro que los atrae 3 s y revienta con 170 de daño |
+| Gallinero | Gallinas que persiguen a los no muertos y explotan con 115 |
+| Discoteca | Bola de espejos: bailan 6 s y explota con 110 |
+
+### Baúl
+
+Desde la ronda 2, cada ronda tiene un 40 % de probabilidad de que aparezca un baúl en el mapa con un arma loca al azar por **1500**. Se ve cuál es antes de pagar. Desaparece al superar la ronda siguiente. Se compra de cerca con E, su botón en móvil o el de recargar en el mando.
+
+### Accesorios locos
+
+Uno de cada tipo.
+
+| Tipo | Accesorio | Ventaja | Inconveniente |
+| --- | --- | --- | --- |
+| Núcleo | Ígneo | Todo sale ardiendo | Menos alcance |
+| Núcleo | Helado | Todo queda a media velocidad | Recarga más lenta |
+| Núcleo | Tóxico | Todo queda envenenado | Menos reserva |
+| Amplificador | Talla XL | Un tercio más de alcance y tamaño | Dispara más despacio |
+| Amplificador | Turbo | Dispara y recarga mucho más rápido | Menos daño |
+| Capricho | Colmillos | Cura un 5 % del daño hecho | Cargador más pequeño |
+| Capricho | Piñata | Una de cada tres bajas revienta y daña a los de al lado | Pesa más |
+| Capricho | Bolsillo sin fondo | La munición vuelve poco a poco | Menos reserva |
+
+## Accesorios normales nuevos
+
+Para las armas convencionales y en **todos los modos**.
+
+| Accesorio | Ventaja | Inconveniente |
+| --- | --- | --- |
+| Freno de boca (cañón) | 40 % menos de retroceso | Menos precisión sin apuntar |
+| Bípode (empuñadura) | Muy estable al agacharse | Tarda más en apuntar |
+| Culata acolchada | Menos retroceso, disparos más juntos | Más lenta al moverse |
+| Culata ligera | Más velocidad y apunta antes | 25 % más de retroceso |
+
+## Mejoras
+
+Duran hasta el final de la partida, aunque se caiga.
+
+| Mejora | Precio | Efecto |
+| --- | --- | --- |
+| Corazón de toro | 2500 | 160 de vida en vez de 100 |
+| Piel dura | 2500 | Un 25 % menos de daño |
+| Piernas ligeras | 2000 | Un 15 % más rápido |
+| Manos rápidas | 2200 | Recargar tarda un 40 % menos |
+| Tercera arma | 3500 | Un hueco más |
+| Puño de hierro | 2000 | Cuchillo con cuatro veces más daño y más alcance, que además los lanza |
+| Piel de erizo | 2200 | Quien pega recibe 45 de daño y sale despedido |
+| Pies de fuego | 2400 | Al correr se deja un rastro de llamas |
+| Pisotón | 1800 | Al caer de un salto, 40 de daño a 2,4 m. Las caídas no duelen |
+| Última risa | 1800 | Al caer, explosión de 220 de daño a 4,5 m |
+
+## Defensas
+
+| Defensa | Precio | Vida | Efecto |
+| --- | --- | --- | --- |
+| Barricada | 400 | 300 | Se dispara a través y la saltan las personas y los saltarines |
+| Ametralladora | 1500 | 380 | 9 de daño, unas 6 veces por segundo, a 16 m |
+| Lanzamisiles | 2500 | 380 | Misil guiado de 100 cada 2,6 s, a 24 m. No daña a las personas |
+| Congeladora | 1600 | 420 | Mitad de velocidad a 7 m |
+| Bobina | 2000 | 400 | Descarga de 48 cada 1,3 s que salta entre varios, a 6,5 m |
+| Muñeco | 1000 | 260 | Los atrae. Al romperse explota con 190 |
+
+- Como mucho hay 8 barricadas y 6 de las demás a la vez, entre todo el grupo.
+- Las torretas se desgastan al disparar, además de con los golpes.
+- **Quitar:** mirando una de cerca, con el mismo botón que el baúl. Quien la pagó recupera la mitad del precio, en proporción a la vida que le quede.
+
+## Potenciadores
+
+Cada baja tiene un 3 % de probabilidad de dejar uno, con al menos 30 segundos entre dos. Espera 25 segundos en el suelo. Lo coge una persona y vale para todo el grupo.
+
+| Potenciador | Duración | Efecto |
+| --- | --- | --- |
+| Baja instantánea | 15 s | Cualquier golpe acaba con ellos. Los jefes reciben el triple |
+| Ojos de búho | 25 s | Se los ve a través de las paredes |
+| Munición infinita | 18 s | No se gastan balas ni granadas |
+| Puntos dobles | 25 s | El doble de puntos por todo |
+| Hora de la fiesta | 7 s | Todos los no muertos bailan |
+
+## Bots
+
+Compran armas, mejoras, defensas y lo que hay en el baúl, y van a por los potenciadores.
+
+## Dónde está cada cosa
+
+En `packages/sim/src`: armas en `crazy.ts`, sus efectos en `havoc.ts`, mejoras y potenciadores en `powers.ts`, defensas en `turrets.ts`, precios en `shop.ts` y enemigos en `foes.ts`. El aspecto está en `locuras.ts` y `hordeView.ts`, en `packages/render/src`.
+
+El orden de `POWERS` y `BUILDS` viaja por la red: lo nuevo se añade al final y se sube `PROTOCOL`.

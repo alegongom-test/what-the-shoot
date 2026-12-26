@@ -907,6 +907,11 @@ kbd {
   .hud:has(.guise) .notice {
     top: 22%;
   }
+  /* Both would be in the same place on a low screen. */
+  .hud:has(.notice) .shield {
+    top: 34%;
+    bottom: auto;
+  }
   .guise h3 {
     font-size: 14px;
     white-space: nowrap;

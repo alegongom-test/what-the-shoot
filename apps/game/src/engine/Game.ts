@@ -834,7 +834,7 @@ export class Game {
         case 'crate':
           effects.poof(e.at);
           sound.chime();
-          this.notice('Ha aparecido un baúl', 'Lleva un arma loca a precio de saldo. Se va al acabar la próxima ronda', 5200);
+          this.notice('Ha aparecido un baúl', 'Un arma loca por 1500, hasta la próxima ronda', 5200);
           break;
         case 'drop':
           sound.chime(e.at);

@@ -39,7 +39,7 @@ Todo está desbloqueado. Para quitar algo de las partidas en línea, escribe su 
 { "locked": ["rocket-launcher", "silencer", "storm"] }
 ```
 
-Sirve para armas, accesorios, granadas y recompensas. Los identificadores están en `weapons.ts`, `mods.ts` y `streaks.ts`, en `packages/sim/src`. Si uno no existe, la consola avisa y lo ignora. La variable `WTS_CONFIG` permite usar otro fichero. Contra bots, sin servidor, no se bloquea nada.
+Sirve para armas, accesorios, granadas y recompensas. También para las armas locas y las mejoras de No muertos. Los identificadores están en `weapons.ts`, `crazy.ts`, `mods.ts`, `streaks.ts` y `powers.ts`, en `packages/sim/src`. Si uno no existe, la consola avisa y lo ignora. La variable `WTS_CONFIG` permite usar otro fichero. Contra bots, sin servidor, no se bloquea nada.
 
 ## Objetos
 
@@ -50,8 +50,12 @@ Uno busca y el resto toma la forma de un objeto del mapa y se esconde. Si aguant
 El modo **No muertos** es para entre 1 y 10 personas, en línea o sin conexión, y los bots pueden completar el grupo. Las rondas son cada vez más duras y cada 5 viene un jefe.
 
 - Se empieza con una pistola y 500 puntos. El daño, las bajas, las reanimaciones y las rondas superadas dan más.
-- Los puntos se gastan en la tienda (B, o su botón en móvil): armas, accesorios, munición, chaleco, granadas y barricadas. Se puede abrir en cualquier momento, pero la partida no se detiene.
+- Los puntos se gastan en la tienda (B, o su botón en móvil): armas, accesorios, munición, chaleco, granadas, mejoras para uno mismo, barricadas y torretas. Se puede abrir en cualquier momento, pero la partida no se detiene.
+- Solo aquí hay ocho **armas locas** (lanzallamas, agujero negro, gallinas que explotan…), con sus propios accesorios. Cuestan 5000 puntos, o 1500 en el baúl que aparece algunas rondas.
+- A veces un no muerto deja un potenciador para todo el grupo: baja instantánea, munición infinita, ver a través de las paredes…
 - Quien cae tiene 20 segundos para que alguien se quede a su lado y le levante. Si no llega nadie, vuelve en la ronda siguiente. Si caen todos, se acaba.
+
+Precios, números y reglas completas: [docs/no-muertos.md](docs/no-muertos.md).
 
 ## Jugar sin conexión
 
@@ -71,7 +75,7 @@ Todos se pueden cambiar en Ajustes: las teclas y botones del ratón en ordenador
 | Saltar, agacharse | Espacio, C | Botones |
 | Recargar, granada, cuchillo | R, G, V | Botones |
 | Activar una recompensa | F | Botón |
-| Llamar al ascensor o elegir planta | E | Botón, al acercarse |
+| Llamar al ascensor o elegir planta, comprar del baúl, quitar una torreta o barricada | E | Botón, al acercarse |
 | Tienda, contra los no muertos | B | Botón |
 | Cambiar de arma | 1, 2, 3, Q o rueda | Botón |
 | Marcador, pausa | Tab, Esc | Botón de pausa |
