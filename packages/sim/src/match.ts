@@ -179,10 +179,11 @@ export interface Projectile extends Vec3 {
 
 /** What gadgets there are, drones and what the crazy weapons leave. The order matters for the network. */
 export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame'] as const;
+export type GadgetKind = (typeof GADGETS)[number];
 /** Something that acts by itself for a player. */
 export interface Gadget extends Vec3 {
   id: number;
-  kind: (typeof GADGETS)[number];
+  kind: GadgetKind;
   owner: string;
   /** What it came out of, and how it ends. */
   weapon?: string;

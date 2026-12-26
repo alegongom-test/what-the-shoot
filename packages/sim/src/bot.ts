@@ -490,6 +490,7 @@ export class Bot {
     return true;
   }
 
+  private was = { x: 0, z: 0 };
   /** Walks towards `to`, looking ahead. */
   follow(to: Vec3, dt: number, i: Input, sprint: boolean) {
     const { me, m } = this;
@@ -531,7 +532,9 @@ export class Bot {
     i.right = (cos * dx - sin * dz) / l;
     i.sprint = sprint && l > 2 && i.forward > 0.8;
     // Not getting anywhere: hop, then think again.
-    const v = Math.hypot(me.vx, me.vz);
+    // (What it moves, not what it would like to: against a railing they differ.)
+    const v = Math.min(Math.hypot(me.vx, me.vz), Math.hypot(me.x - this.was.x, me.z - this.was.z) / dt);
+    this.was = { x: me.x, z: me.z };
     this.stuck = v < 0.6 ? this.stuck + dt : 0;
     this.jumpTimer -= dt;
     if (this.stuck > 0.5 && this.jumpTimer <= 0) {

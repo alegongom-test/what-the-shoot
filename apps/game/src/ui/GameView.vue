@@ -34,7 +34,7 @@ const help = computed(() => {
     ];
   return [
     ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('crouch'), 'agacharse'], [press('reload'), 'recargar'], [press('grenade'), 'granada'], [press('knife'), 'cuchillo'], [press('power'), 'recompensa'],
-    ...(props.options.map.lifts.length ? [[press('use'), 'ascensor']] : []), ...(mode.value.coop ? [[press('shop'), 'tienda']] : []),
+    ...(props.options.map.lifts.length || mode.value.coop ? [[press('use'), [...(props.options.map.lifts.length ? ['ascensor'] : []), ...(mode.value.coop ? ['baúl', 'quitar barricada o torreta'] : [])].join(', ')]] : []), ...(mode.value.coop ? [[press('shop'), 'tienda']] : []),
     [device.pad ? press('next') : key('weapon1', 'weapon2', 'weapon3'), device.pad ? 'cambiar de arma' : 'armas'], [press('scoreboard'), 'marcador'], ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
   ];
 });

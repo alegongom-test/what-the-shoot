@@ -16,7 +16,7 @@ export const ACTIONS = {
   grenade: 'Granada',
   knife: 'Cuchillo',
   power: 'Usar recompensa',
-  use: 'Usar el ascensor',
+  use: 'Usar (ascensor, baúl, quitar)',
   shop: 'Tienda (no muertos)',
   weapon1: 'Arma principal',
   weapon2: 'Arma secundaria',

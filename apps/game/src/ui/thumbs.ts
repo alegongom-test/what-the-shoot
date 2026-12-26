@@ -1,5 +1,5 @@
 import { buildWeapon, patternPixels, type Paint } from '@wts/render';
-import { WEAPONS } from '@wts/sim';
+import { ALL_WEAPONS } from '@wts/sim';
 import { Box3, Color, DirectionalLight, Group, HemisphereLight, OrthographicCamera, PMREMGenerator, Scene, Vector3, WebGLRenderer } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -19,7 +19,7 @@ export function weaponThumbs(): Record<string, string> {
     const sun = new DirectionalLight('#fff', 3);
     sun.position.set(-2, 3, 1);
     scene.add(sun, new HemisphereLight('#fff', '#99a', 1.6));
-    for (const w of WEAPONS) {
+    for (const w of ALL_WEAPONS) {
       const g = buildWeapon(w.id).group;
       const box = new Box3().setFromObject(g);
       const c = box.getCenter(new Vector3());

@@ -190,7 +190,7 @@ export class Character {
     if (this.weapon) this.weapon.group.visible = !on;
   }
   private look: Material | null = null;
-  private wear(m: Material | null) {
+  protected wear(m: Material | null) {
     if (m === this.look) return;
     this.own ??= this.rig.meshes.map((x) => x.material as Material);
     this.rig.meshes.forEach((x, i) => (x.material = m ?? this.own![i]!));

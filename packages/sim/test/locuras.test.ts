@@ -1,7 +1,7 @@
 import { BUILTIN_MAPS } from '@wts/maps';
 import { describe, expect, it } from 'vitest';
 import {
-  BOOSTS, BUILDS, chestAt, cleanMods, CRAZY, CRATE_PRICE, eyeAt, foeById, idleInput, Match, modsFor, noSale, permitted, POWER, POWERS, prepareMap, priceOf, refundOf, TICK, useOf, weaponById, weaponWith, WEAPONS,
+  BOOSTS, BUILDS, chestAt, cleanMods, CRAZY, CRATE_PRICE, eyeAt, foeById, idleInput, Match, modsFor, noSale, permitted, POWER, POWERS, prepareMap, priceOf, refundOf, roundPlan, TICK, useOf, weaponById, weaponWith, WEAPONS,
   type FoeKind, type GameEvent, type Player, type PreparedMap, type Vec3,
 } from '../src';
 
@@ -475,5 +475,37 @@ describe('los bots', () => {
     expect(bots.filter((b) => b.weapons.some((w) => weaponById(w.id).crazy)).length).toBeGreaterThan(3);
     expect(bots.some((b) => b.powers.length > 0)).toBe(true);
     expect(m.walls.some((w) => w.kind && w.kind !== 'wall')).toBe(true);
+  });
+  it('un escupidor con una pared delante no se queda quieto para siempre', () => {
+    const m = new Match(prepared('house'), { mode: 'horde', seed: 5 });
+    const me = m.add({ id: 'yo', name: 'Yo', loadout });
+    m.brain!.begin(1);
+    (m.brain as unknown as { queue: FoeKind[] }).queue.length = 0;
+    const { nav } = m.prepared;
+    const nodes = nav.mainNodes.map((n) => nav.nodes[n]!);
+    let pair: [Vec3, Vec3] | null = null;
+    for (let i = 0; i < nodes.length && !pair; i += 5)
+      for (let k = 0; k < nodes.length && !pair; k += 3) {
+        const [a, b] = [nodes[i]!, nodes[k]!];
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        if (Math.abs(a.y - b.y) < 0.1 && d > 3 && d < 5 && [0.5, 1, 1.6].every((h) => !m.world.sees({ ...a, y: a.y + h }, { ...b, y: b.y + h }))) pair = [a, b];
+      }
+    put(me, pair![0]);
+    const foe = m.brain!.bring('spitter', pair![1]);
+    let spat = false;
+    for (let t = 0; t < 8; t += TICK) {
+      me.health = 100;
+      m.step();
+      spat ||= m.projectiles.some((r) => r.owner === foe.id);
+    }
+    // It has gone round until it could see whom it's after.
+    expect(spat).toBe(true);
+  });
+
+  it('las rondas altas siguen creciendo, sin tocar las primeras', () => {
+    expect(roundPlan(1, 1).health).toBe(1);
+    expect(roundPlan(12, 1).health).toBeCloseTo(1.88);
+    expect(roundPlan(30, 1).health).toBeGreaterThan(5);
+    expect(roundPlan(30, 1).force).toBeLessThanOrEqual(3);
   });
 });

@@ -1,5 +1,5 @@
 import { emptyPlanContent, footprintToWalls, rectFootprint } from '@wts/core';
-import { WEAPONS, World } from '@wts/sim';
+import { ALL_WEAPONS, World } from '@wts/sim';
 import { Mesh, SkinnedMesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { Character, drawnAt, fallRoom, PRESETS, roomFor, type Pose } from '../src';
@@ -34,7 +34,7 @@ const p = { x: WALL - 0.28, y: 0, z: -4 };
 
 describe('models stay on their side of a wall', () => {
   const poses: Record<string, Partial<Pose>> = { still: {}, aiming: { ads: 1 }, 'looking up': { pitch: 0.7 }, 'looking down': { pitch: -0.7 }, crouched: { crouch: 1 }, reloading: { reload: 0.4 } };
-  it.each(WEAPONS.map((w) => w.id))('%s', (weapon) => {
+  it.each(ALL_WEAPONS.map((w) => w.id))('%s', (weapon) => {
     // The one with the bulkiest gear.
     const c = new Character(PRESETS[0]!);
     c.setWeapon(weapon);

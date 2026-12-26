@@ -33,7 +33,7 @@ export function turnOf(look: { x: number; y: number }): { x: number; y: number }
 export interface PadContext {
   /** The match is listening: neither paused nor in a menu. */
   live: boolean;
-  /** There's a lift to call or a floor to choose: the reload button does it. */
+  /** There's a lift to call, a floor to choose, a crate, or something built to take away: the reload button does it. */
   lift: boolean;
   /** There's a shop: the button of the found weapon opens it. */
   shop: boolean;

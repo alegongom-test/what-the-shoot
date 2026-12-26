@@ -2,10 +2,10 @@ import { listLevels } from '@wts/core';
 import type { GameMap, Team } from '@wts/maps';
 import { botProfiles, OnlineMatch, type MatchStart, type RosterEntry } from '@wts/net';
 import {
-  autoQuality, Character, Disguises, drawnAt, Effects, fallRoom, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
+  autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, HordeView, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
 } from '@wts/render';
 import {
-  aimedThing, AMMO, BURST, chestAt, foeById, type FoeKind, eyeOf, forwardOf, heightOf, hidersFit, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, prepareMap, rayBody, RESPAWN, streakById, TICK, viewOf, weaponById, weaponName, FOES, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type Vec3,
+  aimedThing, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, type FoeKind, fullHealth, eyeOf, forwardOf, heightOf, hidersFit, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, useOf, viewOf, weaponById, weaponName, FOES, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type Vec3,
 } from '@wts/sim';
 import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { reactive } from 'vue';
@@ -95,6 +95,10 @@ const newHud = () => ({
   boosts: [] as { id: string; text: string; left: number; bad: boolean }[],
   /** A lift within reach: whether it's inside it, and its floors. */
   lift: null as null | { inside: boolean; moving: boolean; here: boolean; called: boolean; at: number; pick: number; floors: string[] },
+  /** What the "use" button would do besides lifts: take what's in the crate, or take away something built. `loses`: the weapon it would replace. `ready`: the pad's button isn't busy reloading. */
+  use: null as null | { kind: 'crate' | 'built'; name: string; points: number; loses: string; no: string; ready: boolean },
+  /** Powers bought. */
+  powers: [] as string[],
   /** Against the undead: the round, the boss there is, and how the player is. `helping`: a mate it's lifting, and how far it's got. */
   horde: null as null | { round: number; phase: 'break' | 'fight'; left: number; foes: number; points: number; boss: { name: string; health: number } | null; down: number; helped: number; alone: boolean; spare: boolean; helping: { name: string; done: number } | null },
   /** Hide and seek: how it's going, and how the player is doing at it. */
@@ -153,6 +157,7 @@ const BOSS_TIPS: Partial<Record<FoeKind, string>> = {
 };
 const NEWS: Record<number, string> = {
   3: 'Llegan los corredores: rápidos y frágiles',
+  4: 'Llegan los saltarines: pasan por encima de las barricadas y suben adonde estés',
   6: 'Llegan los escupidores: envenenan desde lejos',
   8: 'Llegan los blindados: a la cabeza o por la espalda',
   11: 'Llegan los reventones: explotan al morir',
@@ -203,6 +208,7 @@ export class Game {
   private pickups: Pickups;
   private zone = new ZoneMarker();
   private walls = new WallsView();
+  private crazy: HordeView;
   private disguises: Disguises | null = null;
   private hands: ViewModel;
   private actors: Actor[] = [];
@@ -278,6 +284,8 @@ export class Game {
     this.effects = new Effects(prepared.world, this.view, this.light, this.quality);
     this.pickups = new Pickups(this.match.pickups);
     this.scene.add(this.effects.root, this.pickups.root, this.zone.root, this.walls.root);
+    this.crazy = new HordeView(this.effects);
+    this.scene.add(this.crazy.root);
     if (this.match.hunt) this.scene.add((this.disguises = new Disguises(this.view)).root);
     for (const p of this.match.players) this.addActor(p);
     this.mine = this.actor(me.id)!;
@@ -381,6 +389,9 @@ export class Game {
     // One of each of the undead: from then on, more of them cost next to nothing.
     const horde = this.match.horde ? FOES.flatMap((f) => [0, 1, 2].slice(0, f.id === 'walker' ? 3 : f.id === 'runner' ? 2 : 1).map((n) => new Undead(f.id, n))) : [];
     for (const u of horde) this.scene.add(u.object);
+    if (this.match.horde) undo.push(this.crazy.rehearse());
+    horde[0]?.mad({ frozen: true, cold: false, dance: false, float: false });
+    horde[1]?.mad({ frozen: false, cold: true, dance: false, float: false });
     for (const a of this.actors) {
       this.arm(a);
       a.body.setShield(true);
@@ -452,8 +463,8 @@ export class Game {
     }
     // Waiting to come back, it can still pause or look at the scores.
     const live = hud.ready && !hud.paused && !hud.over && !hud.shop && !device.busy;
-    const { lift } = hud;
-    const { pause } = this.pad.update(p, settings.pad, dt, device.pad, { live, lift: !!lift && !lift.moving && (lift.inside || !lift.here), shop: !!hud.horde }, () => usePad(p));
+    const { lift, use } = hud;
+    const { pause } = this.pad.update(p, settings.pad, dt, device.pad, { live, lift: (!!lift && !lift.moving && (lift.inside || !lift.here)) || (!!use && use.ready && !use.no), shop: !!hud.horde }, () => usePad(p));
     if (pause) this.pause();
     device.playing = this.playing;
   }
@@ -515,6 +526,7 @@ export class Game {
     onDevice(null);
     device.playing = false;
     this.walls.dispose();
+    this.crazy.dispose();
     this.disguises?.dispose();
     if (this.opts.online) this.opts.online.link.listener = null;
     cancelAnimationFrame(this.raf);
@@ -684,6 +696,14 @@ export class Game {
           const held = this.match.weapon(a.p).def;
           const def = held.id === e.weapon ? held : weaponById(e.weapon);
           const from = this.muzzleOf(a);
+          const crazy = def.crazy?.kind;
+          if (crazy) {
+            this.crazy.shot(crazy, from, forwardOf(a.p.yaw, a.p.pitch), def.crazy!.reach, e.traces.map((t) => t.to));
+            sound.crazy(crazy, own ? { gain: 0.8 } : { at: e.from, muffled: this.muffled(e.from) });
+            if (own) this.kick(def.recoil);
+            else a.body.fire(crazy === 'fire' || crazy === 'ice' ? 0.3 : 1.2);
+            break;
+          }
           const size = def.silenced ? 0.3 : def.class === 'shotgun' || def.class === 'sniper' ? 1.5 : def.class === 'smg' ? 0.8 : 1;
           if (!own || !hud.scoped) effects.muzzle(from, forwardOf(a.p.yaw, a.p.pitch), size, own);
           e.traces.forEach((t, i) => {
@@ -706,8 +726,11 @@ export class Game {
           if (!a) break;
           const def = weaponById(e.weapon);
           const from = this.muzzleOf(a);
-          effects.muzzle(from, forwardOf(a.p.yaw, a.p.pitch), 1.8, own);
-          sound.shot('launcher', own ? { gain: 0.9 } : { at: e.from, muffled: this.muffled(e.from) });
+          if (def.crazy) sound.crazy(def.crazy.kind, own ? { gain: 0.9 } : { at: e.from, muffled: this.muffled(e.from) });
+          else {
+            effects.muzzle(from, forwardOf(a.p.yaw, a.p.pitch), 1.8, own);
+            sound.shot('launcher', own ? { gain: 0.9 } : { at: e.from, muffled: this.muffled(e.from) });
+          }
           if (own) this.kick(def.recoil);
           else a.body.fire(1.3);
           break;
@@ -756,7 +779,15 @@ export class Game {
           }
           if (e.weapon === 'rock') effects.quake(e.at, 2);
           else if (e.weapon === 'burst') effects.splat(e.at, BURST.radius, '#d76bb0');
-          else effects.explosion(e.at, e.radius);
+          else if (e.weapon === 'confetti') {
+            this.crazy.confetti(e.at);
+            sound.pop(e.at);
+            break;
+          } else effects.explosion(e.at, e.radius);
+          if (e.weapon === 'gallinero') {
+            this.crazy.feathers(e.at);
+            sound.cluck(e.at, true);
+          } else if (e.weapon === 'discoteca') this.crazy.confetti(e.at, 9);
           sound.explosion(e.at, this.muffled(e.at));
           if (e.weapon === 'burst') sound.splat(e.at, false);
           const d = this.camera.position.distanceTo(tmp.set(e.at.x, e.at.y, e.at.z));
@@ -777,7 +808,47 @@ export class Game {
         case 'zap':
           effects.sparks(e.from, 3);
           effects.tracer(tmp.set(e.from.x, e.from.y, e.from.z), e.to);
-          sound.zap(e.from);
+          if (e.gun) sound.shot('smg', { at: e.from, gain: 0.45, muffled: this.muffled(e.from) });
+          else sound.zap(e.from);
+          break;
+        case 'arc':
+          this.crazy.bolt(e.from, e.to);
+          sound.crazy('arc', { at: e.from, gain: 0.5, muffled: this.muffled(e.from) });
+          break;
+        case 'freeze':
+          this.crazy.freeze(e.at);
+          sound.freeze(e.at);
+          break;
+        case 'crash':
+          effects.quake({ ...e.at, y: e.at.y - 0.8 }, 0.8);
+          sound.land(e.at);
+          break;
+        case 'stomp':
+          effects.quake(e.at, 2.2);
+          sound.explosion(e.at, true);
+          break;
+        case 'pop':
+          effects.sparks(e.at, 10);
+          sound.shot('launcher', { at: e.at, gain: 0.6, muffled: this.muffled(e.at) });
+          break;
+        case 'crate':
+          effects.poof(e.at);
+          sound.chime();
+          this.notice('Ha aparecido un baúl', 'Lleva un arma loca a precio de saldo. Se va al acabar la próxima ronda', 5200);
+          break;
+        case 'drop':
+          sound.chime(e.at);
+          break;
+        case 'boost': {
+          const b = boostById(e.kind);
+          const by = this.match.player(e.player);
+          sound.earned();
+          if (e.kind === 'party' && by) this.crazy.confetti(chestAt(by), 20);
+          this.notice(b.name, by && by !== me ? `${b.description} Gracias a ${by.name}` : b.description, 3200);
+          break;
+        }
+        case 'sold':
+          if (e.player === me.id) sound.pickup();
           break;
         case 'gadget':
           effects.sparks(e.at, e.gone ? 40 : 8);
@@ -818,6 +889,10 @@ export class Game {
           sound.jump(e.player === me.id ? undefined : e.at);
           break;
         case 'land':
+          if (e.what) {
+            sound.thing(e.what, e.at);
+            break;
+          }
           if (this.match.player(e.player)?.form) {
             sound.slide(e.player === me.id ? undefined : e.at, true);
             break;
@@ -1090,20 +1165,25 @@ export class Game {
     if (puff) this.puffs = 0;
 
     this.walls.update(match.walls);
+    this.crazy.update(step, match.horde, match.walls, match.gadgets);
     this.moans(step);
     for (const [i, a] of this.actors.entries()) {
       const { p, prev, body } = a;
       const foe = p.foe && body instanceof Undead ? body : null;
       a.gone = p.alive ? 0 : a.gone + step;
       if (this.online && a !== this.mine) this.checkBody(a, step);
-      if (foe) foe.doing(p.foe!.act, p.foe!.t);
+      if (foe) {
+        const f = p.foe!;
+        foe.doing(f.act, f.t);
+        foe.mad({ frozen: p.alive && f.frozen > 0, cold: p.alive && (f.cold > 0 || f.chill > 0.25), dance: f.dance > 0, float: f.float > 0 });
+      }
       else if (p.alive) this.arm(a);
       if (this.disguises) {
         body.setFaint(!!match.hunt && isProp(p) && !p.form);
         if (this.disguise(a, k, step)) continue;
-      } else if (a !== this.mine) body.setSame(confused);
+      } else if (a !== this.mine && !foe) body.setSame(confused);
       if (a !== this.mine) {
-        body.setGhost(p.alive && me.alive && me.pulse > 0 && match.enemies(me, p));
+        body.setGhost(p.alive && me.alive && (me.pulse > 0 || (match.horde?.boosts.sight ?? 0) > 0) && match.enemies(me, p));
         if (puff && p.alive) for (const k of ['burn', 'poison', 'slow'] as const) if (p[k] > 0) this.effects.ailing(chestAt(p), k);
       }
       if (!body.object.visible && a !== this.mine && (p.alive || body.dead)) body.object.visible = true;
@@ -1148,7 +1228,10 @@ export class Game {
     this.hums += step;
     if (this.hums > 0.28) {
       this.hums = 0;
-      for (const g of match.gadgets) this.sound.hum(g);
+      for (const g of match.gadgets) {
+        if (g.kind === 'drone') this.sound.hum(g);
+        else this.sound.thing(g.kind, g, true);
+      }
     }
     match.world.lifts.forEach((l, i) => this.view.lifts[i]?.update(l, k));
     this.lasers();
@@ -1364,7 +1447,7 @@ export class Game {
     hud.backIn = me.alive ? 0 : match.hunt ? hud.respawnIn : Math.max(0, Math.ceil(me.respawnIn - (RESPAWN.auto - RESPAWN.least)));
     hud.shielded = me.alive && me.protectedFor > 0;
     hud.mag = state.mag;
-    hud.reserve = match.mode.infiniteAmmo ? null : state.reserve;
+    hud.reserve = match.mode.infiniteAmmo || (match.horde?.boosts.endless ?? 0) > 0 ? null : state.reserve;
     hud.weapon = def.id;
     hud.magSize = def.mag;
     hud.grenades = me.grenades;
@@ -1439,6 +1522,9 @@ export class Game {
     const { hud, me, match } = this;
     const h = match.horde;
     if (!h) return;
+    hud.full = fullHealth(me);
+    if (hud.powers.length !== me.powers.length) hud.powers = [...me.powers];
+    this.refreshUse();
     if (this.controls.shop) {
       this.controls.shop = false;
       this.openShop();
@@ -1461,6 +1547,23 @@ export class Game {
     if (key === this.hordeKey) return;
     this.hordeKey = key;
     hud.horde = next;
+  }
+
+  private useKey = '';
+  private refreshUse() {
+    const { hud, me, match } = this;
+    const u = me.alive && !hud.shop ? useOf(match, me) : null;
+    const { state, def } = match.weapon(me);
+    let next: Hud['use'] = null;
+    const ready = !device.pad || state.mag >= def.mag || state.reserve <= 0;
+    if (u?.kind === 'crate') {
+      const no = noSale(match, me, 'x:crate') ?? (me.points < CRATE_PRICE ? 'No te llega' : '');
+      next = { kind: 'crate', name: weaponName(u.crate.weapon), points: CRATE_PRICE, loses: me.weapons.length >= carryOf(me) ? def.name : '', no, ready };
+    } else if (u?.kind === 'built') next = { kind: 'built', name: buildById(u.wall.kind).name, points: u.refund, loses: '', no: '', ready };
+    const key = JSON.stringify(next);
+    if (key === this.useKey) return;
+    this.useKey = key;
+    hud.use = next;
   }
 
   private liftKey = '';
@@ -1488,6 +1591,7 @@ export class Game {
     const list: Hud['boosts'] = [];
     const add = (id: string, left: number, bad = false, text = streakById(id)?.name ?? id) => left > 0 && list.push({ id, text, left: Math.ceil(left), bad });
     if (me.ammo) add(me.ammo, me.ammoFor);
+    if (match.horde) for (const b of BOOSTS) add(b.id, match.horde.boosts[b.id], false, b.name);
     add('pulse', me.pulse);
     for (const g of match.gadgets) if (g.owner === me.id && !this.online) add('drone', g.left);
     for (const k of ['storm', 'chaos', 'moon'] as const) {
@@ -1546,6 +1650,11 @@ export class Game {
     const zone = match.hunt?.zone;
     if (zone && !hud.over) add('zone', 'zone', isProp(me) && me.alive ? 'Te buscan aquí' : 'Por aquí', '#ffb02e', zone.x, zone.y + 1.7, zone.z, true);
     if (me.team && (!match.hunt || match.hunt.phase !== 'reveal') && match.weather.chaos?.team !== me.team) for (const p of match.people) if (p !== me && p.alive && p.team === me.team) add(p.id, 'mate', p.name, this.color(p), p.x, p.y + heightOf(p) + 0.25, p.z, false);
+    if (match.horde && !hud.over) {
+      const c = match.horde.crate;
+      if (c && me.alive) add('crate', 'zone', `${weaponName(c.weapon)} · ${Math.round(Math.hypot(c.x - me.x, c.z - me.z))} m`, '#c79bff', c.x, c.y + 1.9, c.z, true);
+      for (const d of match.horde.drops) add(`drop${d.id}`, 'zone', boostById(d.kind).name, BOOST_COLORS[d.kind], d.x, d.y + 1.7, d.z, true);
+    }
     if (match.horde && !hud.over)
       for (const p of match.people) {
         if (p === me || !p.alive) continue;

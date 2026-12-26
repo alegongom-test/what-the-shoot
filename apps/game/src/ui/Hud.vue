@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { TEAM_COLORS } from '@wts/render';
-import { modeById, throwableById, weaponById, weaponName, ZONE_TIME } from '@wts/sim';
+import { modeById, powerById, throwableById, weaponById, weaponName, ZONE_TIME } from '@wts/sim';
 import { computed } from 'vue';
 import type { GameOptions, Hud } from '../engine/Game';
 import { device, hint } from '../engine/device';
@@ -106,12 +106,20 @@ const zoneText = computed(() => {
       <p v-else-if="hud.lift.called">El ascensor viene</p>
       <p v-else><kbd v-if="useKey">{{ useKey }}</kbd>Llamar al ascensor</p>
     </div>
+    <div v-else-if="hud.use && !hud.over" class="lift take" role="status">
+      <template v-if="hud.use.kind === 'crate'">
+        <p><kbd v-if="useKey && !hud.use.no && hud.use.ready">{{ useKey }}</kbd>{{ hud.use.name }} por {{ hud.use.points }}<em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
+        <p v-if="hud.use.loses && !hud.use.no" class="warn">Pierdes {{ hud.use.loses }}. Cambia de arma para dejar otra</p>
+      </template>
+      <p v-else><kbd v-if="useKey && hud.use.ready">{{ useKey }}</kbd>Quitar {{ hud.use.name.toLowerCase() }}: +{{ hud.use.points }}</p>
+    </div>
 
     <div v-if="hud.horde && hud.alive && !hud.over" class="points">
       <b>{{ hud.horde.points }}</b><span>puntos</span>
       <TransitionGroup name="gain"><em v-for="g in hud.gains" :key="g.id">+{{ g.n }}</em></TransitionGroup>
       <small v-if="shopKey && !hud.shop && !hud.horde.down"><kbd>{{ shopKey }}</kbd> Tienda</small>
       <small v-if="hud.horde.spare">Segundo aliento</small>
+      <small v-if="hud.powers.length" class="powers">{{ hud.powers.map((p) => powerById(p)?.name).join(' · ') }}</small>
     </div>
     <div v-if="hud.horde?.down && hud.alive && !hud.over" class="down" role="status">
       <h2>Has caído</h2>
@@ -369,6 +377,21 @@ const zoneText = computed(() => {
   padding: 4px 12px;
   border-radius: 7px;
   background: rgb(18 23 28 / 0.72);
+}
+.lift.take {
+  top: auto;
+  bottom: 38%;
+}
+.lift .warn {
+  color: #ffc247;
+}
+.lift em {
+  font-style: normal;
+  color: #ff7a6e;
+}
+.points .powers {
+  color: var(--dim);
+  font-size: 12px;
 }
 .lift kbd {
   margin-right: 8px;

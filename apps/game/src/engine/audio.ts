@@ -1,4 +1,4 @@
-import type { Vec3, WeaponClass } from '@wts/sim';
+import type { CrazyKind, GadgetKind, Vec3, WeaponClass } from '@wts/sim';
 
 /**
  * Every sound is synthesised here (no audio files): filtered noise for shots, steps and blasts,
@@ -144,6 +144,93 @@ export class Sound {
     // Tail of the room.
     this.hiss(out, { from: s.body * 1.2, to: 160, time: s.time * 2.1, gain: 0.16, delay: 0.03 });
     if (c === 'launcher') this.hiss(out, { type: 'bandpass', from: 700, to: 1900, q: 0.8, time: 0.55, gain: 0.5 });
+  }
+
+  /** The crazy weapons: nothing in them sounds like gunpowder. */
+  crazy(kind: CrazyKind, o: SoundOptions = {}) {
+    const v = 0.94 + Math.random() * 0.12;
+    const out = this.out({ ...o, gain: (o.gain ?? 1) * 0.6 }, 40, kind === 'lift' || kind === 'wind' || kind === 'hole' ? 0.9 : 0.45);
+    if (!out) return;
+    switch (kind) {
+      case 'fire':
+        this.hiss(out, { from: 900 * v, to: 380, time: 0.2, gain: 0.75, attack: 0.03 });
+        this.hiss(out, { type: 'bandpass', from: 2600 * v, to: 1400, q: 0.6, time: 0.12, gain: 0.25, attack: 0.02 });
+        break;
+      case 'ice':
+        this.hiss(out, { type: 'highpass', from: 3400 * v, time: 0.18, gain: 0.35, attack: 0.03 });
+        this.tone(out, { from: (2300 + Math.random() * 1600) * v, time: 0.09, gain: 0.09 });
+        break;
+      case 'arc':
+        for (const delay of [0, 0.05, 0.09, 0.16]) this.hiss(out, { type: 'highpass', from: 2200, time: 0.05, gain: 1.1, delay });
+        this.tone(out, { type: 'sawtooth', from: 1500 * v, to: 70, time: 0.26, gain: 0.55 });
+        this.tone(out, { type: 'square', from: 110, to: 55, time: 0.3, gain: 0.35 });
+        break;
+      case 'lift':
+        [1, 1.5, 2.02].forEach((k, i) => this.tone(out, { from: 160 * k * v, to: 640 * k, time: 0.6, gain: 0.4, delay: i * 0.05 }));
+        this.hiss(out, { type: 'bandpass', from: 500, to: 3200, q: 4, time: 0.5, gain: 0.4, attack: 0.15 });
+        break;
+      case 'wind':
+        this.hiss(out, { type: 'bandpass', from: 1500 * v, to: 220, q: 0.6, time: 0.75, gain: 2, attack: 0.03 });
+        this.tone(out, { from: 130, to: 40, time: 0.35, gain: 0.9 });
+        break;
+      case 'hole':
+        this.tone(out, { from: 60, to: 320, time: 0.5, gain: 0.9 });
+        this.tone(out, { type: 'triangle', from: 420, to: 45, time: 0.7, gain: 0.5, delay: 0.1 });
+        break;
+      case 'hen':
+        this.tone(out, { from: 130, to: 420, time: 0.09, gain: 0.9 });
+        this.squawk(out, 0.06);
+        break;
+      case 'disco':
+        [523, 659, 784, 1047].forEach((f, i) => this.tone(out, { type: 'square', from: f, time: 0.09, gain: 0.25, delay: i * 0.05 }));
+        this.hiss(out, { type: 'bandpass', from: 700, to: 1900, time: 0.25, gain: 0.5 });
+    }
+  }
+  private squawk(out: AudioNode, delay = 0, high = 1) {
+    for (const [i, f] of [620, 900, 760].entries()) {
+      this.tone(out, { type: 'sawtooth', from: f * high * (0.9 + Math.random() * 0.2), to: f * high * 0.6, time: i === 1 ? 0.16 : 0.07, gain: 0.3, delay: delay + i * 0.09 });
+      this.hiss(out, { type: 'bandpass', from: f * 3, q: 6, time: 0.07, gain: 0.35, delay: delay + i * 0.09 });
+    }
+  }
+  cluck(at: Vec3, last = false) {
+    const out = this.out({ at, gain: last ? 0.7 : 0.35 }, 22, 0.5);
+    if (out) this.squawk(out, 0, last ? 1.6 : 1);
+  }
+  /** What the crazy weapons leave there: when it begins, and then a short stretch to be repeated. */
+  private beat = 0;
+  thing(kind: Exclude<GadgetKind, 'drone'>, at: Vec3, on = false) {
+    if (kind === 'hen') return void ((!on || Math.random() < 0.3) && this.cluck(at));
+    if (on && kind === 'flame' && Math.random() < 0.6) return;
+    const out = this.out({ at, gain: kind === 'flame' ? 0.12 : 0.5 }, 24, 0.6);
+    if (!out) return;
+    if (kind === 'hole') {
+      this.tone(out, { type: 'sawtooth', from: on ? 48 : 300, to: 42, time: 0.42, gain: 0.5 });
+      this.hiss(out, { type: 'bandpass', from: 260, to: 900, q: 2, time: 0.36, gain: 0.7, attack: 0.1 });
+    } else if (kind === 'flame') this.hiss(out, { type: 'bandpass', from: 900 + Math.random() * 900, q: 0.8, time: 0.3, gain: 0.7, attack: 0.05 });
+    else {
+      // Four to the floor.
+      const n = this.beat++ % 8;
+      this.tone(out, { from: 150, to: 42, time: 0.14, gain: 1.2 });
+      this.hiss(out, { type: 'highpass', from: 7000, time: 0.04, gain: 0.3, delay: 0.14 });
+      this.tone(out, { type: 'sawtooth', from: [110, 110, 131, 110, 147, 131, 98, 98][n]!, time: 0.11, gain: 0.3, delay: 0.14 });
+    }
+  }
+  freeze(at: Vec3) {
+    const out = this.out({ at, gain: 0.45 }, 24, 0.5);
+    if (!out) return;
+    this.hiss(out, { type: 'highpass', from: 4200, time: 0.12, gain: 0.8 });
+    for (let i = 0; i < 5; i++) this.tone(out, { from: 1900 + i * 460 + Math.random() * 200, time: 0.18, gain: 0.14, delay: i * 0.035 });
+  }
+  pop(at: Vec3) {
+    const out = this.out({ at, gain: 0.7 }, 34, 0.6);
+    if (!out) return;
+    this.hiss(out, { from: 3000, to: 300, time: 0.16, gain: 1.2 });
+    [784, 988, 1175].forEach((f, i) => this.tone(out, { type: 'triangle', from: f, time: 0.12, gain: 0.35, delay: 0.05 + i * 0.05 }));
+  }
+  /** Something good has turned up. */
+  chime(at?: Vec3) {
+    const out = this.out({ at, gain: at ? 0.6 : 0.34 }, 40, 1);
+    [784, 1175, 988, 1568].forEach((f, i) => out && this.tone(out, { from: f, time: 0.4, gain: 0.5, delay: i * 0.09 }));
   }
 
   /** A shot through a silencer. */

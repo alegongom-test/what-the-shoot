@@ -434,7 +434,7 @@ export class Horde {
     if (!f.to) return;
     const l = flat(p, f.to);
     if (l > 0.05) this.turn(p, yawTo(p, f.to), dt, 7);
-    const hold = f.kind === 'spitter' && near < 7 && near > d.reach ? 0 : 1;
+    const hold = f.kind === 'spitter' && near < 7 && near > d.reach && this.clear(p, target!) ? 0 : 1;
     f.speed = d.speed * f.pace * (near < d.reach * 0.6 ? 0 : hold);
     if (l > 0.12 && f.speed > 0) {
       // Straight to the point, whatever way it's still facing.

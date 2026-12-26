@@ -1,5 +1,5 @@
 import { ACTS, foeById, WALL, type FoeAct, type FoeKind, type Wall } from '@wts/sim';
-import { BoxGeometry, type BufferGeometry, Color, CylinderGeometry, DodecahedronGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Quaternion, SphereGeometry, Vector3 } from 'three';
+import { BoxGeometry, type BufferGeometry, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Quaternion, SphereGeometry, Vector3 } from 'three';
 import { RIG } from './body';
 import { Character, type Pose } from './character';
 import { type Chunk, mergeChunks } from './merge';
@@ -40,13 +40,14 @@ const LOOKS: Record<Exclude<FoeKind, 'egg'>, Look[]> = {
     },
   ],
   bloater: [{ tone: '#a877a0', top: worn('#7a6a82', '#574a5e', '#5c1d4a'), legs: plain('#3a3340'), hair: '#4a3350' }],
+  leaper: [{ tone: '#86a59a', top: worn('#3f6b5c', '#29483e', '#1d2f2a'), legs: plain('#2b3a3a'), hair: '#20302c', models: { shin: 'shorts', foot: 'bare' } }],
   butcher: [{ tone: '#a98a7c', top: worn('#5c2a24', '#3f1b17', '#2a0e0b'), legs: plain('#2e2a2a'), hair: '#1d1713', feet: '#1c1614', models: { head: 'skull', foot: 'boot', hand: 'glove', arm: 'short' } }],
   matron: [{ tone: '#c3bfae', top: worn('#7f6a74', '#5d4a54', '#8f3140'), legs: worn('#6a5862', '#4c3e46'), hair: '#d9d5c6', models: { torso: 'jacket', arm: 'sleeve' } }],
   colossus: [{ tone: '#7c7f86', top: worn('#5f6369', '#474a50', '#33353a'), legs: plain('#3c3e44'), hair: '#4a4d53', gear: plain('#55585e'), models: { torso: 'armor', arm: 'pad', forearm: 'bracer', foot: 'boot' } }],
 };
 /** How wide they are, compared with their height. */
-const WIDTH: Partial<Record<FoeKind, number>> = { bloater: 1.14, butcher: 1.16, colossus: 1.22, runner: 0.94 };
-const EYES: Record<FoeKind, string> = { walker: '#ffe08a', runner: '#ff6a4a', spitter: '#c8ff4a', armored: '#ffb347', bloater: '#ff8ae0', egg: '#fff', butcher: '#ff3a2a', matron: '#e0b3ff', colossus: '#6ad6ff' };
+const WIDTH: Partial<Record<FoeKind, number>> = { bloater: 1.14, butcher: 1.16, colossus: 1.22, runner: 0.94, leaper: 0.88 };
+const EYES: Record<FoeKind, string> = { walker: '#ffe08a', runner: '#ff6a4a', spitter: '#c8ff4a', armored: '#ffb347', bloater: '#ff8ae0', egg: '#fff', leaper: '#4affc0', butcher: '#ff3a2a', matron: '#e0b3ff', colossus: '#6ad6ff' };
 
 export function foeSkin(kind: Exclude<FoeKind, 'egg'>, n = 0): CharacterSkin {
   const l = LOOKS[kind][n % LOOKS[kind].length]!;
@@ -80,6 +81,13 @@ const EXTRAS: Partial<Record<FoeKind, () => Partial<Record<On, Chunk[]>>>> = {
     ],
   }),
   spitter: () => ({ head: [chunk(ball(0.075), '#c4ea52', place(0, 0.02, 0.06, [0, 0, 0], [1.2, 0.8, 1]))] }),
+  // Springs for calves, and claws.
+  leaper: () => ({
+    chest: [0.32, 0.18, 0.04].map((y) => chunk(new ConeGeometry(0.04, 0.17, 6), '#cfe0c8', place(0, y, -0.2, [-1.9, 0, 0]))),
+    handR: [-0.03, 0, 0.03].map((x) => chunk(new ConeGeometry(0.011, 0.14, 6), '#e4e2cf', place(x, -0.17, 0.03, [Math.PI, 0, 0]))),
+    armL: [chunk(new ConeGeometry(0.03, 0.13, 6), '#cfe0c8', place(0.05, -0.24, -0.03, [0, 0, -2]))],
+    armR: [chunk(new ConeGeometry(0.03, 0.13, 6), '#cfe0c8', place(-0.05, -0.24, -0.03, [0, 0, 2]))],
+  }),
   butcher: () => ({
     chest: [chunk(new BoxGeometry(0.34, 0.4, 0.02), '#c9bfae', place(0, 0.14, 0.17)), chunk(new BoxGeometry(0.16, 0.2, 0.012), '#7a1d16', place(0.05, 0.1, 0.184, [0, 0, 0.3]))],
     hips: [chunk(new BoxGeometry(0.36, 0.42, 0.02), '#c9bfae', place(0, -0.16, 0.17)), chunk(new BoxGeometry(0.12, 0.26, 0.012), '#8a231a', place(-0.07, -0.18, 0.184, [0, 0, -0.2]))],
@@ -112,6 +120,8 @@ const EYE_MATERIALS = new Map<FoeKind, MeshBasicMaterial>();
 const EGG = { shell: new MeshStandardMaterial({ color: '#a8875a', roughness: 0.4, emissive: '#7a3a12', emissiveIntensity: 0.25 }), geo: new SphereGeometry(0.3, 20, 16).scale(1, 1.35, 1) };
 const VEINS = { geo: mergeChunks([0, 1, 2, 3, 4].map((i) => chunk(ball(0.1), '#9c4a3a', place(Math.cos(i * 2.5) * 0.25, 0.16 + (i % 3) * 0.17, Math.sin(i * 2.5) * 0.25, [0, i, 0], [0.7, 1, 0.7])))) };
 
+const ICE = new MeshStandardMaterial({ color: '#a8e2ff', emissive: '#2f7fb0', emissiveIntensity: 0.35, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.88 });
+const COLD = new MeshStandardMaterial({ color: '#8fb8cc', roughness: 0.5 });
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -166,6 +176,18 @@ export class Undead extends Character {
     this.act = act;
     this.far01 = clamp(t / ACTS[act]);
   }
+  private dancing = false;
+  private lifted = 0;
+  /** What the crazy weapons do to them. */
+  mad(s: { frozen: boolean; cold: boolean; dance: boolean; float: boolean }) {
+    if (this.egg) return;
+    this.wear(s.frozen ? ICE : s.cold ? COLD : null);
+    this.dancing = s.dance;
+    this.lifted = s.float ? 1 : 0;
+    this.stiff = s.frozen;
+  }
+  private stiff = false;
+  private hang = 0;
   override setHidden(on: boolean) {
     if (this.egg) this.egg.visible = !on;
     else super.setHidden(on);
@@ -184,7 +206,17 @@ export class Undead extends Character {
       this.egg.scale.set(2 - k * 1.0, this.egg.scale.y + (k - this.egg.scale.y) * (1 - Math.exp(-dt * 14)), 2 - k * 1.0);
       return;
     }
+    // Turned into ice: nothing moves until it breaks.
+    if (this.stiff && !this.dead) {
+      this.object.position.set(p.x, p.y, p.z);
+      return;
+    }
     super.update(dt, p);
+    this.hang += ((this.dead ? 0 : this.lifted) - this.hang) * (1 - Math.exp(-dt * 8));
+    if (this.hang > 0.02) {
+      this.object.rotateX(Math.sin(this.clock * 2.1) * 0.5 * this.hang);
+      this.object.rotateZ(Math.sin(this.clock * 1.6 + 1) * 0.6 * this.hang);
+    }
   }
 
   /** Both arms at a place in front of the chest, mirrored. `apart`: how far from each other. */
@@ -209,7 +241,27 @@ export class Undead extends Character {
     head.rotation.x -= 0.08;
     /** Up during the first part, and down at once. */
     const raise = (top: number) => (k < top ? smooth(k / top) : 1 - smooth(clamp((k - top) / 0.16)));
+    if (this.dancing) {
+      // Everybody knows this one.
+      const beat = this.clock * 7.5;
+      chest.rotation.z += Math.sin(beat) * 0.28;
+      chest.rotation.y += Math.sin(beat / 2) * 0.5;
+      head.rotation.x += Math.abs(Math.sin(beat)) * 0.3 - 0.1;
+      return this.arms(0.3 + Math.sin(beat) * 0.08, 0.55 + Math.sin(beat) * 0.28, 0.15 + Math.cos(beat) * 0.1, 0.02);
+    }
+    if (this.hang > 0.3) return this.arms(0.5, 0.35 + Math.sin(this.clock * 6) * 0.2, 0.08, 0.12);
     switch (this.act) {
+      case 'leap': {
+        // Gathers itself, and off it goes with its claws in front.
+        const t = (k * ACTS.leap) / 0.35;
+        if (t < 1) {
+          chest.rotation.x += 0.7 * smooth(t);
+          return this.arms(0.3, mix(0.1, -0.2, t), mix(0.3, -0.2, t), 0.01);
+        }
+        chest.rotation.x += 0.3;
+        head.rotation.x -= 0.35;
+        return this.arms(0.24, 0.62, 0.42, 0.03);
+      }
       case 'hit': {
         const r = raise(0.36);
         chest.rotation.x += k > 0.4 && k < 0.75 ? 0.3 : -0.18 * r;
@@ -272,6 +324,8 @@ export class WallsView {
   private made = new Map<number, { group: Group; planks: Mesh[] }>();
 
   update(walls: readonly Wall[]) {
+    // Turrets are in hordeView.ts.
+    walls = walls.filter((w) => !w.kind || w.kind === 'wall');
     for (const [id, w] of this.made)
       if (!walls.some((x) => x.id === id)) {
         w.group.removeFromParent();

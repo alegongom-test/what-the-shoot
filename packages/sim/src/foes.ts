@@ -109,9 +109,10 @@ export function roundPlan(round: number, people: number) {
     again: boss ? Math.floor((round / BOSS_EVERY - 1) / BOSSES.length) : 0,
     count: Math.round((6 + 2.2 * round) * (0.6 + 0.4 * n) * (boss ? 0.5 : 1)),
     alive: Math.min(MAX_FOES, Math.round(6 + 2 * n + round)),
-    health: Math.min(2.6, 1 + 0.08 * (round - 1)),
+    // From round 12 on people have crazy weapons and powers: they have to keep up, and there's no end to it.
+    health: 1 + 0.08 * (round - 1) + 0.12 * Math.max(0, round - 12),
     pace: Math.min(1.35, 1 + 0.02 * (round - 1)),
-    force: Math.min(1.8, 1 + 0.03 * (round - 1)),
+    force: Math.min(3, 1 + 0.03 * (round - 1) + 0.04 * Math.max(0, round - 12)),
     every: Math.max(0.3, 1.7 - round * 0.07) / (0.7 + 0.3 * n),
   };
 }

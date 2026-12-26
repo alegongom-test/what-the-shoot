@@ -162,6 +162,94 @@ describe('contra los no muertos, en línea', () => {
     expect(a!.events.some((e) => e.type === 'up' && e.by === a!.id)).toBe(true);
   });
 
+  it('las armas locas, las mejoras y las torretas llegan a todos', () => {
+    const { play, run } = net();
+    const { people: [a, b], match } = play(['Ana', 'Leo'], { map: 'range', allies: 0 });
+    const p = match.player(a!.id)!;
+    const keep = () => match.people.forEach((q) => (q.health = 100));
+    p.points = 60000;
+    // Three weapons, and one says which one goes.
+    a!.send({ t: 'buy', item: 'w:dragon' });
+    a!.send({ t: 'buy', item: 'w:gallinero@0' });
+    a!.send({ t: 'buy', item: 'pocket' });
+    a!.send({ t: 'buy', item: 'w:discoteca' });
+    a!.send({ t: 'buy', item: 'm:venom' });
+    a!.send({ t: 'buy', item: 'tough' });
+    run(0.5, keep);
+    expect(p.weapons.map((w) => w.id)).toEqual(['gallinero', 'dragon', 'discoteca']);
+    expect(a!.online.me.weapons.map((w) => w.id)).toEqual(['gallinero', 'dragon', 'discoteca']);
+    expect(a!.online.me.weapons[2]!.mods).toEqual(['venom']);
+    expect([...a!.online.me.powers].sort()).toEqual([...p.powers].sort());
+    expect(p.powers).toEqual(expect.arrayContaining(['pocket', 'tough']));
+    for (let k = 0; k < 16 && !match.wallSpot(p, 'tesla'); k++) {
+      a!.input = { ...idleInput(), yaw: k * 0.4 };
+      run(0.15, keep);
+    }
+    a!.send({ t: 'buy', item: 'tesla' });
+    run(0.4, keep);
+    expect(match.walls.map((w) => w.kind)).toEqual(['tesla']);
+    for (const c of [a!, b!]) expect(c.online.match.walls.map((w) => w.kind)).toEqual(['tesla']);
+    // And taking it away gives something back.
+    const before = p.points;
+    const w = match.walls[0]!;
+    const yaw = Math.atan2(-(w.x - p.x), -(w.z - p.z));
+    a!.input = { ...idleInput(), yaw };
+    run(0.2, keep);
+    a!.input = { ...idleInput(), yaw, use: true };
+    run(0.4, keep);
+    expect(match.walls).toHaveLength(0);
+    expect(b!.online.match.walls).toHaveLength(0);
+    expect(p.points).toBe(before + 1000);
+    expect(a!.online.me.points).toBe(p.points);
+  });
+
+  it('las gallinas, los congelados, el baúl y los potenciadores se ven en todas partes', () => {
+    const { play, run } = net();
+    const { people: [a, b], match } = play(['Ana', 'Leo'], { map: 'range', allies: 0 });
+    const p = match.player(a!.id)!;
+    const keep = () => match.people.forEach((q) => (q.health = 100));
+    p.points = 9000;
+    a!.send({ t: 'buy', item: 'w:gallinero' });
+    run(1, keep);
+    const f = { x: -Math.sin(p.yaw), z: -Math.cos(p.yaw) };
+    const foe = match.brain!.bring('armored', { x: p.x + f.x * 9, y: p.y, z: p.z + f.z * 9 });
+    foe.foe!.frozen = 3;
+    run(0.4, keep);
+    for (const c of [a!, b!]) expect(c.online.match.player(foe.id)!.foe!.frozen).toBeGreaterThan(0);
+    foe.health = foe.foe!.max = 9999;
+    a!.input = { ...idleInput(), yaw: p.yaw, pitch: -0.4, fire: true };
+    run(0.9, keep);
+    a!.input = idleInput();
+    expect(match.gadgets.some((g) => g.kind === 'hen')).toBe(true);
+    for (const c of [a!, b!]) expect(c.online.match.gadgets.some((g) => g.kind === 'hen')).toBe(true);
+    match.brain!.crate('sumidero', { x: p.x, y: p.y, z: p.z });
+    match.brain!.drop('gold', { x: p.x, y: p.y, z: p.z });
+    run(0.4, keep);
+    for (const c of [a!, b!]) {
+      expect(c.online.match.horde!.crate).toMatchObject({ weapon: 'sumidero' });
+      expect(c.online.match.horde!.boosts.gold).toBeGreaterThan(20);
+      expect(c.events.some((e) => e.type === 'boost' && e.kind === 'gold')).toBe(true);
+    }
+    // The button takes what's in the crate, for less than in the shop.
+    p.points = 1500;
+    a!.input = { ...idleInput(), use: true };
+    run(0.4, keep);
+    expect(p.weapons.some((w) => w.id === 'sumidero')).toBe(true);
+    expect(p.points).toBe(0);
+    expect(a!.online.me.weapons.map((w) => w.id)).toEqual(p.weapons.map((w) => w.id));
+  });
+
+  it('nadie entra a otro modo con un arma loca', () => {
+    const { play, run } = net();
+    const { people: [a], match } = play(['Ana'], { mode: 'ffa' });
+    a!.send({ t: 'loadout', loadout: { primary: 'dragon', secondary: 'pistol' } });
+    run(0.3);
+    expect(match.player(a!.id)!.loadout.primary).toBe('rifle');
+    a!.send({ t: 'buy', item: 'w:dragon' });
+    run(0.3);
+    expect(match.player(a!.id)!.weapons.some((w) => w.id === 'dragon')).toBe(false);
+  });
+
   it('caben diez, y los bots dejan sitio', () => {
     const { lobby, browser, run } = net();
     const people = Array.from({ length: 11 }, (_, i) => browser(`P${i}`));
