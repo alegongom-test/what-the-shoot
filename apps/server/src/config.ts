@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { MODS, STREAKS, THROWABLES, WEAPONS } from '@wts/sim';
+import { ALL_WEAPONS, MODS, POWERS, STREAKS, THROWABLES, WEAPONS } from '@wts/sim';
 
 export interface ServerConfig {
   /** Weapons, attachments, grenades and rewards nobody may use, by id. */
@@ -14,7 +14,7 @@ export function parseConfig(data: unknown, warn: (text: string) => void = () => 
     warn('«locked» tiene que ser una lista.');
     return { locked: [] };
   }
-  const known = new Set([...WEAPONS, ...MODS, ...THROWABLES, ...STREAKS].map((x) => x.id));
+  const known = new Set([...ALL_WEAPONS, ...MODS, ...THROWABLES, ...STREAKS, ...POWERS].map((x) => x.id));
   let locked = [...new Set(list.filter((x): x is string => typeof x === 'string' && known.has(x)))];
   for (const x of list) if (!locked.includes(x as string)) warn(`«${String(x)}» no existe: se ignora.`);
   for (const slot of ['primary', 'secondary'] as const) {

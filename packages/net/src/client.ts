@@ -1,4 +1,4 @@
-import { applyLift, idleInput, Match, prepareMap, TICK, projectileSpec, type Gadget, type GameEvent, type Input, type Player, type PreparedMap, type Projectile } from '@wts/sim';
+import { applyLift, idleInput, Match, prepareMap, TICK, GADGETS, projectileSpec, type Gadget, type GameEvent, type Input, type Player, type PreparedMap, type Projectile } from '@wts/sim';
 import { applyFoe, applyOwn, applyPlayer, applyScores, foeKind, packInput, readInput, type FoeRow, type MatchStart, type PlayerRow, type RosterEntry, type Snapshot } from './protocol';
 
 /** How far in the past the others are drawn, seconds: there have to be snapshots on both sides. */
@@ -152,12 +152,14 @@ export class OnlineMatch {
       case 'gadget':
         return e.attacker === id;
       case 'power':
+      case 'boost':
         return true;
       case 'spawn':
       case 'pickup':
       case 'earned':
       case 'down':
       case 'bought':
+      case 'sold':
       case 'morph':
       case 'blow':
       case 'cramped':
@@ -243,7 +245,7 @@ export class OnlineMatch {
     (this.match.gadgets as Gadget[]).splice(0, Infinity, ...b.g.map((r): Gadget => {
       const f = was.get(r[0]) ?? r;
       const at = (i: 2 | 3 | 4) => f[i] + (r[i] - f[i]) * k;
-      return { id: r[0], kind: 'drone', owner: r[1], x: at(2), y: at(3), z: at(4), yaw: r[5], health: 1, left: 1, wait: 0, think: 0, target: null, path: [] };
+      return { id: r[0], kind: GADGETS[r[6]] ?? 'drone', owner: r[1], spec: { speed: 0, gravity: 0, damage: 0, life: 0, radius: r[7] }, x: at(2), y: at(3), z: at(4), yaw: r[5], health: 1, left: 1, wait: 0, think: 0, target: null, path: [] };
     }));
   }
 
