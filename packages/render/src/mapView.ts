@@ -1,6 +1,6 @@
 import { catalogById, listLevels, pointInRing, signedArea, type PlanContent } from '@wts/core';
 import { liftRing, type GameMap } from '@wts/maps';
-import { buildBorder, Lift } from '@wts/sim';
+import { buildBorder, canHide, Lift, type Thing } from '@wts/sim';
 import { buildingItems, LevelStack, setHighDetail } from '@wts/three-builder';
 import { floorThumbnail, installFloorTextures } from '@wts/three-builder/textures';
 import {
@@ -137,10 +137,15 @@ export class MapView {
   readonly stats = { meshes: 0, sourceMeshes: 0, triangles: 0 };
   private materials: Materials;
   private geometries: BufferGeometry[] = [];
+  /** Pieces of each object that can be copied, and the copies made: one of each, however many wear it. */
+  private pieces = new Map<string, Map<string, { material: Material; cast: boolean; list: Chunk[] }>>();
+  private copies = new Map<string, Group>();
 
   constructor(
     readonly map: GameMap,
     quality: Quality,
+    /** Objects can be copied: it keeps what they're made of. */
+    private copying = false,
   ) {
     this.materials = new Materials(quality);
     installFloorTextures();
@@ -194,6 +199,13 @@ export class MapView {
             const part = groups.length > 1 ? subGeometry(geo, gr.start, gr.count) : geo;
             const chunk: Chunk = { geo: part, matrix, color };
             const f = item ? furniture.get(item) : undefined;
+            if (f && this.copying && canHide(f)) {
+              let p = this.pieces.get(f.id);
+              if (!p) this.pieces.set(f.id, (p = new Map()));
+              const c = p.get(key);
+              if (c) c.list.push(chunk);
+              else p.set(key, { material, cast: o.castShadow || LOOSE(f.catalogId), list: [chunk] });
+            }
             if (u.glass && u.kind === 'opening' && u.id) {
               const m = this.mesh([chunk], material);
               m.renderOrder = 2;
@@ -256,6 +268,24 @@ export class MapView {
       this.props.push({ id, object });
       this.root.add(object);
     }
+  }
+
+  /** Another one just like it, around its own origin: the middle of its base. */
+  copy(t: Thing): Group {
+    let made = this.copies.get(t.id);
+    if (!made) {
+      made = new Group();
+      const home = new Matrix4().makeRotationY(t.yaw).setPosition(t.x, t.y, t.z).invert();
+      for (const { material, cast, list } of this.pieces.get(t.id)?.values() ?? []) {
+        const m = this.mesh(list.map((c) => ({ ...c, matrix: home.clone().multiply(c.matrix!) })), material);
+        m.castShadow = cast && !material.transparent;
+        m.receiveShadow = true;
+        if (material.transparent) m.renderOrder = 1;
+        made.add(m);
+      }
+      this.copies.set(t.id, made);
+    }
+    return made.clone();
   }
 
   /** What casts the shadow of everything fixed, in one draw call. It's only there while the shadows are drawn. */

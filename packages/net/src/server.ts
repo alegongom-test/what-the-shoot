@@ -1,9 +1,9 @@
 import { BUILTIN_MAPS, GameMap, type Team } from '@wts/maps';
 import type { CharacterSkin } from '@wts/render/skin';
-import { checkMap, Match, modeById, packLift, prepareMap, TICK, type Loadout } from '@wts/sim';
+import { checkMap, hidersFit, isHunter, Match, modeById, packLift, prepareMap, TICK, type Loadout } from '@wts/sim';
 import { botProfiles } from './profiles';
 import {
-  ClientMessage, packFoe, packGadget, packOwn, packPlayer, packProjectile, PROTOCOL, readInput, SNAPSHOT_EVERY, tidy, type MatchStart, type RoomSetup, type RosterEntry, type ServerMessage,
+  ClientMessage, packFoe, packGadget, packOwn, packPlayer, packProjectile, PROTOCOL, readInput, secretRow, SNAPSHOT_EVERY, tidy, type MatchStart, type RoomSetup, type RosterEntry, type ServerMessage,
 } from './protocol';
 
 /** Seconds between the end of a match and the waiting room of the next one. */
@@ -49,6 +49,8 @@ export class Room {
   /** Seconds with nobody in. */
   empty = 0;
   private map!: GameMap;
+  /** Hide and seek: who has already been the first to seek. It starts over once everybody has. */
+  private been = new Set<string>();
 
   /** The most who may play at once, bots included: as many as the map holds. */
   get max() {
@@ -56,7 +58,8 @@ export class Room {
   }
 
   static fits(setup: RoomSetup, map: GameMap) {
-    return Math.min(map.max, modeById(setup.mode).max ?? map.max);
+    const { max, hide } = modeById(setup.mode);
+    return Math.min(map.max, hide ? hidersFit(map.plan) : (max ?? map.max));
   }
 
   constructor(
@@ -69,10 +72,13 @@ export class Room {
   }
 
   private begin() {
+    const last = this.match?.keeper?.hunter;
+    if (last) this.been.add(last);
+    if ([...this.members.keys()].every((id) => this.been.has(id))) this.been = new Set(last ? [last] : []);
     const prepared = prepareMap(this.source);
     this.map = prepared.map;
     this.seed = Math.floor(Math.random() * 2 ** 31);
-    this.match = new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked });
+    this.match = new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, been: this.been });
     this.bots.clear();
     this.panes.clear();
     this.profile = botProfiles();
@@ -127,7 +133,7 @@ export class Room {
     return this.match.people.map((p) => this.bots.get(p.id) ?? this.entry(this.members.get(p.id)!));
   }
   private entry(m: Member): RosterEntry {
-    return { id: m.id, name: m.name, team: this.match.player(m.id)?.team ?? null, human: true, skin: m.skin };
+    return { id: m.id, name: m.name, team: this.match.mode.teams ? (this.match.player(m.id)?.team ?? null) : null, human: true, skin: m.skin };
   }
   private sendStart(m: Member) {
     const msg: MatchStart = { t: 'match', code: this.code, host: this.host, setup: this.setup, map: this.map, seed: this.seed, players: this.roster(), panes: [...this.panes], locked: [...this.locked] };
@@ -285,13 +291,21 @@ export class Room {
     if (!this.members.size) return;
     const off: number[] = [];
     match.pickups.forEach((u, i) => u.backIn > 0 && off.push(i));
+    const rows = match.players.filter((p) => !p.foe).map((p) => packPlayer(match, p));
+    const people = `"p":${JSON.stringify(rows)},"e":${tidy(events)}`;
+    // Whoever seeks can't be told where the rest are hiding, whatever it does with what it gets.
+    const secret = match.hunt?.phase === 'choose';
+    const blind = (id: string) => `"p":${JSON.stringify(rows.map((r) => (isHunter(match.player(r[0])!) ? r : secretRow(r))))},"e":${tidy(events.filter((e) => 'player' in e && e.player === id))}`;
     const common =
-      `"n":${match.time.toFixed(4)},"p":${JSON.stringify(match.players.filter((p) => !p.foe).map((p) => packPlayer(match, p)))},"e":${tidy(events)},"u":${JSON.stringify(off)},` +
+      `"n":${match.time.toFixed(4)},"u":${JSON.stringify(off)},` +
       `"r":${JSON.stringify(match.projectiles.map(packProjectile))},"s":[${match.teamScore.a},${match.teamScore.b}],"z":${tidy(match.zone)},"g":${JSON.stringify(match.gadgets.map(packGadget))},"w":${tidy(match.weather)},"l":${JSON.stringify(match.world.lifts.map(packLift))}` +
-      (match.horde ? `,"h":${tidy(match.horde)},"f":${JSON.stringify(match.players.filter((p) => p.foe).map(packFoe))},"b":${tidy(match.walls.map(({ id, x, y, z, yaw, half, health }) => ({ id, x, y, z, yaw, half, health })))}` : '');
+      (match.horde ? `,"h":${tidy(match.horde)},"f":${JSON.stringify(match.players.filter((p) => p.foe).map(packFoe))},"b":${tidy(match.walls.map(({ id, x, y, z, yaw, half, health }) => ({ id, x, y, z, yaw, half, health })))}` : '') +
+      (match.hunt ? `,"o":${tidy(match.hunt)}` : '');
     for (const m of this.members.values()) {
       const p = m.joined ? match.player(m.id) : undefined;
-      m.send(`{"t":"s",${common},"a":${p?.ack ?? 0},"me":${p ? JSON.stringify(packOwn(p)) : 'null'}}`);
+      // (Nor whoever is still at the door: it could be somebody's second window.)
+      const who = secret && !(p && !isHunter(p)) ? blind(m.id) : people;
+      m.send(`{"t":"s",${who},${common},"a":${p?.ack ?? 0},"me":${p ? JSON.stringify(packOwn(p, !!match.hunt)) : 'null'}}`);
     }
   }
 }

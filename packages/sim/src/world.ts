@@ -24,6 +24,7 @@ import { liftRing, type BorderKind, type Lift as LiftSpec } from '@wts/maps';
 import { buildBorder, type Border } from './border';
 import { CABIN, Lift } from './lifts';
 import hitboxes from './hitboxes.json';
+import { canHide, type Part, type Thing } from './things';
 
 /**
  * Collision world of a map in 3D. Coordinates are those of the renderer: x right, y up,
@@ -66,6 +67,10 @@ export interface BoxCollider {
   pane?: string;
   /** Loose object: furniture id. Bullets go through and knock it. */
   loose?: string;
+  /** Position in `things` of the object it belongs to. */
+  item?: number;
+  /** A whole piece of furniture for people; whoever is the size of an object bumps into its parts instead. */
+  coarse?: boolean;
   gone?: boolean;
 }
 
@@ -132,9 +137,13 @@ export class World {
   readonly slabs: Slab[] = [];
   readonly ramps: Ramp[] = [];
   readonly lifts: Lift[];
+  /** Every piece of furniture, as a body. */
+  readonly things: Thing[] = [];
   /** Playable rectangle (nobody leaves it). */
   bounds: Bounds = { minX: -10, maxX: 10, minZ: -10, maxZ: 10 };
   private grid = new Map<number, BoxCollider[]>();
+  /** The same for bodies the size of an object. */
+  private fine = new Map<number, BoxCollider[]>();
   /** Boxes that stop bullets or sight, for ray casts. */
   private solid: BoxCollider[] = [];
 
@@ -173,7 +182,7 @@ export class World {
     if (this.border) this.addBorder(this.border);
     for (const b of this.boxes) {
       if (b.shot || b.see || b.bounces) this.solid.push(b);
-      if (b.move) this.index(b);
+      this.index(b);
     }
   }
 
@@ -245,6 +254,14 @@ export class World {
     const surface = surfaceOf(f.catalogId);
     const frac = cat?.solidFrac ?? 1;
     const flat = f.size.h < 0.05;
+    const item = this.things.length;
+    const { w, d, h } = f.size;
+    const whole = (k = 1): Part[] => [[(-w / 2) * k, (w / 2) * k, 0, h, (-d / 2) * k, (d / 2) * k]];
+    const thing: Thing = {
+      index: item, id: f.id, kind: f.catalogId, name: cat?.name ?? 'Objeto', x: at.cx, y: y0, z: at.cz, yaw: f.rotationY, w, d, h,
+      solid: !cat?.loose && !flat && frac > 0, hides: canHide(f), parts: whole(cat?.soft ? Math.max(0.5, frac) : 1),
+    };
+    this.things.push(thing);
     if (stairs && isStraightStair(f)) {
       const u = stairUp(f);
       this.ramps.push({
@@ -258,25 +275,26 @@ export class World {
         y1: elev + f.size.h,
       });
     } else if (!cat?.loose && !flat && frac > 0) {
-      this.box({ ...at, hx: o.hw * frac, hz: o.hd * frac, y0, y1, move: true, shot: false, see: false, surface });
+      this.box({ ...at, hx: o.hw * frac, hz: o.hd * frac, y0, y1, move: true, shot: false, see: false, surface, item, coarse: !cat?.soft });
     }
     if (flat && !cat?.loose) return;
     if (cat?.soft) {
-      if (frac > 0) this.box({ ...at, hx: o.hw * frac, hz: o.hd * frac, y0, y1, move: false, shot: true, see: false, surface });
+      if (frac > 0) this.box({ ...at, hx: o.hw * frac, hz: o.hd * frac, y0, y1, move: false, shot: true, see: false, surface, item });
       return;
     }
     if (cat?.loose) {
-      this.box({ ...at, hx: o.hw, hz: o.hd, y0, y1, move: false, shot: true, see: false, surface, loose: f.id });
+      this.box({ ...at, hx: o.hw, hz: o.hd, y0, y1, move: false, shot: true, see: false, surface, loose: f.id, item });
       return;
     }
     // One box per part of the model (unit box: x ±.5, y 0..1, z ±.5 with front +z).
     const parts = (hitboxes as Record<string, number[][]>)[f.catalogId] ?? [[-0.5, 0.5, 0, 1, -0.5, 0.5]];
+    thing.parts = parts.map(([x0, x1, py0, py1, z0, z1]) => [x0! * w, x1! * w, py0! * h, py1! * h, z0! * d, z1! * d]);
     for (const [x0, x1, py0, py1, z0, z1] of parts as [number, number, number, number, number, number][]) {
       const lx = ((x0 + x1) / 2) * f.size.w;
       const lz = ((z0 + z1) / 2) * f.size.d;
       const hx = ((x1 - x0) / 2) * f.size.w;
       const hz = ((z1 - z0) / 2) * f.size.d;
-      const h = (py1 - py0) * f.size.h;
+      const tall = (py1 - py0) * h;
       this.box({
         cx: at.cx + lx * ux - lz * uz,
         cz: at.cz + lx * uz + lz * ux,
@@ -284,13 +302,14 @@ export class World {
         hz,
         ux,
         uz,
-        y0: y0 + py0 * f.size.h,
-        y1: y0 + py1 * f.size.h,
+        y0: y0 + py0 * h,
+        y1: y0 + py1 * h,
         move: false,
         shot: true,
         // Thin legs and handles don't hide anybody.
-        see: Math.max(hx, hz) * 2 > 0.35 && h > 0.25,
+        see: Math.max(hx, hz) * 2 > 0.35 && tall > 0.25,
         surface,
+        item,
       });
     }
   }
@@ -346,17 +365,22 @@ export class World {
 
   private key = (i: number, j: number) => (i + 5000) * 10007 + (j + 5000);
   private index(b: BoxCollider) {
+    if (b.move) this.file(this.grid, b);
+    // (Loose objects don't stop anybody.)
+    if (b.move ? !b.coarse : b.item !== undefined && b.shot && !b.loose) this.file(this.fine, b);
+  }
+  private file(grid: Map<number, BoxCollider[]>, b: BoxCollider) {
     const r = b.r + BODY_RADIUS + 0.2;
     for (let i = Math.floor((b.cx - r) / CELL); i <= Math.floor((b.cx + r) / CELL); i++)
       for (let j = Math.floor((b.cz - r) / CELL); j <= Math.floor((b.cz + r) / CELL); j++) {
         const k = this.key(i, j);
-        const list = this.grid.get(k);
+        const list = grid.get(k);
         if (list) list.push(b);
-        else this.grid.set(k, [b]);
+        else grid.set(k, [b]);
       }
   }
-  private near(x: number, z: number): BoxCollider[] {
-    return this.grid.get(this.key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NONE;
+  private near(x: number, z: number, fine = false): BoxCollider[] {
+    return (fine ? this.fine : this.grid).get(this.key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NONE;
   }
 
   /** Something put up during the match that stops bodies, but neither bullets nor sight. */
@@ -370,7 +394,7 @@ export class World {
     box.gone = true;
     const i = this.boxes.indexOf(box);
     if (i >= 0) this.boxes.splice(i, 1);
-    for (const list of this.grid.values()) if (list.includes(box)) list.splice(list.indexOf(box), 1);
+    for (const grid of [this.grid, this.fine]) for (const list of grid.values()) if (list.includes(box)) list.splice(list.indexOf(box), 1);
   }
 
   breakPane(id: string): boolean {
@@ -389,8 +413,8 @@ export class World {
     return t >= 0 && t <= 1 && s <= r.hw + pad ? r.y0 + (r.y1 - r.y0) * t : null;
   }
 
-  /** Highest surface under a body at (x, z) whose top is at or below `maxY`. */
-  groundHeight(x: number, z: number, maxY: number, radius = BODY_RADIUS * 0.6): number {
+  /** Highest surface under a body at (x, z) whose top is at or below `maxY`. `fine`: the body is the size of an object. */
+  groundHeight(x: number, z: number, maxY: number, radius = BODY_RADIUS * 0.6, fine = false): number {
     let best = 0;
     for (const s of this.slabs) {
       if (s.y1 <= best || s.y1 > maxY || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
@@ -401,7 +425,7 @@ export class World {
       if (h !== null && h > best && h <= maxY) best = h;
     }
     for (const l of this.lifts) if (l.y > best && l.y <= maxY && l.over(x, z)) best = l.y;
-    for (const b of this.near(x, z)) {
+    for (const b of this.near(x, z, fine)) {
       if (b.gone || b.y1 <= best || b.y1 > maxY) continue;
       const dx = x - b.cx;
       const dz = z - b.cz;
@@ -411,14 +435,14 @@ export class World {
   }
 
   /** Lowest obstacle above a body at (x, z) whose underside is at or above `minY`. */
-  ceilingHeight(x: number, z: number, minY: number, radius = BODY_RADIUS * 0.6): number {
+  ceilingHeight(x: number, z: number, minY: number, radius = BODY_RADIUS * 0.6, fine = false): number {
     let best = Infinity;
     for (const s of this.slabs) {
       if (s.y0 >= best || s.y0 < minY || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
       if (inRing(x, z, s.ring) && !s.cuts.some((c) => inRing(x, z, c))) best = s.y0;
     }
     for (const l of this.lifts) if (l.y + CABIN < best && l.y + CABIN >= minY && l.over(x, z)) best = l.y + CABIN;
-    for (const b of this.near(x, z)) {
+    for (const b of this.near(x, z, fine)) {
       if (b.gone || b.y0 >= best || b.y0 < minY) continue;
       const dx = x - b.cx;
       const dz = z - b.cz;
@@ -428,11 +452,11 @@ export class World {
   }
 
   /** Pushes a standing cylinder out of everything between `y0` and `y1`. Returns the free position. */
-  resolve(x: number, z: number, y0: number, y1: number, r = BODY_RADIUS): { x: number; z: number; hit: boolean } {
+  resolve(x: number, z: number, y0: number, y1: number, r = BODY_RADIUS, fine = false): { x: number; z: number; hit: boolean } {
     let hit = false;
     for (let iter = 0; iter < 4; iter++) {
       let moved = false;
-      for (const b of this.near(x, z)) {
+      for (const b of this.near(x, z, fine)) {
         if (b.gone || b.y1 <= y0 || b.y0 >= y1) continue;
         const dx = x - b.cx;
         const dz = z - b.cz;

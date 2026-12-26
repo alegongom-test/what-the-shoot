@@ -14,5 +14,8 @@ export * from './horde';
 export * from './shop';
 export * from './walls';
 export * from './match';
+export * from './things';
+export * from './props';
+export * from './seek';
 export * from './bot';
 export * from './rng';

@@ -336,6 +336,41 @@ export class Sound {
     this.hiss(out, { from: 1400, to: 220, time: 0.22, gain: 1 });
     this.tone(out, { from: 210, to: 70, time: 0.14, gain: 0.5 });
   }
+  // ---------- hide and seek ----------
+  /** An object being dragged: hardly a rustle. */
+  slide(at: Vec3 | undefined, loud: boolean, muffled = false) {
+    const out = this.out({ at, muffled, gain: loud ? 0.2 : 0.1 }, 9, 0.22);
+    if (out) this.hiss(out, { type: 'bandpass', from: 520 + Math.random() * 200, to: 300, q: 0.8, time: 0.2, gain: 0.8, attack: 0.05 });
+  }
+  /** Each one whistles in its own way, so that one learns whom it's after. */
+  whistle(at: Vec3 | undefined, voice: number, muffled = false) {
+    const out = this.out({ at, muffled, gain: at ? 0.85 : 0.3 }, 34, 0.9);
+    if (!out) return;
+    const f = 1150 + (voice % 7) * 130;
+    const tune = [[1, 1.5], [1.5, 1], [1, 1.25, 1.5], [1.33, 1, 1.33], [1, 1, 1.6]][voice % 5]!;
+    tune.forEach((k, i) => {
+      this.tone(out, { from: f * k * 0.94, to: f * k, time: 0.17, gain: 0.7, delay: i * 0.18 });
+      this.hiss(out, { type: 'bandpass', from: f * k, q: 9, time: 0.15, gain: 0.5, delay: i * 0.18, attack: 0.02 });
+    });
+  }
+  knock(at?: Vec3) {
+    const out = this.out({ at, gain: 0.5 }, 14, 0.2);
+    if (!out) return;
+    this.tone(out, { type: 'triangle', from: 190, to: 80, time: 0.12, gain: 1 });
+    this.hiss(out, { from: 900, to: 200, time: 0.07, gain: 0.7 });
+  }
+  /** The shot has cost health. */
+  toll() {
+    const out = this.out({ gain: 0.3 }, 9, 0.25);
+    if (!out) return;
+    this.tone(out, { type: 'square', from: 180, to: 110, time: 0.13, gain: 0.45 });
+  }
+  /** Only one left: a heart under everything else. */
+  heart(fast: boolean) {
+    const out = this.out({ gain: fast ? 0.5 : 0.36 }, 9, 0.5);
+    if (out) [0, 0.17].forEach((delay, i) => this.tone(out, { from: 66 - i * 8, to: 40, time: 0.16, gain: 1, delay }));
+  }
+
   /** Three notes up or down: end of the match, zone won or lost. */
   fanfare(good: boolean) {
     const out = this.out({ gain: 0.35 }, 9, 1.2);

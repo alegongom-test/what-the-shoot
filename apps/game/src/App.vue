@@ -27,7 +27,7 @@ const joining = ref('');
 /** What a match takes from the player's preferences. */
 function mine() {
   const { level, bots, allies, enemies, playerName } = settings;
-  return { level, bots, allies, enemies, loadout: loadout(), skin: JSON.parse(JSON.stringify(character.skin)), name: playerName.trim() || 'Yo' };
+  return { role: settings.role, level, bots, allies, enemies, loadout: loadout(), skin: JSON.parse(JSON.stringify(character.skin)), name: playerName.trim() || 'Yo' };
 }
 function open(o: GameOptions) {
   error.value = joining.value = '';

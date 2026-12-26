@@ -79,7 +79,7 @@ it.each(BUILTIN_MAPS.map((m) => [m.id, m] as const))('nobody appears in %s facin
 });
 
 describe('modes', () => {
-  it.each(MODES.filter((m) => m.id !== 'practice' && !m.coop).map((m) => m.id))('%s reaches its score limit with bots', (mode: ModeId) => {
+  it.each(MODES.filter((m) => m.id !== 'practice' && !m.coop && !m.hide).map((m) => m.id))('%s reaches its score limit with bots', (mode: ModeId) => {
     const { prepared } = checkMap(BUILTIN_MAPS.find((m) => m.id === 'office')!.build());
     const limit = mode === 'gungame' ? undefined : mode === 'zone' ? 25 : 10;
     const m = new Match(prepared!, { mode, seed: 3, scoreLimit: limit, timeLimit: 900 });

@@ -1,6 +1,6 @@
 import { MAX_PLAYERS, type GameMap, type Team } from '@wts/maps';
 import { CharacterSkin } from '@wts/render/skin';
-import { ACT_LIST, ACTS, bitsToMods, BOT_LEVELS, foeById, FOES, idleInput, isWeapon, MODES, modsToBits, weaponById, WEAPONS, weaponWith, type Ammo, type Gadget, type GameEvent, type HordeState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type WallRow, type Weather, type ZoneState } from '@wts/sim';
+import { ACT_LIST, ACTS, bitsToMods, BOT_LEVELS, foeById, FOES, idleInput, isWeapon, MODES, modsToBits, weaponById, WEAPONS, weaponWith, type Ammo, type Gadget, type GameEvent, type HordeState, type HuntState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type WallRow, type Weather, type ZoneState } from '@wts/sim';
 import { z } from 'zod';
 
 /**
@@ -8,7 +8,7 @@ import { z } from 'zod';
  * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
  * through the schemas below, inputs through `readInput`.
  */
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 /** Steps of the simulation between snapshots: 30 per second. */
 export const SNAPSHOT_EVERY = 2;
 /** Path of the WebSocket on the server. */
@@ -122,6 +122,8 @@ export interface Snapshot {
   h?: HordeState;
   f?: FoeRow[];
   b?: WallRow[];
+  /** Hide and seek: how it's going. Until the hunt starts, those who seek don't get where the rest are. */
+  o?: HuntState;
 }
 export type ServerMessage =
   | { t: 'welcome'; id: string }
@@ -174,18 +176,30 @@ export interface OwnState {
   /** Rewards kept, what the grenade button throws, and the special ammunition. */
   b: string[];
   k: [throwable: string, ammo: string | null];
+  /** Hide and seek: its side and shape, and changes, noises and buttons. */
+  o?: [...ShapeRow, swaps: number, whistle: number, hush: number, pressed: number];
 }
 const weaponIndex = (id: string) => WEAPONS.findIndex((w) => w.id === id);
 
-export const packOwn = (p: Player): OwnState => ({
+/** Side (0: none, 1: seeks, 2: hides), object it looks like (-1: none), way it's turned (mrad), and whether it's settled. */
+type ShapeRow = [side: number, thing: number, yaw: number, fixed: number];
+const packShape = (p: Player): ShapeRow => [p.team === 'a' ? 1 : p.team === 'b' ? 2 : 0, p.form?.thing.index ?? -1, Math.round((p.form?.yaw ?? 0) * 1e4), +!!p.form?.fixed];
+function applyShape(m: Match, p: Player, [side, index, yaw, fixed]: readonly number[]) {
+  p.team = side === 1 ? 'a' : side === 2 ? 'b' : null;
+  const thing = m.world.things[index!];
+  p.form = thing ? { thing, yaw: yaw! / 1e4, fixed: !!fixed } : null;
+}
+
+export const packOwn = (p: Player, hiding = false): OwnState => ({
   n: NUMBERS.map((k) => round(p[k], 1e5)),
   f: FLAGS.reduce((m, k, i) => m | (p[k] ? 1 << i : 0), 0),
   w: [...p.weapons].map((w) => (w ? [weaponIndex(w.id), w.mag, w.reserve, modsToBits(w.mods)] : [-1, 0, 0, 0])),
   l: p.lock,
   b: p.bank,
   k: [p.throwable, p.ammo],
+  ...(hiding ? { o: [...packShape(p), p.swaps, round(p.whistle, 100), round(p.hush, 1000), +p.prevCrouch | (+p.prevReload << 1)] } : {}),
 });
-export function applyOwn(p: Player, s: OwnState) {
+export function applyOwn(m: Match, p: Player, s: OwnState) {
   NUMBERS.forEach((k, i) => (p[k] = s.n[i]!));
   FLAGS.forEach((k, i) => (p[k] = !!(s.f & (1 << i))));
   p.weapons = [];
@@ -194,10 +208,15 @@ export function applyOwn(p: Player, s: OwnState) {
   p.bank = [...s.b];
   p.throwable = s.k[0];
   p.ammo = s.k[1] as Ammo | null;
+  if (!s.o) return;
+  applyShape(m, p, s.o);
+  [p.swaps, p.whistle, p.hush] = [s.o[4], s.o[5], s.o[6]];
+  p.prevCrouch = !!(s.o[7] & 1);
+  p.prevReload = !!(s.o[7] & 2);
 }
 
 // ---------- everybody else ----------
-/** id, x, y, z (cm), yaw, pitch (mrad), crouch, ads (%), flags, weapon, reload, throw (%, -1: no), kills, deaths, assists, score, attachments, effects, seconds left on the ground, help (%) */
+/** id, x, y, z (cm), yaw, pitch (mrad), crouch, ads (%), flags, weapon, reload, throw (%, -1: no), kills, deaths, assists, score, attachments, effects, seconds left on the ground, help (%); in hide and seek, its shape */
 export type PlayerRow = [string, ...number[]];
 const ROW_FLAGS = ['alive', 'grounded', 'sprinting'] as const;
 const EFFECTS = ['blind', 'burn', 'poison', 'slow'] as const;
@@ -209,23 +228,25 @@ export function packPlayer(m: Match, p: Player): PlayerRow {
   const pct = (v: number) => Math.round(v * 100);
   return [
     p.id, pct(p.x), pct(p.y), pct(p.z), Math.round(p.yaw * 1000), Math.round(p.pitch * 1000), pct(p.crouch), pct(p.ads), flags, weaponIndex(def.id),
-    p.reloading > 0 ? pct(1 - p.reloading / def.reload) : -1, p.throwing > 0 ? pct(1 - p.throwing / THROW) : -1, p.kills, p.deaths, p.assists, p.score, modsToBits(state.mods), EFFECTS.reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0), Math.ceil(p.down), pct(p.helped),
+    p.reloading > 0 ? pct(1 - p.reloading / def.reload) : -1, p.throwing > 0 ? pct(1 - p.throwing / THROW) : -1, p.kills, p.deaths, p.assists, p.score, modsToBits(state.mods), EFFECTS.reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0), Math.ceil(p.down), pct(p.helped), ...(m.hunt ? packShape(p) : []),
   ];
 }
+/** Somebody whose whereabouts the receiver mustn't know: only what the table of scores needs. */
+export const secretRow = (r: PlayerRow): PlayerRow => r.map((v, i) => (i === 0 || i === 9 || (i >= 12 && i <= 15) ? v : i === 10 || i === 11 || i === 21 ? -1 : i === 20 ? 2 : 0)) as PlayerRow;
 export function applyScores(p: Player, r: PlayerRow) {
   [p.kills, p.deaths, p.assists, p.score] = r.slice(12, 16) as [number, number, number, number];
 }
 const turn = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
 /** Places a player between two snapshots, `span` seconds apart. */
-export function applyPlayer(p: Player, a: PlayerRow, b: PlayerRow, k: number, span: number) {
+export function applyPlayer(m: Match, p: Player, a: PlayerRow, b: PlayerRow, k: number, span: number) {
   const n = (i: number) => {
     const [u, v] = [a[i] as number, b[i] as number];
     return u + (v - u) * k;
   };
   const [dx, dz] = [((b[1] as number) - (a[1] as number)) / 100, ((b[3] as number) - (a[3] as number)) / 100];
   // Back to life somewhere else: no gliding across the map.
-  if (Math.hypot(dx, dz) > 2.5) return applyPlayer(p, k < 0.5 ? a : b, k < 0.5 ? a : b, 0, span);
+  if (Math.hypot(dx, dz) > 2.5) return applyPlayer(m, p, k < 0.5 ? a : b, k < 0.5 ? a : b, 0, span);
   p.x = n(1) / 100;
   p.y = n(2) / 100;
   p.z = n(3) / 100;
@@ -251,6 +272,9 @@ export function applyPlayer(p: Player, a: PlayerRow, b: PlayerRow, k: number, sp
   const [r, t] = [near[10] as number, near[11] as number];
   p.reloading = r < 0 ? 0 : Math.max(0.001, (1 - r / 100) * def.reload);
   p.throwing = t < 0 ? 0 : Math.max(0.001, (1 - t / 100) * THROW);
+  if (near.length < 24) return;
+  applyShape(m, p, near.slice(20) as number[]);
+  if (p.form && a[21] === b[21]) p.form.yaw = turn((a[22] as number) / 1e4, (b[22] as number) / 1e4, k);
 }
 
 /** id, kind, x, y, z (cm), yaw (mrad), what it's doing, how far into it (%), health (%), alive and effects */

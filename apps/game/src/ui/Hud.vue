@@ -18,9 +18,13 @@ const useKey = computed(() => hint('use'));
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const def = computed(() => weaponById(props.hud.weapon));
 const ladder = computed(() => mode.value.loadout === 'ladder');
-const low = computed(() => props.hud.alive && props.hud.health <= 30);
+const low = computed(() => props.hud.alive && props.hud.health <= 0.3 * props.hud.full);
+/** Hide and seek: one of those who hide, still in the game. */
+const hiding = computed(() => (props.hud.hunt && !props.hud.hunt.hunter && props.hud.alive ? props.hud.hunt : null));
+const dark = computed(() => props.hud.hunt?.phase === 'choose' && props.hud.hunt.hunter && !props.hud.over);
 const mine = computed(() => props.hud.teams?.mine ?? 'a');
 const other = computed(() => (mine.value === 'a' ? 'b' : 'a'));
+const keys = computed(() => ({ fire: hint('fire'), reload: hint('reload'), grenade: hint('grenade'), crouch: hint('crouch') }));
 const shopKey = computed(() => hint('shop'));
 const zoneText = computed(() => {
   const z = props.hud.zone;
@@ -34,9 +38,16 @@ const zoneText = computed(() => {
     <div v-if="hud.blind" class="blind" :class="{ soft: settings.softFlash }" :style="{ opacity: hud.blind }" />
     <div class="danger" :class="{ on: low }" />
 
+    <div v-if="dark" class="dark" role="status">
+      <h2>Buscas tú</h2>
+      <b>{{ hud.hunt!.left }}</b>
+      <p>{{ hud.hunt!.total === 1 ? 'Alguien se está escondiendo' : `${hud.hunt!.total} se están escondiendo` }} entre los objetos del mapa.</p>
+      <p>Cada disparo que no da a nadie te quita vida. Cada uno que encuentres te la devuelve. Escucha: silban cada 45 segundos.</p>
+    </div>
+
     <div v-if="hud.scoped" class="scope"><i /><b /></div>
     <div v-else-if="hud.alive && !hud.over" class="cross" :class="{ enemy: hud.onEnemy }">
-      <template v-if="hud.ads < 0.5"><i v-for="a in [0, 90, 180, 270]" :key="a" :style="{ transform: `rotate(${a}deg) translateY(${-hud.spread - 4}px)` }" /></template>
+      <template v-if="hud.ads < 0.5 && !hiding"><i v-for="a in [0, 90, 180, 270]" :key="a" :style="{ transform: `rotate(${a}deg) translateY(${-hud.spread - 4}px)` }" /></template>
       <b v-if="hud.ads < 0.5 || hud.ads > 0.85" />
     </div>
     <div v-if="hud.lock" class="lock">Objetivo fijado</div>
@@ -51,6 +62,12 @@ const zoneText = computed(() => {
       <p class="round"><b>{{ hud.horde.phase === 'break' ? `Ronda ${hud.horde.round + 1} en ${hud.horde.left}` : `Ronda ${hud.horde.round}` }}</b></p>
       <p>{{ hud.horde.phase === 'break' ? '' : hud.horde.foes === 1 ? 'Queda 1' : `Quedan ${hud.horde.foes}` }}</p>
       <div v-if="hud.horde.boss" class="boss" role="status"><span>{{ hud.horde.boss.name }}</span><i :style="{ width: `${hud.horde.boss.health}%` }" /></div>
+    </div>
+    <div v-else-if="hud.hunt" class="score hunt">
+      <p class="round"><b>{{ clock(hud.hunt.left) }}</b></p>
+      <p v-if="hud.hunt.phase === 'choose'">{{ hiding?.form ? 'Busca dónde esconderte' : 'Elige un objeto' }}</p>
+      <p v-else-if="hud.hunt.phase === 'reveal'">{{ hud.hunt.won === 'props' ? 'Ganan los objetos' : 'Ganan los cazadores' }}</p>
+      <p v-else>{{ hud.hunt.hidden === 1 ? 'Queda 1' : `Quedan ${hud.hunt.hidden}` }} de {{ hud.hunt.total }}</p>
     </div>
     <div v-else class="score">
       <template v-if="hud.teams">
@@ -106,13 +123,30 @@ const zoneText = computed(() => {
       <div><i class="help" :style="{ width: `${hud.horde.helping.done}%` }" /></div>
     </div>
 
-    <template v-if="hud.alive">
+    <div v-if="hud.hunt && hud.alive && !hud.over && !dark" class="points"><b>{{ hud.score }}</b><span>puntos</span></div>
+    <TransitionGroup v-if="hud.hunt" name="gain" tag="div" class="tolls"><em v-for="t in hud.tolls" :key="t.id">−{{ t.n }}</em></TransitionGroup>
+    <div v-if="hiding && hiding.phase !== 'reveal' && !hud.over" class="guise">
+      <h3 v-if="hiding.form">{{ hiding.form }}<small v-if="hiding.fixed"> · quieto</small></h3>
+      <ul>
+        <template v-if="hiding.phase === 'choose'">
+          <li :class="{ go: hiding.copy }"><kbd v-if="keys.fire">{{ keys.fire }}</kbd>{{ hiding.copy ? `Copiar: ${hiding.copy}` : 'Apunta a un objeto para copiarlo' }}</li>
+        </template>
+        <template v-else>
+          <li v-if="hiding.copy" class="go"><kbd v-if="keys.reload">{{ keys.reload }}</kbd>Cambiar a {{ hiding.copy }}</li>
+          <li v-if="keys.fire" :class="{ off: !hiding.knock }"><kbd>{{ keys.fire }}</kbd>Golpear</li>
+          <li :class="{ off: hiding.quiet, soon: hiding.whistle <= 5 }"><kbd v-if="keys.grenade">{{ keys.grenade }}</kbd>Silbar · solo en {{ hiding.whistle }} s</li>
+        </template>
+        <li v-if="hiding.form && keys.crouch"><kbd>{{ keys.crouch }}</kbd>{{ hiding.fixed ? 'Girar' : 'Quedarse quieto' }}</li>
+      </ul>
+    </div>
+
+    <template v-if="hud.alive && !dark">
       <div class="life">
         <div v-if="hud.armor" class="armor"><i :style="{ width: `${hud.armor}%` }" /></div>
-        <div class="health" :class="{ low }"><i :style="{ width: `${hud.health}%` }" /></div>
+        <div class="health" :class="{ low }"><i :style="{ width: `${(hud.health / hud.full) * 100}%` }" /></div>
         <b>{{ hud.health }}</b>
       </div>
-      <div class="ammo">
+      <div v-if="!hiding" class="ammo">
         <ul v-if="hud.weapons.length > 1"><li v-for="(w, i) in hud.weapons" :key="i" :class="{ on: w.active }"><kbd v-if="weaponKey(i)">{{ weaponKey(i) }}</kbd><img v-if="thumbs[w.id]" :src="thumbs[w.id]" :alt="w.name" /></li></ul>
         <div class="count" :class="{ empty: hud.mag <= Math.ceil(hud.magSize / 5) }">
           <span>{{ def.name }}<em v-if="hud.reloading"> · recargando</em></span>
@@ -133,6 +167,97 @@ const zoneText = computed(() => {
 </template>
 
 <style scoped>
+.dark {
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  background: #05070a;
+}
+.dark h2 {
+  font-size: 24px;
+}
+.dark b {
+  font-size: 84px;
+  line-height: 1;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.dark p {
+  max-width: 46ch;
+  color: var(--dim);
+}
+.score.hunt {
+  display: grid;
+  grid-template-columns: auto;
+  gap: 1px;
+}
+.hunt .round b {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.tolls {
+  left: calc(50% + 34px);
+  top: calc(50% + 14px);
+  display: grid;
+}
+.tolls em {
+  font-style: normal;
+  font-weight: 750;
+  font-size: 20px;
+  color: #ff7a6e;
+}
+.guise {
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  width: max-content;
+  max-width: 60vw;
+}
+.guise h3 {
+  font-size: 17px;
+  color: var(--text);
+}
+.guise small {
+  color: var(--good);
+}
+.guise ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.guise li {
+  padding: 4px 11px;
+  border-radius: 7px;
+  background: rgb(18 23 28 / 0.72);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.guise li.go {
+  background: #ffb02e;
+  color: #17120a;
+  text-shadow: none;
+}
+.guise li.off {
+  opacity: 0.5;
+}
+.guise li.soon {
+  color: #ffb02e;
+}
+.guise kbd {
+  margin-right: 7px;
+}
 .score.horde {
   display: grid;
   grid-template-columns: auto;
@@ -748,6 +873,24 @@ kbd {
   }
   .points small {
     flex-basis: auto;
+  }
+  /* The buttons already say what they do: only the name and what can't be told from them. */
+  .guise {
+    bottom: 84px;
+    display: flex;
+    align-items: center;
+    max-width: 56vw;
+  }
+  .hud:has(.guise) .notice {
+    top: 22%;
+  }
+  .guise h3 {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .guise li {
+    padding: 2px 9px;
+    font-size: 13px;
   }
   .down {
     top: 46%;

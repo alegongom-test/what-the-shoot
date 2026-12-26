@@ -2,10 +2,10 @@ import { listLevels } from '@wts/core';
 import type { GameMap, Team } from '@wts/maps';
 import { botProfiles, OnlineMatch, type MatchStart, type RosterEntry } from '@wts/net';
 import {
-  autoQuality, Character, drawnAt, Effects, fallRoom, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
+  autoQuality, Character, Disguises, drawnAt, Effects, fallRoom, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
 } from '@wts/render';
 import {
-  AMMO, BURST, chestAt, foeById, type FoeKind, eyeOf, forwardOf, heightOf, idleInput, Match, prepareMap, rayBody, RESPAWN, streakById, TICK, weaponById, weaponName, FOES, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type Vec3,
+  aimedThing, AMMO, BURST, chestAt, foeById, type FoeKind, eyeOf, forwardOf, heightOf, hidersFit, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, prepareMap, rayBody, RESPAWN, streakById, TICK, viewOf, weaponById, weaponName, FOES, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type Vec3,
 } from '@wts/sim';
 import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { reactive } from 'vue';
@@ -28,6 +28,8 @@ export interface GameOptions {
   loadout: Loadout;
   skin: CharacterSkin;
   name: string;
+  /** Hide and seek against bots: the side one starts on. */
+  role: 'any' | 'hunter' | 'prop';
   /** A match played on the server. */
   online?: { link: Link; start: MatchStart };
 }
@@ -95,6 +97,16 @@ const newHud = () => ({
   lift: null as null | { inside: boolean; moving: boolean; here: boolean; called: boolean; at: number; pick: number; floors: string[] },
   /** Against the undead: the round, the boss there is, and how the player is. `helping`: a mate it's lifting, and how far it's got. */
   horde: null as null | { round: number; phase: 'break' | 'fight'; left: number; foes: number; points: number; boss: { name: string; health: number } | null; down: number; helped: number; alone: boolean; spare: boolean; helping: { name: string; done: number } | null },
+  /** Hide and seek: how it's going, and how the player is doing at it. */
+  hunt: null as null | {
+    phase: 'choose' | 'hunt' | 'reveal'; left: number; hidden: number; total: number; hunter: boolean; won: 'hunters' | 'props' | null;
+    /** The shape one has, whether it's settled, what could be copied right now, and what's left to use. */
+    form: string; fixed: boolean; copy: string; swaps: number; whistle: number; quiet: boolean; knock: boolean;
+  },
+  /** Most health one can have in this shape. */
+  full: 100,
+  /** Health just lost by shooting at nobody. */
+  tolls: [] as { id: number; n: number }[],
   /** Points just earned. */
   gains: [] as { id: number; n: number }[],
   shop: false,
@@ -156,7 +168,7 @@ interface Actor {
   body: Character;
   /** Seconds lying there: the undead sink. */
   gone: number;
-  prev: { x: number; y: number; z: number; crouch: number };
+  prev: { x: number; y: number; z: number; crouch: number; turn: number };
   /** The weapon in its hands and the attachments, joined. */
   weapon: string;
   /** How far from its place it's drawn, not to touch the walls, and the free distance around. */
@@ -191,6 +203,7 @@ export class Game {
   private pickups: Pickups;
   private zone = new ZoneMarker();
   private walls = new WallsView();
+  private disguises: Disguises | null = null;
   private hands: ViewModel;
   private actors: Actor[] = [];
   private mine: Actor;
@@ -232,7 +245,7 @@ export class Game {
     if (online) this.online = new OnlineMatch(online.start, online.link.state.id, opts.name, (i) => online.link.send({ t: 'i', i }));
     const prepared = this.online?.prepared ?? prepareMap(opts.map);
     this.floors = listLevels(prepared.map.plan).map((l) => l.name);
-    this.match = this.online?.match ?? new Match(prepared, { mode: opts.mode, seed: (Math.random() * 2 ** 31) | 0 });
+    this.match = this.online?.match ?? new Match(prepared, { mode: opts.mode, seed: (Math.random() * 2 ** 31) | 0, hunter: opts.role === 'hunter' ? 'me' : opts.role === 'prop' ? 'bot-0' : undefined });
 
     // Players.
     const { teams } = this.match.mode;
@@ -243,7 +256,8 @@ export class Game {
     else {
       const profile = botProfiles();
       const dummies = opts.mode === 'practice';
-      const count = Math.min(prepared.map.max - 1, teams ? opts.allies + opts.enemies : this.match.mode.coop ? Math.min(9, opts.allies) : opts.bots);
+      const { hide } = this.match.mode;
+      const count = Math.min((hide ? Math.min(prepared.map.max, hidersFit(prepared.map.plan)) : prepared.map.max) - 1, teams ? opts.allies + opts.enemies : this.match.mode.coop ? Math.min(9, opts.allies) : hide ? Math.max(1, opts.bots) : opts.bots);
       for (let i = 0; i < count; i++) {
         const { name, skin, loadout } = profile(dummies);
         const id = `bot-${i}`;
@@ -258,12 +272,13 @@ export class Game {
     r.shadowMap.type = PCFShadowMap;
     r.autoClear = false;
     this.ratio = Math.min(devicePixelRatio, this.quality.pixelRatio);
-    this.view = new MapView(prepared.map, this.quality);
+    this.view = new MapView(prepared.map, this.quality, !!this.match.hunt);
     this.scene.add(this.view.root);
     this.light = new Lighting(r, this.scene, prepared.map.sky, this.quality, this.view.lamps, prepared.world.bounds);
     this.effects = new Effects(prepared.world, this.view, this.light, this.quality);
     this.pickups = new Pickups(this.match.pickups);
     this.scene.add(this.effects.root, this.pickups.root, this.zone.root, this.walls.root);
+    if (this.match.hunt) this.scene.add((this.disguises = new Disguises(this.view)).root);
     for (const p of this.match.players) this.addActor(p);
     this.mine = this.actor(me.id)!;
     this.mine.body.object.visible = false;
@@ -292,7 +307,7 @@ export class Game {
   private addActor(p: Player): Actor {
     const skin = this.skins.get(p.decoyOf ?? p.id)!;
     const a: Actor = {
-      p, gone: 0, body: p.foe ? new Undead(p.foe.kind, Number(p.id.slice(1)) || 0) : new Character(p.team ? teamSkin(skin, p.team) : skin), prev: { x: p.x, y: p.y, z: p.z, crouch: 0 }, weapon: '', off: { x: 0, z: 0 }, room: { ahead: REACH, behind: REACH }, odd: 0, far: false, hidden: false,
+      p, gone: 0, body: p.foe ? new Undead(p.foe.kind, Number(p.id.slice(1)) || 0) : new Character(p.team && this.match.mode.teams ? teamSkin(skin, p.team) : skin), prev: { x: p.x, y: p.y, z: p.z, crouch: 0, turn: 0 }, weapon: '', off: { x: 0, z: 0 }, room: { ahead: REACH, behind: REACH }, odd: 0, far: false, hidden: false,
     };
     this.actors.push(a);
     this.scene.add(a.body.object);
@@ -448,7 +463,7 @@ export class Game {
     this.sound.unlock();
     if (this.hud.over) return;
     // Waiting to come back, the mouse is for choosing weapons.
-    if (this.input && !device.pad && (this.me.alive || this.match.horde)) await this.input.lock();
+    if (this.input && !device.pad && (this.me.alive || this.match.horde || this.match.hunt)) await this.input.lock();
     this.hud.paused = this.hud.padLost = false;
     const { online } = this.opts;
     if (online && !this.online!.joined) online.link.send({ t: 'ready', loadout: { ...this.me.loadout } });
@@ -500,6 +515,7 @@ export class Game {
     onDevice(null);
     device.playing = false;
     this.walls.dispose();
+    this.disguises?.dispose();
     if (this.opts.online) this.opts.online.link.listener = null;
     cancelAnimationFrame(this.raf);
     document.removeEventListener('visibilitychange', this.onHide);
@@ -547,7 +563,7 @@ export class Game {
     let n = 0;
     while (this.acc >= TICK && n++ < 8) {
       this.acc -= TICK;
-      for (const a of this.actors) Object.assign(a.prev, { x: a.p.x, y: a.p.y, z: a.p.z, crouch: a.p.crouch });
+      for (const a of this.actors) Object.assign(a.prev, { x: a.p.x, y: a.p.y, z: a.p.z, crouch: a.p.crouch, turn: a.p.form?.yaw ?? 0 });
       this.me.input = this.readInput();
       match.step(TICK);
       this.controls.slot = null;
@@ -572,7 +588,7 @@ export class Game {
     this.acc = Math.min(0.15, this.acc + dt);
     while (this.acc >= TICK) {
       this.acc -= TICK;
-      Object.assign(mine.prev, { x: me.x, y: me.y, z: me.z, crouch: me.crouch });
+      Object.assign(mine.prev, { x: me.x, y: me.y, z: me.z, crouch: me.crouch, turn: me.form?.yaw ?? 0 });
       const input = hud.paused || hud.over ? { ...idleInput(), yaw: this.look.yaw, pitch: this.look.pitch } : this.readInput();
       this.handle(online.tick(input));
       this.controls.slot = null;
@@ -589,7 +605,7 @@ export class Game {
     const { pad } = device;
     let k = pad ? settings.pad.sensitivity : this.touch ? settings.touchSensitivity : settings.sensitivity;
     // Same feel at any zoom.
-    if (me.ads > 0) k *= 1 + ((this.zoomed() / verticalFov(settings.fov)) * settings.aimSensitivity - 1) * me.ads;
+    if (me.ads > 0 && !isProp(me)) k *= 1 + ((this.zoomed() / verticalFov(settings.fov)) * settings.aimSensitivity - 1) * me.ads;
     if (this.assisted && this.hud.onEnemy) k *= 0.5;
     if (me.slow > 0) {
       // Stunned: the view drifts by itself.
@@ -611,13 +627,20 @@ export class Game {
     return device.pad ? settings.pad.aimAssist : this.touch && settings.aimAssist;
   }
 
+  private crouched = false;
   private readInput(): Input {
     const c = this.controls;
     const b = c.takeButtons();
     const i: Input = {
       ...idleInput(), ...b, forward: c.forward, right: c.right, yaw: this.look.yaw, pitch: this.look.pitch, crouch: c.crouch, sprint: c.sprint, slot: c.slot,
-      fire: b.fire || (this.touch && !device.pad && settings.autoFire && this.hud.onEnemy), ads: c.ads,
+      fire: b.fire || (!this.match.hunt && this.touch && !device.pad && settings.autoFire && this.hud.onEnemy), ads: c.ads,
     };
+    if (this.match.hunt && isProp(this.me)) {
+      // Settling down is a press, though crouching may be set to stay.
+      const stays = device.pad ? settings.pad.toggleCrouch : this.touch || settings.toggleCrouch;
+      i.crouch = c.crouch !== this.crouched && (c.crouch || stays);
+    }
+    this.crouched = c.crouch;
     if (c.cycle) {
       const n = this.me.weapons.length;
       let k = this.me.current;
@@ -649,7 +672,10 @@ export class Game {
 
   private handle(events: GameEvent[]) {
     const { hud, effects, sound, me } = this;
+    // Until the hunt starts, whoever seeks neither sees nor hears.
+    const deaf = this.match.hunt?.phase === 'choose' && isHunter(me);
     for (const e of events) {
+      if (deaf && 'player' in e && e.player !== me.id) continue;
       switch (e.type) {
         case 'shot': {
           const own = e.player === me.id;
@@ -784,13 +810,18 @@ export class Game {
           effects.prop(e.id, e.at, e.dir, e.force);
           break;
         case 'step':
-          if (e.player === me.id) sound.step(undefined, e.loud);
+          if (this.match.player(e.player)?.form) sound.slide(e.player === me.id ? undefined : e.at, e.loud, e.player !== me.id && this.muffled(e.at));
+          else if (e.player === me.id) sound.step(undefined, e.loud);
           else sound.step(e.at, e.loud, this.muffled(e.at));
           break;
         case 'jump':
           sound.jump(e.player === me.id ? undefined : e.at);
           break;
         case 'land':
+          if (this.match.player(e.player)?.form) {
+            sound.slide(e.player === me.id ? undefined : e.at, true);
+            break;
+          }
           sound.land(e.player === me.id ? undefined : e.at);
           if (e.player === me.id) this.hands.land(6);
           break;
@@ -848,6 +879,46 @@ export class Game {
         case 'zone':
           this.notice('Nueva zona', 'Ve hacia la señal');
           break;
+        case 'hunt':
+          sound.horn(false);
+          this.notice(isHunter(me) ? '¡A buscar!' : '¡Que no te encuentren!', isHunter(me) ? 'Cada disparo que no da a nadie quita vida' : `Aguanta ${HUNT.hunt / 60} minutos. Harás ruido cada ${HUNT.whistle.every} segundos`, 4200);
+          break;
+        case 'found':
+          sound.fanfare(e.won === (isHunter(me) ? 'hunters' : 'props'));
+          this.notice(e.won === 'props' ? 'Ganan los objetos' : 'No queda ninguno', e.won === 'props' ? 'Estos eran sus escondites' : 'Ganan los cazadores', 6000);
+          break;
+        case 'morph':
+          effects.poof(e.at);
+          sound.poof(e.at);
+          break;
+        case 'cramped':
+          if (e.player !== me.id) break;
+          sound.dry();
+          this.notice('Aquí no cabe', 'Copia ese objeto desde un sitio con más espacio');
+          break;
+        case 'whistle': {
+          const own = e.player === me.id;
+          const voice = [...e.player].reduce((n, c) => n + c.charCodeAt(0), 0);
+          sound.whistle(own ? undefined : e.at, voice, !own && this.muffled(e.at));
+          break;
+        }
+        case 'dare':
+          if (e.player !== me.id) break;
+          sound.earned();
+          this.notice(`+${HUNT_POINTS.dare} puntos`, 'Por silbar con un cazador cerca');
+          break;
+        case 'blow':
+          this.disguises?.knock(e.player);
+          sound.knock(e.player === me.id ? undefined : e.at);
+          break;
+        case 'toll': {
+          if (e.player !== me.id) break;
+          sound.toll();
+          const id = this.nextId++;
+          hud.tolls = [...hud.tolls.slice(-3), { id, n: e.cost }];
+          setTimeout(() => (hud.tolls = hud.tolls.filter((t) => t.id !== id)), 900);
+          break;
+        }
         case 'end': {
           const w = this.match.winners();
           hud.won = w.length ? w.includes(me.id) : null;
@@ -896,6 +967,8 @@ export class Game {
       hud.hitKill = e.killed;
       if (!e.killed) this.sound.hit(e.head);
     }
+    // (What a miss costs has its own sign.)
+    if (this.match.hunt && e.victim === me.id && !e.attacker) return;
     if (e.victim === me.id) {
       this.sound.hurt();
       this.shake = Math.min(1, this.shake + e.damage / 160);
@@ -910,6 +983,7 @@ export class Game {
   }
 
   private color(p: Player) {
+    if (this.match.hunt) return isHunter(p) ? '#ff9a5c' : '#9fe0b4';
     return p.team ? TEAM_COLORS[p.team] : p === this.me ? '#ffc247' : '#ffffff';
   }
 
@@ -926,15 +1000,21 @@ export class Game {
     if (!victim.foe || foeById(victim.foe.kind).boss) hud.feed.push({ id, killer: own ? '' : killer.name, assists: helpers.map((x) => x.name).join(' + '), victim: victim.name, weapon: e.weapon, head: e.head, mine: killer === me || victim === me || helpers.includes(me), colors: [killer ? this.color(killer) : '#fff', this.color(victim)] });
     if (hud.feed.length > 5) hud.feed.shift();
     setTimeout(() => (hud.feed = hud.feed.filter((f) => f.id !== id)), 6000);
-    a.body.object.visible = true;
+    if (victim.form) {
+      const c = chestAt(victim);
+      this.effects.poof(c);
+      this.effects.sparks(c, 18);
+      this.sound.glass(c);
+    } else a.body.object.visible = true;
     const at = { x: victim.x + a.off.x, y: victim.y, z: victim.z + a.off.z };
-    a.body.die(e.dir, victim.yaw, (dx, dz) => fallRoom(match.world, at, dx, dz));
+    if (!victim.form) a.body.die(e.dir, victim.yaw, (dx, dz) => fallRoom(match.world, at, dx, dz));
     if (killer === me && victim.foe) this.sound.kill();
     else if (killer === me && !own) {
       this.sound.kill();
       const streak = ({ 3: 'Triple', 5: 'Imparable', 8: 'Leyenda' } as Record<number, string>)[me.streak];
       // With a reward, its own notice comes right after.
-      this.notice(streak ?? `Has eliminado a ${victim.name}`, streak ? `${me.streak} bajas seguidas` : e.head ? 'Tiro a la cabeza' : '');
+      if (match.hunt) this.notice(`Has encontrado a ${victim.name}`, `+${HUNT.heal} de vida y ${HUNT_POINTS.find} puntos`);
+      else this.notice(streak ?? `Has eliminado a ${victim.name}`, streak ? `${me.streak} bajas seguidas` : e.head ? 'Tiro a la cabeza' : '');
     }
     if (helpers.includes(me) && !victim.foe) this.notice('Asistencia', `En la baja de ${victim.name}`);
     if (victim === me) {
@@ -943,7 +1023,7 @@ export class Game {
       this.recoil = { pitch: 0, yaw: 0 };
       hud.shop = false;
       // Against the undead there's nothing to choose while waiting.
-      if (match.horde) this.capture();
+      if (match.horde || match.hunt) this.capture();
       else this.input?.free();
     }
   }
@@ -952,7 +1032,7 @@ export class Game {
     const a = this.actor(id);
     if (!a) return;
     a.body.revive();
-    Object.assign(a.prev, { x: a.p.x, y: a.p.y, z: a.p.z, crouch: 0 });
+    Object.assign(a.prev, { x: a.p.x, y: a.p.y, z: a.p.z, crouch: 0, turn: 0 });
     if (a !== this.mine) return;
     a.body.object.visible = false;
     this.look = { yaw: a.p.yaw, pitch: 0 };
@@ -961,6 +1041,7 @@ export class Game {
     this.controls.release();
     if (!this.hud.paused && !this.hud.over) this.capture();
     this.holdNow();
+    if (this.match.hunt?.phase === 'hunt') this.notice('Ahora buscas tú', 'Encuentra a los que quedan', 3200);
   }
 
   private notice(text: string, sub: string, time = 1900) {
@@ -1017,8 +1098,11 @@ export class Game {
       if (this.online && a !== this.mine) this.checkBody(a, step);
       if (foe) foe.doing(p.foe!.act, p.foe!.t);
       else if (p.alive) this.arm(a);
+      if (this.disguises) {
+        body.setFaint(!!match.hunt && isProp(p) && !p.form);
+        if (this.disguise(a, k, step)) continue;
+      } else if (a !== this.mine) body.setSame(confused);
       if (a !== this.mine) {
-        body.setSame(confused);
         body.setGhost(p.alive && me.alive && me.pulse > 0 && match.enemies(me, p));
         if (puff && p.alive) for (const k of ['burn', 'poison', 'slow'] as const) if (p[k] > 0) this.effects.ailing(chestAt(p), k);
       }
@@ -1054,6 +1138,7 @@ export class Game {
     }
 
     this.placeCamera(step, k);
+    this.watchHunt(step);
     this.effects.setScale(this.canvas.height, camera.fov);
     this.effects.update(step, match.projectiles);
     this.effects.gadgets(match.gadgets, step, (id) => {
@@ -1068,14 +1153,15 @@ export class Game {
     match.world.lifts.forEach((l, i) => this.view.lifts[i]?.update(l, k));
     this.lasers();
     this.pickups.update(step);
-    this.zone.update(step, match.zone);
+    const near = match.hunt?.zone;
+    this.zone.update(step, near ? { ...near, index: 0, owner: null, contested: true, acc: 0 } : match.zone);
     this.light.update(dt, camera.position);
     this.sound.listen(camera.position, this.look.yaw);
 
     const r = this.renderer;
     r.clear();
     r.render(this.scene, camera);
-    if (me.alive) {
+    if (me.alive && !(match.hunt && isProp(me))) {
       const { def } = match.weapon(me);
       if (Math.floor(this.clock * 8) !== Math.floor((this.clock - step) * 8)) {
         const o = camera.position;
@@ -1123,7 +1209,7 @@ export class Game {
     const { match, effects, me } = this;
     for (const a of this.actors) {
       const { p } = a;
-      if (!p.alive || p.reloading > 0 || p.swapping > 0 || p.sprinting || !match.weapon(p).def.laser) continue;
+      if (!p.alive || (match.hunt && isProp(p)) || p.reloading > 0 || p.swapping > 0 || p.sprinting || !match.weapon(p).def.laser) continue;
       const own = a === this.mine;
       if (own && this.hud.scoped) continue;
       const from = (own ? this.hands.muzzle(this.camera, tmp2, true) : a.body.muzzle(tmp2, true)).clone();
@@ -1147,6 +1233,64 @@ export class Game {
     else body.object.visible = false;
   }
 
+  // ---------- hide and seek ----------
+  /** The object the player could turn into right now. */
+  private aimed: ReturnType<typeof aimedThing> = null;
+  private boom = 0;
+  private beat = 0;
+  /** Draws whoever has the shape of something. False: it's a person. */
+  private disguise(a: Actor, k: number, dt: number): boolean {
+    const { p, prev } = a;
+    const { hunt } = this.match;
+    const on = p.alive && p.form;
+    if (!on) {
+      this.disguises!.remove(p.id);
+      // Found: there's no body left behind.
+      if (p.alive || !isProp(p)) return false;
+      a.body.object.visible = false;
+      return true;
+    }
+    a.body.object.visible = false;
+    const own = a === this.mine;
+    const smooth = (!this.online || own) && Math.hypot(p.x - prev.x, p.z - prev.z) < 1;
+    const at = smooth ? { x: prev.x + (p.x - prev.x) * k, y: prev.y + (p.y - prev.y) * k, z: prev.z + (p.z - prev.z) * k, yaw: prev.turn + wrap(p.form!.yaw - prev.turn) * k } : { x: p.x, y: p.y, z: p.z, yaw: p.form!.yaw };
+    if (own) for (const q of ['x', 'y', 'z'] as const) at[q] += this.slip[q];
+    this.disguises!.place(p.id, p.form!, at, dt, { hidden: own && this.boom < 0.45, shown: hunt?.phase === 'reveal' && !own });
+    return true;
+  }
+  /** The camera behind the object: it comes closer at once when there's a wall, and goes back little by little. */
+  private trail(dt: number, k: number) {
+    const { me, match, camera, look, slip } = this;
+    const { prev } = this.mine;
+    const jump = Math.hypot(me.x - prev.x, me.z - prev.z) > 1;
+    const at = (q: 'x' | 'y' | 'z') => slip[q] + (jump ? me[q] : prev[q] + (me[q] - prev[q]) * k);
+    const y = at('y');
+    const d = y - this.step.y;
+    this.step.y = !me.grounded || Math.abs(d) > 0.6 ? y : this.step.y + d * (1 - Math.exp(-dt * 18));
+    const { eye, back } = viewOf(match, Object.assign(Object.create(me) as Player, { x: at('x'), y: this.step.y, z: at('z'), yaw: look.yaw, pitch: look.pitch }));
+    this.boom = Math.min(back, this.boom + (back - this.boom) * (1 - Math.exp(-dt * 7)) + 0.002);
+    const f = forwardOf(look.yaw, look.pitch);
+    const near = back - this.boom;
+    camera.position.set(eye.x + f.x * near, eye.y + f.y * near, eye.z + f.z * near);
+    const [sh, n] = [this.shake * this.shake * 0.05, this.clock * 37];
+    camera.rotation.set(look.pitch + Math.sin(n) * sh, look.yaw + Math.sin(n * 1.3 + 1) * sh, 0, 'YXZ');
+  }
+  private watchHunt(dt: number) {
+    const { match, me, disguises } = this;
+    const h = match.hunt;
+    if (!h || !disguises) return;
+    disguises.keep(new Set(match.players.map((p) => p.id)));
+    if (this.frameNo % 3 === 0) this.aimed = this.playing ? aimedThing(match, me) : null;
+    // Copying during the hunt is only worth pointing out when it's within reach, and that it already is.
+    disguises.aim(this.aimed, this.clock);
+    if (h.phase !== 'hunt' || h.hidden !== 1 || h.total < 2 || this.hud.over) return;
+    this.beat -= dt;
+    if (this.beat > 0) return;
+    const fast = h.left < HUNT.whistle.end;
+    this.beat = fast ? 0.75 : 1.15;
+    this.sound.heart(fast);
+  }
+
   /** How much closer to the ground the eyes are after falling. */
   private low = 0;
   private placeCamera(dt: number, k: number) {
@@ -1154,7 +1298,9 @@ export class Game {
     const { prev } = this.mine;
     this.shake *= Math.exp(-dt * 5);
     let fov = verticalFov(settings.fov);
-    if (me.alive) {
+    if (me.alive && me.form) {
+      this.trail(dt, k);
+    } else if (me.alive) {
       const jump = Math.hypot(me.x - prev.x, me.z - prev.z) > 1;
       const x = this.slip.x + (jump ? me.x : prev.x + (me.x - prev.x) * k);
       const z = this.slip.z + (jump ? me.z : prev.z + (me.z - prev.z) * k);
@@ -1172,7 +1318,7 @@ export class Game {
       const sh = this.shake * this.shake * 0.05;
       camera.position.set(x + Math.cos(this.look.yaw) * Math.sin(this.bob) * 0.018 * b, this.step.y + eye - Math.abs(Math.cos(this.bob)) * 0.03 * b, z - Math.sin(this.look.yaw) * Math.sin(this.bob) * 0.018 * b);
       camera.rotation.set(this.look.pitch + Math.sin(n) * sh, this.look.yaw + Math.sin(n * 1.3 + 1) * sh, Math.sin(n * 0.9 + 2) * sh * 0.8, 'YXZ');
-      fov += (this.zoomed() - fov) * me.ads;
+      if (!(match.hunt && isProp(me))) fov += (this.zoomed() - fov) * me.ads;
       this.rush += (+me.sprinting - this.rush) * (1 - Math.exp(-dt * 8));
       fov += this.rush * 4;
     } else {
@@ -1215,7 +1361,7 @@ export class Game {
     hud.armor = Math.ceil(me.armor);
     hud.alive = me.alive;
     hud.respawnIn = Math.max(0, Math.ceil(me.respawnIn));
-    hud.backIn = me.alive ? 0 : Math.max(0, Math.ceil(me.respawnIn - (RESPAWN.auto - RESPAWN.least)));
+    hud.backIn = me.alive ? 0 : match.hunt ? hud.respawnIn : Math.max(0, Math.ceil(me.respawnIn - (RESPAWN.auto - RESPAWN.least)));
     hud.shielded = me.alive && me.protectedFor > 0;
     hud.mag = state.mag;
     hud.reserve = match.mode.infiniteAmmo ? null : state.reserve;
@@ -1226,6 +1372,7 @@ export class Game {
     this.refreshLift();
     this.refreshRewards();
     this.refreshHorde();
+    this.refreshHunt();
     hud.reloading = me.reloading > 0;
     hud.ads = Math.round(me.ads * 20) / 20;
     hud.scoped = me.alive && !!def.scope && me.ads > 0.92;
@@ -1246,7 +1393,7 @@ export class Game {
     let best = 0;
     for (const p of match.people) if (p !== me) best = Math.max(best, p.score);
     hud.best = best;
-    if (me.team) {
+    if (me.team && match.mode.teams) {
       const { a, b } = match.teamScore;
       if (!hud.teams || hud.teams.a !== a || hud.teams.b !== b) hud.teams = { a, b, mine: me.team };
     }
@@ -1267,6 +1414,24 @@ export class Game {
   private weaponsKey = '';
   private bankKey = '';
   private boostKey = '';
+
+  private huntKey = '';
+  private refreshHunt() {
+    const { hud, me, match } = this;
+    const h = match.hunt;
+    if (!h) return;
+    hud.full = maxHealth(me);
+    const next: Hud['hunt'] = {
+      phase: h.phase, left: Math.ceil(h.left), hidden: h.hidden, total: h.total, hunter: isHunter(me), won: h.won, form: me.form?.thing.name ?? '', fixed: !!me.form?.fixed, copy: this.aimed?.name ?? '', swaps: me.swaps,
+      whistle: Math.max(0, Math.ceil(me.whistle)), quiet: me.hush > 0, knock: me.cooldown <= 0,
+    };
+    const key = JSON.stringify(next);
+    if (key === this.huntKey) return;
+    const last = h.phase === 'hunt' && h.hidden === 1 && h.total > 1 && hud.hunt?.hidden !== 1;
+    this.huntKey = key;
+    hud.hunt = next;
+    if (last) this.notice(isProp(me) && me.alive ? 'Solo quedas tú' : 'Queda un objeto', `Cada ${HUNT.zone.every} segundos se verá por dónde está`, 4200);
+  }
 
   private hordeKey = '';
   private earned: number | null = null;
@@ -1348,7 +1513,7 @@ export class Game {
     const d = forwardOf(this.look.yaw, this.look.pitch);
     const o = camera.position;
     for (const q of match.players) {
-      if (!q.alive || !match.enemies(me, q)) continue;
+      if (!q.alive || !match.tells(me, q)) continue;
       const h = rayBody(o, d, q, 80);
       if (h && match.world.sees(o, { x: o.x + d.x * h.t, y: o.y + d.y * h.t, z: o.z + d.z * h.t })) return true;
       if (!(device.pad ? this.assisted : this.touch)) continue;
@@ -1378,7 +1543,9 @@ export class Game {
     };
     const z = match.zone;
     if (z && me.alive) add('zone', 'zone', `${Math.round(Math.hypot(z.x - me.x, z.z - me.z))} m`, z.contested ? '#ffd23e' : z.owner ? TEAM_COLORS[z.owner] : '#ffffff', z.x, z.y + 1.7, z.z, true);
-    if (me.team && match.weather.chaos?.team !== me.team) for (const p of match.people) if (p !== me && p.alive && p.team === me.team) add(p.id, 'mate', p.name, TEAM_COLORS[me.team], p.x, p.y + heightOf(p) + 0.25, p.z, false);
+    const zone = match.hunt?.zone;
+    if (zone && !hud.over) add('zone', 'zone', isProp(me) && me.alive ? 'Te buscan aquí' : 'Por aquí', '#ffb02e', zone.x, zone.y + 1.7, zone.z, true);
+    if (me.team && (!match.hunt || match.hunt.phase !== 'reveal') && match.weather.chaos?.team !== me.team) for (const p of match.people) if (p !== me && p.alive && p.team === me.team) add(p.id, 'mate', p.name, this.color(p), p.x, p.y + heightOf(p) + 0.25, p.z, false);
     if (match.horde && !hud.over)
       for (const p of match.people) {
         if (p === me || !p.alive) continue;
@@ -1386,6 +1553,7 @@ export class Game {
         if (p.down > 0) add(p.id, 'zone', `${p.name} · ${Math.ceil(p.down)} s · ${far}`, p.helped > 0 ? '#3ddc84' : '#ff5a4d', p.x, p.y + 1.3, p.z, true);
         else add(p.id, 'mate', p.name, '#9fe0b4', p.x, p.y + heightOf(p) + 0.25, p.z, false);
       }
+    if (match.hunt?.phase === 'reveal') for (const p of match.people) if (p !== me && p.alive && p.form) add(p.id, 'mate', p.name, '#9fe0b4', p.x, p.y + heightOf(p) + 0.2, p.z, false);
     hud.markers = list;
   }
 

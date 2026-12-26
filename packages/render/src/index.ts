@@ -10,6 +10,7 @@ export * from './clearance';
 export * from './viewmodel';
 export * from './mapView';
 export * from './liftView';
+export * from './disguise';
 export * from './borderView';
 export * from './lighting';
 export * from './effects';

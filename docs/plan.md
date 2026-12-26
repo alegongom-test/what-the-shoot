@@ -9,7 +9,7 @@
 | Personaje con piezas y mallas editables | 17 piezas con varios modelos, 12 estampados y 3 acabados. Editor dentro del juego |
 | Crear mapas fuera del juego | `apps/editor`, una aplicación aparte que comparte los mapas con el juego |
 | Armas, de pistolas a lanzamisiles | 22 armas con accesorios y tres tipos de granada |
-| Varios modos de juego | Todos contra todos, por equipos, zona, carrera de armas, no muertos y práctica |
+| Varios modos de juego | Todos contra todos, por equipos, zona, carrera de armas, no muertos, objetos y práctica |
 | Asistencias | Cuentan desde 20 de daño en los 10 segundos anteriores a la baja, en todos los modos |
 | Controles configurables | Teclas y ratón en ordenador; posición, tamaño y opacidad en móvil; botones y palancas en el mando |
 | Mapas cerrados con barreras naturales | Lomas, riscos o bosque alrededor de cada mapa, a elegir en el editor |
@@ -45,6 +45,6 @@
 
 1. Probar en teléfonos reales y ajustar los controles táctiles.
 2. Publicar el servidor y probar partidas reales por Internet.
-3. Arsenal, rachas, mapas grandes y no muertos: [mejoras.md](mejoras.md). Incluye jugar con mando: [mando.md](mando.md). Modo siguiente: [objetos.md](objetos.md).
+3. Arsenal, rachas, mapas grandes y no muertos: [mejoras.md](mejoras.md). Incluye jugar con mando: [mando.md](mando.md). Modo Objetos: [objetos.md](objetos.md).
 4. Modelos de armas y personajes hechos con Blender o similar (GLB), con un acabado más detallado.
 5. Compartir mapas mediante un enlace.

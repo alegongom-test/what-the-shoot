@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import type { ButtonId } from '../engine/touchLayout';
 
-defineProps<{ id: ButtonId }>();
-const D: Record<ButtonId, string> = {
+type Icon = ButtonId | 'copy' | 'blow' | 'settle' | 'whistle';
+defineProps<{ id: Icon }>();
+const D: Record<Icon, string> = {
+  copy: 'M4 8l6-3 6 3v7l-6 3-6-3zM4 8l6 3 6-3M10 11v7M19 4v5M16.5 6.5h5',
+  blow: 'M4 8h8v9H4zM15 9l5-3M15.5 12.5H21M15 16l5 3',
+  settle: 'M7 5h10v9H7zM4 19h16M9 14v5M15 14v5',
+  whistle: 'M10 10h11v3h-5a5 5 0 1 1-6-3zM10 14.9v.1M5 4l2 2M11 3v3',
   stick: '',
   fire: 'M12 2v6M12 16v6M2 12h6M16 12h6M18 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0',
   aim: 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0M12 11.5v1',

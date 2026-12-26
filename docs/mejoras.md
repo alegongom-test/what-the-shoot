@@ -1,6 +1,6 @@
 # Plan: arsenal, rachas, mapas grandes y no muertos
 
-Estado: terminadas todas las fases. Lo siguiente es el modo Objetos: [objetos.md](objetos.md).
+Estado: terminadas todas las fases. Después se hizo el modo Objetos: [objetos.md](objetos.md).
 
 ## Orden
 

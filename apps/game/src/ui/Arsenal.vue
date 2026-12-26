@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { cleanMods, damageAt, MAX_MODS, MOD_SLOTS, modsFor, STREAK_LEVELS, STREAKS, THROWABLES, weaponById, WEAPONS, weaponWith, type ModSlot, type WeaponClass, type WeaponDef } from '@wts/sim';
+import { cleanMods, damageAt, MAX_MODS, MOD_SLOTS, modsFor, permitted, STREAK_LEVELS, STREAKS, THROWABLES, weaponById, WEAPONS, weaponWith, type ModSlot, type WeaponClass, type WeaponDef } from '@wts/sim';
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import { settings } from '../settings';
 import { weaponThumbs } from './thumbs';
 
 /** Everything the player takes: weapons and their attachments, grenades and rewards. `compact`: during the match. */
-const props = defineProps<{ compact?: boolean; teams?: boolean; /** Weapons are bought during the match: only what one starts with. */ shop?: boolean; locked?: ReadonlySet<string> }>();
+const props = defineProps<{ compact?: boolean; teams?: boolean; /** Weapons are bought during the match: only what one starts with. */ shop?: boolean; /** Hide and seek: only guns, and nothing that explodes. */ hunt?: boolean; locked?: ReadonlySet<string> }>();
 const TABS = [['primary', 'Principal'], ['secondary', 'Secundaria'], ['throwable', 'Granada'], ['streaks', 'Recompensas']] as const;
 const tab = ref<(typeof TABS)[number][0]>(props.shop ? 'secondary' : 'primary');
+const tabs = computed(() => TABS.filter(([id]) => (id !== 'primary' || !props.shop) && (!props.hunt || id === 'primary' || id === 'secondary')));
 watch(() => props.shop, (s) => (tab.value = s ? 'secondary' : 'primary'));
+watch(tabs, (l) => l.some(([id]) => id === tab.value) || (tab.value = l[0]![0]));
 const slot = computed(() => (tab.value === 'secondary' ? 'secondary' : 'primary'));
 const thumbs = shallowRef<Record<string, string>>({});
 const list = ref<HTMLElement>();
@@ -17,12 +19,13 @@ const FAMILIES: [string, WeaponClass[]][] = [['Todas', []], ['Fusiles', ['rifle'
 const family = ref(0);
 const weapons = computed(() => {
   const [, classes] = FAMILIES[family.value]!;
-  return WEAPONS.filter((w) => w.slot === slot.value && (slot.value === 'secondary' || !classes.length || classes.includes(w.class))).sort((a, b) => order(a) - order(b));
+  return WEAPONS.filter((w) => w.slot === slot.value && !(props.hunt && w.projectile) && (slot.value === 'secondary' || !classes.length || classes.includes(w.class))).sort((a, b) => order(a) - order(b));
 });
 const order = (w: WeaponDef) => ['rifle', 'smg', 'shotgun', 'sniper', 'lmg', 'launcher', 'pistol'].indexOf(w.class);
 const off = (id: string) => !!props.locked?.has(id);
 
-const chosen = computed(() => settings[slot.value]);
+/** What one will really carry: in hide and seek there's something else instead of a launcher. */
+const chosen = computed(() => (props.hunt && weaponById(settings[slot.value]).projectile ? permitted(settings[slot.value], new Set([...(props.locked ?? []), ...WEAPONS.filter((w) => w.projectile).map((w) => w.id)])) : settings[slot.value]));
 const mods = computed(() => settings.mods[chosen.value] ?? []);
 const slots = computed(() => MOD_SLOTS.map((s) => ({ ...s, list: modsFor(chosen.value).filter((m) => m.slot === s.id) })).filter((s) => s.list.length));
 const fitted = computed(() => modsFor(chosen.value).filter((m) => mods.value.includes(m.id)));
@@ -65,9 +68,10 @@ onMounted(() => {
 <template>
   <div class="arsenal" :class="{ compact }">
     <div class="tabs" role="group" aria-label="Equipo">
-      <button v-for="[id, name] in TABS.filter((t) => !shop || t[0] !== 'primary')" :key="id" :class="{ on: tab === id }" :aria-pressed="tab === id" @click="tab = id">{{ name }}</button>
+      <button v-for="[id, name] in tabs" :key="id" :class="{ on: tab === id }" :aria-pressed="tab === id" @click="tab = id">{{ name }}</button>
     </div>
 
+    <p v-if="hunt && !compact" class="dim">Para cuando te toque buscar. Sin granadas, recompensas ni armas explosivas; cada disparo fallado te quita vida.</p>
     <template v-if="tab === 'primary' || tab === 'secondary'">
       <div v-if="tab === 'primary' && !compact" class="families" role="group" aria-label="Tipo de arma">
         <button v-for="([name], i) in FAMILIES" :key="name" :class="{ on: family === i }" :aria-pressed="family === i" @click="family = i">{{ name }}</button>

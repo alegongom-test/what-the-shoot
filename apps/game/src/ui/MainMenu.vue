@@ -90,13 +90,13 @@ onBeforeUnmount(() => {
         </section>
 
         <section>
-          <h2>{{ mode.teams ? 'Equipos' : settings.mode === 'practice' ? 'Maniquíes' : mode.coop ? 'Compañía' : 'Rivales' }}</h2>
-          <BotsPicker />
+          <h2>{{ mode.teams ? 'Equipos' : settings.mode === 'practice' ? 'Maniquíes' : mode.coop ? 'Compañía' : mode.hide ? 'Jugadores' : 'Rivales' }}</h2>
+          <BotsPicker alone />
         </section>
 
         <section v-if="mode.loadout !== 'ladder'">
           <h2>Equipo</h2>
-          <Arsenal :teams="mode.teams" :shop="mode.loadout === 'shop'" />
+          <Arsenal :teams="mode.teams" :shop="mode.loadout === 'shop'" :hunt="!!mode.hide" />
         </section>
       </div>
 

@@ -19,6 +19,9 @@ const at = (id: ButtonId) => styleOf(id, layout.value[id]);
 const stick = reactive({ id: -1, x: 0, y: 0, dx: 0, dy: 0 });
 const looks = new Map<number, { x: number; y: number }>();
 const hud = computed(() => props.game.hud);
+/** In the shape of an object, or about to be: the same buttons do other things. */
+const hiding = computed(() => (hud.value.hunt && !hud.value.hunt.hunter ? hud.value.hunt : null));
+const dark = computed(() => hud.value.hunt?.phase === 'choose' && hud.value.hunt.hunter);
 const stickStyle = computed(() => {
   if (stick.id === -1) return { ...at('stick'), opacity: 0.55 * settings.touchOpacity };
   const d = BUTTONS.stick.size * layout.value.stick.s;
@@ -91,14 +94,15 @@ onBeforeUnmount(() => c.release());
     <div class="zone look" :class="layout.stick.h" @pointerdown="lookDown" @pointermove="lookMove" @pointerup="lookUp" @pointercancel="lookUp" />
     <div class="stick" :style="stickStyle"><i :style="{ transform: stick.id === -1 ? '' : `translate(${stick.dx}px, ${stick.dy}px)` }" /></div>
 
-    <button class="b fire" :style="at('fire')" aria-label="Disparar" @pointerdown.prevent="fireDown" @pointermove="lookMove" @pointerup="fireUp" @pointercancel="fireUp"><TouchIcon id="fire" /></button>
-    <button class="b aim" :class="{ on: hud.aiming }" :style="at('aim')" aria-label="Apuntar" @pointerdown.prevent="aim"><TouchIcon id="aim" /></button>
-    <button class="b jump" :style="at('jump')" aria-label="Saltar" @pointerdown.prevent="c.press('jump', true)" @pointerup="c.press('jump', false)" @pointercancel="c.press('jump', false)"><TouchIcon id="jump" /></button>
-    <button class="b crouch" :class="{ on: hud.crouching }" :style="at('crouch')" aria-label="Agacharse" @pointerdown.prevent="crouch"><TouchIcon id="crouch" /></button>
-    <button class="b reload" :style="at('reload')" aria-label="Recargar" @pointerdown.prevent="tap('reload')"><TouchIcon id="reload" /></button>
-    <button v-if="hud.weapons.length > 1" class="b swap" :style="at('swap')" aria-label="Cambiar de arma" @pointerdown.prevent="c.cycle = 1"><TouchIcon id="swap" /></button>
+    <button v-if="!dark" class="b fire" :class="{ ready: hiding?.phase === 'choose' && hiding.copy }" :style="at('fire')" :aria-label="!hiding ? 'Disparar' : hiding.phase === 'choose' ? 'Copiar' : 'Golpear'" @pointerdown.prevent="fireDown" @pointermove="lookMove" @pointerup="fireUp" @pointercancel="fireUp"><TouchIcon :id="!hiding ? 'fire' : hiding.phase === 'choose' ? 'copy' : 'blow'" /></button>
+    <button v-if="!hiding && !dark" class="b aim" :class="{ on: hud.aiming }" :style="at('aim')" aria-label="Apuntar" @pointerdown.prevent="aim"><TouchIcon id="aim" /></button>
+    <button v-if="!dark" class="b jump" :style="at('jump')" aria-label="Saltar" @pointerdown.prevent="c.press('jump', true)" @pointerup="c.press('jump', false)" @pointercancel="c.press('jump', false)"><TouchIcon id="jump" /></button>
+    <button v-if="!dark" class="b crouch" :class="{ on: hiding ? hiding.fixed : hud.crouching }" :style="at('crouch')" :aria-label="!hiding ? 'Agacharse' : hiding.fixed ? 'Girar' : 'Quedarse quieto'" @pointerdown.prevent="crouch"><TouchIcon :id="!hiding ? 'crouch' : hiding.fixed ? 'reload' : 'settle'" /></button>
+    <button v-if="!dark && (!hiding || (hiding.phase === 'hunt' && hiding.copy))" class="b reload" :class="{ ready: hiding }" :style="at('reload')" :aria-label="hiding ? `Cambiar a ${hiding.copy}` : 'Recargar'" @pointerdown.prevent="tap('reload')"><TouchIcon :id="hiding ? 'copy' : 'reload'" /></button>
+    <button v-if="hiding?.phase === 'hunt'" class="b nade" :style="at('nade')" aria-label="Silbar" @pointerdown.prevent="tap('grenade')"><TouchIcon id="whistle" /></button>
+    <button v-if="hud.weapons.length > 1 && !hiding && !dark" class="b swap" :style="at('swap')" aria-label="Cambiar de arma" @pointerdown.prevent="c.cycle = 1"><TouchIcon id="swap" /></button>
     <button v-if="hud.grenades" class="b nade" :style="at('nade')" aria-label="Lanzar granada" @pointerdown.prevent="tap('grenade')"><TouchIcon id="nade" /><em>{{ hud.grenades }}</em></button>
-    <button class="b knife" :style="at('knife')" aria-label="Cuchillo" @pointerdown.prevent="tap('knife')"><TouchIcon id="knife" /></button>
+    <button v-if="!hiding && !dark" class="b knife" :style="at('knife')" aria-label="Cuchillo" @pointerdown.prevent="tap('knife')"><TouchIcon id="knife" /></button>
     <button v-if="hud.bank.length" class="b power" :style="at('power')" :aria-label="`Usar ${hud.bank[0]!.name}`" @pointerdown.prevent="tap('power')"><TouchIcon id="power" /><em v-if="hud.bank.length > 1">{{ hud.bank.length }}</em></button>
     <button v-if="hud.lift && !hud.lift.moving && !(hud.lift.here && !hud.lift.inside)" class="b use" :style="at('use')" :aria-label="hud.lift.inside ? 'Elegir planta' : 'Llamar al ascensor'" @pointerdown.prevent="tap('use')"><TouchIcon id="use" /></button>
     <button v-if="hud.horde && !hud.horde.down" class="b shop" :style="at('shop')" aria-label="Tienda" @click="game.openShop()"><TouchIcon id="shop" /></button>
@@ -160,6 +164,9 @@ onBeforeUnmount(() => c.release());
   display: grid;
   place-items: center;
   touch-action: none;
+}
+.b.ready {
+  background: rgb(255 176 46 / 0.75);
 }
 .fire {
   background: rgb(200 40 25 / 0.5);

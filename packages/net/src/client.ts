@@ -107,6 +107,7 @@ export class OnlineMatch {
     match.zone = s.z;
     if (s.h) match.horde = s.h;
     if (s.b) match.setWalls(s.b);
+    if (s.o) match.hunt = s.o;
     Object.assign(match.weather, s.w);
     const gone = new Set(s.u);
     match.pickups.forEach((u, i) => (u.backIn = gone.has(i) ? 1 : 0));
@@ -114,8 +115,9 @@ export class OnlineMatch {
     match.world.lifts.forEach((l, i) => s.l[i] && applyLift(l, s.l[i]));
     this.lifts(0);
     if (s.me) {
+      match.settle();
       const was = { x: me.x, y: me.y, z: me.z, alive: me.alive };
-      applyOwn(me, s.me);
+      applyOwn(match, me, s.me);
       this.pending = this.pending.filter((i) => i.seq! > s.a);
       if (me.alive && !match.over) 
         this.pending.slice(0, 120).forEach((i, k) => {
@@ -156,10 +158,18 @@ export class OnlineMatch {
       case 'earned':
       case 'down':
       case 'bought':
+      case 'morph':
+      case 'blow':
+      case 'cramped':
+      case 'dare':
+      case 'whistle':
+      case 'toll':
         return e.player === id;
       case 'up':
         return e.player === id || e.by === id;
       case 'zone':
+      case 'hunt':
+      case 'found':
       case 'end':
         return true;
       default:
@@ -191,8 +201,9 @@ export class OnlineMatch {
     for (const r of b.p) {
       const owner = r[0].includes('~') && match.player(r[0].split('~')[0]);
       const p = match.player(r[0]) ?? (owner ? match.addDecoy(owner, r[0]) : undefined);
-      if (p && p !== this.me) applyPlayer(p, before.get(r[0]) ?? r, r, k, span);
+      if (p && p !== this.me) applyPlayer(match, p, before.get(r[0]) ?? r, r, k, span);
     }
+    match.settle();
     this.placeFoes(a.f ?? [], b.f ?? [], k, span);
     this.placeProjectiles(a, b, k);
     // The cabins are drawn where the own player needs them, a bit ahead of the others: these go with them.

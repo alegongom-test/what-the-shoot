@@ -1,6 +1,8 @@
 import { weaponWith } from './mods';
 import { chestAt, eyeAt, eyeOf, heightOf, idleInput, type Input, type Match, type Player } from './match';
 import type { Waypoint } from './nav';
+import { Hider, Seeker } from './seek';
+import { isHunter } from './props';
 import { weaponById, type WeaponClass } from './weapons';
 import type { Vec3 } from './world';
 
@@ -50,13 +52,13 @@ const DISTANCE: Record<WeaponClass, [number, number]> = {
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Bot {
-  private skill: Skill;
+  readonly skill: Skill;
   private target: Player | null = null;
   private seenFor = 0;
   private lostFor = 0;
   private lastSeen: Vec3 | null = null;
   private lookTimer = 0;
-  private visible = false;
+  visible = false;
   private path: Waypoint[] = [];
   /** Taking a lift: how long, when it may press again and, after giving up, until when it won't try. */
   private ride: { index: number; from: number; to: number; time: number; wait: number } | null = null;
@@ -71,16 +73,19 @@ export class Bot {
   private noise = { a: 0, b: 0 };
   private stuck = 0;
   private jumpTimer = 0;
-  private yaw = 0;
-  private pitch = 0;
+  yaw = 0;
+  pitch = 0;
+  /** Hide and seek has its own ways, one for each side. */
+  private hider: Hider | null = null;
+  private seeker: Seeker | null = null;
   private grenadeTimer = 5;
   private attacker: Player | null = null;
   private heard = 0;
   private powerTimer = 3;
 
   constructor(
-    private m: Match,
-    private me: Player,
+    readonly m: Match,
+    readonly me: Player,
     readonly level: BotLevel | 'dummy' | 'decoy',
   ) {
     this.skill = SKILL[level === 'dummy' || level === 'decoy' ? 'easy' : level];
@@ -97,6 +102,15 @@ export class Bot {
     this.yaw = this.me.yaw;
     this.pitch = 0;
     this.grenadeTimer = 4 + this.m.rng.next() * 10;
+    this.hider = this.seeker = null;
+  }
+  /** Hide and seek: a noise, or word of where the last one is. */
+  notices(at: Vec3) {
+    this.seeker?.notices(at);
+  }
+  /** Whether there's a way to where it was going. */
+  get lost() {
+    return !this.path.length && !this.ride;
   }
 
   hurtBy(p: Player) {
@@ -105,7 +119,7 @@ export class Bot {
 
   /** A shot nearby: sometimes it goes and looks. */
   hears(p: Player) {
-    if (this.visible || this.level === 'dummy' || this.level === 'decoy' || this.m.time < this.heard) return;
+    if (this.m.hunt || this.visible || this.level === 'dummy' || this.level === 'decoy' || this.m.time < this.heard) return;
     this.heard = this.m.time + 1.5;
     if (this.m.rng.next() > { easy: 0.12, normal: 0.3, hard: 0.55 }[this.level]) return;
     this.lastSeen = { x: p.x, y: p.y, z: p.z };
@@ -119,6 +133,11 @@ export class Bot {
     if (this.level === 'decoy') {
       this.travel(dt, i);
       return { ...i, yaw: this.yaw, pitch: 0 };
+    }
+    if (m.hunt) {
+      if (isHunter(me)) (this.seeker ??= new Seeker(this)).think(dt, i);
+      else (this.hider ??= new Hider(this)).think(dt, i);
+      return { ...i, yaw: this.yaw, pitch: this.pitch };
     }
     this.lookTimer -= dt;
     if (this.lookTimer <= 0) {
@@ -228,7 +247,7 @@ export class Bot {
     if (want !== me.current) i.slot = want;
   }
 
-  private turnTo(yaw: number, pitch: number, dt: number, speed = this.skill.turn) {
+  turnTo(yaw: number, pitch: number, dt: number, speed = this.skill.turn) {
     const dy = wrap(yaw - this.yaw);
     // Eases in: fast flick, slow settle.
     const k = Math.min(1, dt * speed * 1.6);
@@ -310,7 +329,7 @@ export class Bot {
   }
 
   /** Don't strafe into walls. */
-  private avoidWalls(i: Input) {
+  avoidWalls(i: Input) {
     const { me } = this;
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
@@ -470,7 +489,7 @@ export class Bot {
   }
 
   /** Walks towards `to`, looking ahead. */
-  private follow(to: Vec3, dt: number, i: Input, sprint: boolean) {
+  follow(to: Vec3, dt: number, i: Input, sprint: boolean) {
     const { me, m } = this;
     if (this.riding(dt, i)) return;
     this.repath -= dt;

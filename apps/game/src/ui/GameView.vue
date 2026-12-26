@@ -27,6 +27,11 @@ const key = (...a: Action[]) => a.map((x) => keysOf(settings.keys, x).split(' o 
 const help = computed(() => {
   const { swap } = settings.pad;
   const move: [string, string][] = device.pad ? [[swap ? 'Palanca der.' : 'Palanca izq.', 'moverse'], [swap ? 'Palanca izq.' : 'Palanca der.', 'mirar'], [press('fire'), 'disparar'], [press('ads'), 'apuntar']] : [[key('forward', 'left', 'back', 'right'), 'moverse']];
+  if (mode.value.hide)
+    return [
+      ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('reload'), 'recargar'], ...(device.pad ? [] : [[press('fire'), 'disparar o copiar']]),
+      [press('crouch'), 'siendo objeto, quedarse quieto; otra vez, girar'], [press('grenade'), 'silbar'], [press('reload'), 'cambiar de forma'], [press('scoreboard'), 'marcador'], ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
+    ];
   return [
     ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('crouch'), 'agacharse'], [press('reload'), 'recargar'], [press('grenade'), 'granada'], [press('knife'), 'cuchillo'], [press('power'), 'recompensa'],
     ...(props.options.map.lifts.length ? [[press('use'), 'ascensor']] : []), ...(mode.value.coop ? [[press('shop'), 'tienda']] : []),
@@ -98,7 +103,7 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
       <div v-if="wait && !hud.paused" class="waiting"><WaitStatus big /><p v-if="device.pad || !game.touch" class="dim">{{ device.pad ? padHint('pause') : 'Esc' }} para ver la sala</p></div>
       <TouchControls v-if="game.touch && !device.pad && !hud.paused && !hud.over && hud.alive && !hud.shop" :game="game" />
       <ShopPanel v-if="hud.shop && hud.alive && !hud.paused && !hud.over" :game="game" />
-      <RespawnPanel v-if="started && !wait && !hud.alive && !hud.paused && !hud.over" :game="game" :free="free" />
+      <RespawnPanel v-if="started && !wait && !hud.alive && !hud.paused && !hud.over" :game="game" :free="free && !mode.hide" />
       <Scoreboard v-if="hud.over" class="end" data-pad-scope :hud="hud" :mode="mode">
         <div class="buttons">
           <button v-if="!options.online" class="primary" @click="emit('again')">Otra partida</button>
@@ -123,7 +128,7 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
           <SettingsPanel v-if="showSettings" in-game />
           <template v-else>
             <div v-if="free" class="load">
-              <Arsenal compact :teams="mode.teams" :locked="game.match.locked" />
+              <Arsenal compact :teams="mode.teams" :hunt="!!mode.hide" :locked="game.match.locked" />
               <small v-if="started && !wait">Los cambios llegan al reaparecer.</small>
             </div>
             <Scoreboard v-if="started && !wait" :hud="hud" :mode="mode" plain />

@@ -2,6 +2,7 @@ import type { Team } from '@wts/maps';
 import { Bot, type BotLevel } from './bot';
 import { foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
 import { Horde, POINTS, type HordeState } from './horde';
+import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, tollOf, type Form, type HuntState } from './props';
 import { deliver, noSale, priceOf } from './shop';
 import { Wall, WALL, type WallRow } from './walls';
 import { modeById, ZONE_TIME, type ModeDef, type ModeId } from './modes';
@@ -10,9 +11,10 @@ import { spotToWorld } from './rooms';
 import type { PreparedMap } from './setup';
 import { cleanMods, permitted, weaponWith, type Loadout, type Locked } from './mods';
 import { AMMO, DRONE, STATUS, STREAK_LEVELS, streakFor, streakById, type Ammo } from './streaks';
-import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, LADDER, THROWABLES, throwableById, weaponById, type ProjectileSpec, type WeaponDef } from './weapons';
+import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, LADDER, THROWABLES, throwableById, weaponById, WEAPONS, type ProjectileSpec, type WeaponDef } from './weapons';
 import type { Lift } from './lifts';
-import { BODY_RADIUS, STEP, type RayHit, type Surface, type Vec3, type World } from './world';
+import { rayThing } from './things';
+import { BODY_RADIUS, STEP, type BoxCollider, type RayHit, type Surface, type Vec3, type World } from './world';
 
 /**
  * A match: the whole game state and its rules, advanced in fixed steps. It knows nothing about
@@ -117,6 +119,11 @@ export interface Player extends Vec3 {
   down: number;
   helped: number;
   spare: boolean;
+  /** Hide and seek: the shape taken, changes left, and seconds to the next noise and until one may make another. */
+  form: Form | null;
+  swaps: number;
+  whistle: number;
+  hush: number;
   /** Enemy the guided missile would follow. */
   lock: string | null;
   /** Seconds until coming back alone; people may do it sooner (RESPAWN). */
@@ -146,6 +153,8 @@ export interface Player extends Vec3 {
   prevGrenade: boolean;
   prevPower: boolean;
   prevUse: boolean;
+  prevCrouch: boolean;
+  prevReload: boolean;
 }
 
 export interface Projectile extends Vec3 {
@@ -237,15 +246,22 @@ export type GameEvent =
   | { type: 'slam'; at: Vec3; radius: number }
   | { type: 'wall'; at: Vec3; gone: boolean }
   | { type: 'zone'; index: number }
+  /** Hide and seek: the hunt starts or ends; somebody takes a shape or finds no room for it, makes a noise (and gets points), hits, or shoots a real object. */
+  | { type: 'hunt' }
+  | { type: 'found'; won: 'hunters' | 'props' }
+  | { type: 'morph' | 'blow'; player: string; at: Vec3 }
+  | { type: 'cramped' | 'dare'; player: string }
+  | { type: 'whistle'; player: string; at: Vec3; forced: boolean }
+  | { type: 'toll'; player: string; cost: number }
   /** The doors of a lift open, or close to leave. */
   | { type: 'lift'; at: Vec3; arrives: boolean }
   | { type: 'end' };
 
 export const HEIGHT = { stand: 1.8, crouch: 1.18 };
 const EYE = { stand: 1.65, crouch: 1.03 };
-const SPEED = { run: 4.9, sprint: 6.6, crouch: 2.3, ads: 0.62, crawl: 0.9 };
+export const SPEED = { run: 4.9, sprint: 6.6, crouch: 2.3, ads: 0.62, crawl: 0.9 };
 const GRAVITY = 16;
-const JUMP = 5.5;
+export const JUMP = 5.5;
 const REGEN = { delay: 6, rate: 14 };
 /** Seconds to come back: alone, and the least for whoever asks. Bots take something in between, or matches would be empty. */
 export const RESPAWN = { auto: 10, least: 3, bots: [3, 6], dummies: 1.5 } as const;
@@ -270,8 +286,8 @@ const BY_REWARD = new Set(['drone', 'storm', 'burn', 'poison', 'chaos']);
 export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : (throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
 
 const tall = (crouch: number) => HEIGHT.stand + (HEIGHT.crouch - HEIGHT.stand) * crouch;
-export const heightOf = (p: { crouch: number; size?: number }) => tall(p.crouch) * (p.size ?? 1);
-export const eyeOf = (p: { crouch: number; size?: number }) => (EYE.stand + (EYE.crouch - EYE.stand) * p.crouch) * (p.size ?? 1);
+export const heightOf = (p: { crouch: number; size?: number; form?: Form | null }) => p.form?.thing.h ?? tall(p.crouch) * (p.size ?? 1);
+export const eyeOf = (p: { crouch: number; size?: number; form?: Form | null }) => p.form ? p.form.thing.h * 0.9 : (EYE.stand + (EYE.crouch - EYE.stand) * p.crouch) * (p.size ?? 1);
 export const forwardOf = (yaw: number, pitch: number): Vec3 => ({
   x: -Math.sin(yaw) * Math.cos(pitch),
   y: Math.sin(pitch),
@@ -287,6 +303,9 @@ export interface MatchOptions {
   replica?: boolean;
   /** What nobody may use (see Locked). */
   locked?: Iterable<string>;
+  /** Hide and seek: who hunts first or, when it's drawn, who has already been. */
+  hunter?: string;
+  been?: ReadonlySet<string>;
 }
 
 export class Match {
@@ -304,6 +323,9 @@ export class Match {
   horde: HordeState | null = null;
   readonly brain: Horde | null = null;
   readonly walls: Wall[] = [];
+  /** Hide and seek: how it's going, and who runs it (not on a client's copy). */
+  hunt: HuntState | null = null;
+  readonly keeper: Hunt | null = null;
   readonly zoneCount: number;
   time = 0;
   over = false;
@@ -315,7 +337,7 @@ export class Match {
   readonly seed: number;
   readonly replica: boolean;
   /** Where everybody was, for the shots of players with latency. */
-  private past: { time: number; at: Map<string, Vec3 & { crouch: number; size: number }> }[] = [];
+  private past: { time: number; at: Map<string, Body> }[] = [];
   private byId = new Map<string, Player>();
   private nextProjectile = 1;
   private spawns: { at: Vec3; yaw: number; team?: Team }[];
@@ -331,7 +353,8 @@ export class Match {
     this.timeLimit = opts.timeLimit ?? this.mode.timeLimit;
     this.seed = opts.seed ?? 1;
     this.replica = !!opts.replica;
-    this.locked = new Set(opts.locked);
+    // An explosion would search a whole room at once.
+    this.locked = new Set([...(opts.locked ?? []), ...(this.mode.hide ? [...WEAPONS.filter((w) => w.projectile).map((w) => w.id), ...THROWABLES.map((t) => t.id)] : [])]);
     this.rng = new Rng(this.seed);
     const at = (s: { p: [number, number]; level: string | null }) => spotToWorld(map.plan, s);
     const usable = map.spawns.filter((s) => nav.reachable(at(s)));
@@ -340,12 +363,16 @@ export class Match {
       return { at: { ...n }, yaw: s.yaw, team: s.team };
     });
     if (!this.spawns.length) this.spawns = nav.mainNodes.filter((_, i) => i % 97 === 0).map((i) => ({ at: { ...nav.nodes[i]! }, yaw: 0 }));
-    this.pickups = this.mode.pickups ? map.pickups.filter((p) => !p.weapon || (!this.locked.has(p.weapon) && !this.mode.coop)).map((p) => ({ id: p.id, kind: p.kind, weapon: p.weapon, backIn: 0, ...at(p) })) : [];
+    this.pickups = this.mode.pickups ? map.pickups.filter((p) => !p.weapon || (!this.locked.has(p.weapon) && !this.mode.coop)).filter((p) => !this.mode.hide || p.kind === 'health' || p.kind === 'weapon').map((p) => ({ id: p.id, kind: p.kind, weapon: p.weapon, backIn: 0, ...at(p) })) : [];
     this.zoneCount = map.zones.length;
     if (this.mode.id === 'zone' && map.zones.length) this.nextZone(ZONE_TIME);
     if (this.mode.coop) {
       if (!this.replica) this.brain = new Horde(this);
       this.horde = this.brain?.state ?? { round: 0, phase: 'break', left: 0, foes: 0 };
+    }
+    if (this.mode.hide) {
+      if (!this.replica) this.keeper = new Hunt(this, opts.hunter, opts.been);
+      this.hunt = this.keeper?.state ?? freshHunt();
     }
   }
 
@@ -356,6 +383,8 @@ export class Match {
       const n = (t: Team) => this.players.filter((p) => p.team === t && !p.decoyOf).length;
       team = o.team ?? (n('a') <= n('b') ? 'a' : 'b');
     }
+    // Whoever comes late to hide, seeks.
+    if (this.hunt) team = o.team ?? (this.hunt.phase === 'choose' ? 'b' : 'a');
     const p = this.create(o.id, o.name, team, o.loadout);
     if (o.bot) p.bot = new Bot(this, p, o.bot);
     if (this.horde) p.points = POINTS.start + POINTS.late * Math.max(0, this.horde.round - 1);
@@ -369,10 +398,11 @@ export class Match {
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, grounded: true, sprinting: false,
       health: 100, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
       foe: null, size: 1, points: 0, down: 0, helped: 0, spare: false,
+      form: null, swaps: 0, whistle: 0, hush: 0,
       blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, pulse: 0, decoyOf: null, lasts: 0,
       respawnIn: 0, protectedFor: 0, sinceHurt: 99, kills: 0, deaths: 0, assists: 0, score: 0, streak: 0, stride: 0,
       shots: 0, hurts: new Map(), queue: null, ack: 0, credit: 0, starved: 0,
-      input: idleInput(), prevFire: false, prevJump: false, prevGrenade: false, prevPower: false, prevUse: false,
+      input: idleInput(), prevFire: false, prevJump: false, prevGrenade: false, prevPower: false, prevUse: false, prevCrouch: false, prevReload: false,
     };
     this.players.push(p);
     this.byId.set(id, p);
@@ -416,6 +446,7 @@ export class Match {
     p.alive = false;
     for (const d of this.players) if (d.decoyOf === id) d.lasts = 0;
     this.byId.delete(id);
+    this.settle();
     this.players.splice(this.players.indexOf(p), 1);
   }
 
@@ -426,11 +457,23 @@ export class Match {
   enemies(a: Player, b: Player) {
     if (a === b || (a.decoyOf ?? a.id) === (b.decoyOf ?? b.id)) return false;
     if (this.mode.coop) return !a.foe !== !b.foe;
+    if (this.hunt) return a.team !== b.team;
     // In the chaos, one side can't tell who's who.
     return !this.mode.teams || a.team !== b.team || (!!this.weather.chaos && this.weather.chaos.team === a.team);
   }
 
+  /** Whether the crosshair and the help to aim may react to somebody: never to one that passes for an object. */
+  tells(a: Player, b: Player) {
+    return this.enemies(a, b) && !b.form;
+  }
+
   spawn(p: Player) {
+    if (this.hunt) {
+      // Found: from now on, one of those who seek.
+      if (isProp(p) && p.form) p.team = 'a';
+      p.form = null;
+      this.settle();
+    }
     const own = this.spawns.filter((s) => this.mode.teams && s.team === p.team);
     // Team spawns count while the match starts; later the safest point anywhere wins.
     const list = this.time < 1 && own.length ? own : this.spawns;
@@ -442,7 +485,8 @@ export class Match {
         if (q === p || !q.alive) continue;
         const d = Math.hypot(q.x - s.at.x, q.z - s.at.z) + Math.abs(q.y - s.at.y) * 2;
         if (d < 1) score -= 60;
-        if (!this.enemies(p, q)) score += this.mode.coop ? -d * 0.5 : Math.max(0, 8 - d) * 0.2;
+        if (this.hunt) score -= Math.max(0, 6 - d);
+        else if (!this.enemies(p, q)) score += this.mode.coop ? -d * 0.5 : Math.max(0, 8 - d) * 0.2;
         else {
           score -= Math.max(0, 12 - d) * 2;
           if (d < 30 && this.world.sees(eyeAt(q), { x: s.at.x, y: s.at.y + 1.4, z: s.at.z })) score -= 12;
@@ -493,11 +537,31 @@ export class Match {
     return e;
   }
 
+  /** Whoever keeps still in the shape of something solid is as solid as it. */
+  private solids = new Map<string, { key: string; box: BoxCollider }>();
+  settle() {
+    if (!this.hunt) return;
+    const now = new Map(this.players.filter((p) => p.alive && p.form?.fixed && p.form.thing.solid).map((p) => [p.id, p]));
+    const keyOf = (p: Player) => [p.form!.thing.index, p.x, p.y, p.z, p.form!.yaw].map((n) => n.toFixed(2)).join();
+    for (const [id, s] of this.solids) {
+      const p = now.get(id);
+      if (p && keyOf(p) === s.key) continue;
+      this.world.takeDown(s.box);
+      this.solids.delete(id);
+    }
+    for (const [id, p] of now) if (!this.solids.has(id)) this.solids.set(id, { key: keyOf(p), box: this.world.putUp(formBox(p)) });
+  }
+  /** Downwards acceleration now. */
+  get gravity() {
+    return GRAVITY * (this.weather.moon ? MOON : 1);
+  }
+
   // ---------- step ----------
   step(dt = TICK) {
     if (this.over) return;
     this.time += dt;
     this.runLifts();
+    this.settle();
     for (const p of this.players) {
       if (p.decoyOf && (!p.alive || (p.lasts -= dt) <= 0)) {
         this.vanish(p);
@@ -522,7 +586,7 @@ export class Match {
           p.queue.length = 0;
         }
         p.respawnIn -= dt;
-        if (p.respawnIn <= 0 || (p.input.respawn && p.respawnIn <= RESPAWN.auto - RESPAWN.least)) this.spawn(p);
+        if (p.respawnIn <= 0 || (!this.hunt && p.input.respawn && p.respawnIn <= RESPAWN.auto - RESPAWN.least)) this.spawn(p);
         continue;
       }
       if (p.bot) p.input = p.bot.think(dt);
@@ -530,14 +594,14 @@ export class Match {
       p.protectedFor = Math.max(0, p.protectedFor - dt);
       this.suffer(p, dt);
       if (!p.alive) continue;
-      if (p.sinceHurt > REGEN.delay && p.health < 100 && p.poison <= 0 && p.down <= 0) p.health = Math.min(100, p.health + REGEN.rate * dt);
+      if (!this.hunt && p.sinceHurt > REGEN.delay && p.health < 100 && p.poison <= 0 && p.down <= 0) p.health = Math.min(100, p.health + REGEN.rate * dt);
       if (!p.queue) this.act(p, dt);
       else
         for (const i of this.takeInputs(p, p.queue, dt)) {
           p.input = i;
           this.act(p, dt);
         }
-      if (p.alive && !p.decoyOf && p.down <= 0) this.collect(p);
+      if (p.alive && !p.decoyOf && p.down <= 0 && !(this.hunt && isProp(p))) this.collect(p);
     }
     for (const id of this.gone.splice(0)) this.remove(id);
     for (const p of this.players.filter((q) => q.decoyOf && !q.alive)) this.remove(p.id);
@@ -548,6 +612,7 @@ export class Match {
     this.stepWeather(dt);
     this.mode.tick?.(this, dt);
     this.brain?.tick(dt);
+    this.keeper?.tick(dt);
     this.checkEnd();
   }
 
@@ -590,8 +655,18 @@ export class Match {
     if (p.down > 0) p.input = { ...p.input, crouch: true, jump: false, sprint: false, ads: false, grenade: false, knife: false, power: false, use: false };
     if (p.input.use && !p.prevUse && !this.replica) this.liftBy(p)?.lift.press(p, this.time);
     p.prevUse = p.input.use;
+    if (this.hunt) return this.seek(p, dt);
     if (p.alive) this.move(p, dt);
     if (p.alive) this.arm(p, dt);
+  }
+
+  private seek(p: Player, dt: number) {
+    if (isHunter(p) && this.hunt!.phase === 'choose') p.input = { ...idleInput(), yaw: p.input.yaw, pitch: p.input.pitch };
+    if (p.form) moveThing(this, p, dt);
+    else this.move(p, dt);
+    if (!p.alive) return;
+    if (isProp(p)) actThing(this, p, dt);
+    else this.arm(p, dt);
   }
 
   /**
@@ -627,12 +702,12 @@ export class Match {
 
   private remember() {
     if (!this.players.some((p) => p.queue)) return;
-    this.past.push({ time: this.time, at: new Map(this.players.filter((p) => p.alive).map((p) => [p.id, { x: p.x, y: p.y, z: p.z, crouch: p.crouch, size: p.size }])) });
+    this.past.push({ time: this.time, at: new Map(this.players.filter((p) => p.alive).map((p) => [p.id, { x: p.x, y: p.y, z: p.z, crouch: p.crouch, size: p.size, form: p.form, turn: p.form?.yaw }])) });
     while (this.past[0]!.time < this.time - REWIND - 0.1) this.past.shift();
   }
 
   /** Body of a player as somebody saw it at `view`. */
-  private seenAt(q: Player, view: number): Vec3 & { crouch: number; size: number } {
+  private seenAt(q: Player, view: number): Body {
     // Whoever rides a lift is drawn on its floor, which every client knows for the present moment.
     if (this.world.lifts.some((l) => l.y !== l.last && l.holds(q))) return q;
     const t = Math.max(view, this.time - REWIND);
@@ -644,7 +719,7 @@ export class Match {
       // Just come back to life, or beyond what's known.
       if (!p || !n || t > b.time || Math.hypot(p.x - n.x, p.z - n.z) > 1) break;
       const k = (t - a.time) / Math.max(1e-6, b.time - a.time);
-      return { x: p.x + (n.x - p.x) * k, y: p.y + (n.y - p.y) * k, z: p.z + (n.z - p.z) * k, crouch: p.crouch + (n.crouch - p.crouch) * k, size: q.size };
+      return { x: p.x + (n.x - p.x) * k, y: p.y + (n.y - p.y) * k, z: p.z + (n.z - p.z) * k, crouch: p.crouch + (n.crouch - p.crouch) * k, size: q.size, form: q.form, turn: p.turn !== undefined && n.turn !== undefined && p.form?.thing === n.form?.thing ? p.turn + Math.atan2(Math.sin(n.turn - p.turn), Math.cos(n.turn - p.turn)) * k : undefined };
     }
     return q;
   }
@@ -667,6 +742,7 @@ export class Match {
   /** Winning team or player ids; empty on a draw. */
   winners(): string[] {
     if (this.mode.coop) return [];
+    if (this.hunt) return this.hunt.won ? this.people.filter((p) => (this.hunt!.won === 'hunters' ? isHunter(p) : isProp(p))).map((p) => p.id) : [];
     if (this.mode.teams) {
       const { a, b } = this.teamScore;
       if (a === b) return [];
@@ -747,7 +823,7 @@ export class Match {
     }
 
     if (!p.grounded) {
-      p.vy -= GRAVITY * (this.weather.moon ? MOON : 1) * dt;
+      p.vy -= this.gravity * dt;
       let y = p.y + p.vy * dt;
       if (p.vy > 0) {
         const c = w.ceilingHeight(p.x, p.z, p.y + height - 0.3);
@@ -784,7 +860,7 @@ export class Match {
     }
     // Bodies don't overlap.
     for (const q of this.players) {
-      if (q === p || !q.alive || Math.abs(q.y - p.y) > 1.5) continue;
+      if (q === p || !q.alive || Math.abs(q.y - p.y) > 1.5 || (q.form && (q.form.fixed || p.y > q.y + q.form.thing.h - 0.05))) continue;
       const dx = p.x - q.x;
       const dz = p.z - q.z;
       const d = Math.hypot(dx, dz);
@@ -905,6 +981,7 @@ export class Match {
     p.protectedFor = 0;
     if (!def.silenced) for (const q of this.players) if (q.bot && q.alive && this.enemies(q, p) && Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < EARSHOT) q.bot.hears(p);
     const from = eyeAt(p);
+    let hit = false;
     const rng = new Rng(textHash(p.id) ^ Math.imul(this.seed + ++p.shots, 0x9e3779b1));
     if (def.projectile) {
       this.launch(p, def.id, def.projectile, this.aimRay(p, this.spreadOf(p), rng), 0.5, p.lock);
@@ -927,11 +1004,13 @@ export class Match {
         traces.push({ to: t.to, n: t.hit?.n ?? null, surface: t.victim ? 'body' : (t.hit?.surface ?? null) });
       }
       this.events.push({ type: 'shot', player: p.id, weapon: def.id, from, traces });
+      hit = hurt.size > 0;
       for (const [v, h] of hurt) {
         this.damage(p, v, h.dmg, def.id, h.head, h.at, h.dir);
         this.taint(p, v);
       }
     }
+    if (!hit) this.toll(p, tollOf(def));
     p.bloom = Math.min(0.12, p.bloom + def.bloom);
   }
 
@@ -949,7 +1028,17 @@ export class Match {
       }
     if (best) this.damage(p, best.player, KNIFE_SPEC.damage, KNIFE, false, along(from, best.d, best.t), best.d);
     // Nobody there: it still breaks a window.
-    else this.trace(p, from, forwardOf(p.yaw, p.pitch), KNIFE_SPEC.reach, 1);
+    else {
+      this.trace(p, from, forwardOf(p.yaw, p.pitch), KNIFE_SPEC.reach, 1);
+      if (this.hunt && this.world.raycast(from, forwardOf(p.yaw, p.pitch), KNIFE_SPEC.reach, 'shot')?.box?.item !== undefined) this.toll(p, HUNT.blade);
+    }
+  }
+
+  /** Hide and seek: what a hunter pays for shooting at nobody. */
+  private toll(p: Player, cost: number) {
+    if (this.replica || this.hunt?.phase !== 'hunt' || !isHunter(p)) return;
+    this.events.push({ type: 'toll', player: p.id, cost });
+    this.damage(null, p, cost, 'toll', false, pos(p), { x: 0, y: -1, z: 0 });
   }
 
   /** A bullet's way: knocks loose objects, breaks panes and stops at a body or something solid. */
@@ -1189,7 +1278,7 @@ export class Match {
 
   /** One more kill in a row: maybe a reward. */
   private reward(p: Player) {
-    if (this.mode.loadout === 'ladder' || (p.bot && ['easy', 'dummy'].includes(p.bot.level))) return;
+    if (this.hunt || this.mode.loadout === 'ladder' || (p.bot && ['easy', 'dummy'].includes(p.bot.level))) return;
     p.run++;
     const each = this.mode.perReward ?? 1;
     const level = STREAK_LEVELS.find((l) => l * each === p.run);
@@ -1342,7 +1431,7 @@ export class Match {
   }
 
   damage(attacker: Player | null, victim: Player, amount: number, weapon: string, head: boolean, at: Vec3, dir: Vec3, blast = false) {
-    if (this.replica || !victim.alive || victim.down > 0 || this.over) return;
+    if (this.replica || !victim.alive || victim.down > 0 || this.over || (this.hunt && this.hunt.phase !== 'hunt')) return;
     if (victim.protectedFor > 0 && attacker !== victim) {
       if (attacker) this.events.push({ type: 'block', attacker: attacker.id, victim: victim.id, at });
       return;
@@ -1398,6 +1487,7 @@ export class Match {
     }
     this.events.push({ type: 'kill', killer: attacker?.id ?? null, victim: victim.id, weapon, head, dir, assists });
     if (victim.foe) this.brain?.killed(victim, attacker, head);
+    this.keeper?.killed(victim, attacker);
     this.mode.onKill?.(this, attacker, victim, weapon);
   }
 
@@ -1539,10 +1629,16 @@ export const eyeAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + eyeOf(p), z: p.z }
 export const chestAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + heightOf(p) * 0.68, z: p.z });
 
 // ---------- body hits ----------
+/** Enough of somebody to know what a bullet hits. */
+export type Body = Vec3 & { crouch: number; size?: number; form?: Form | null; turn?: number };
 export type BodyPart = 'head' | 'torso' | 'legs';
 
 /** Ray against a body: a sphere for the head and two upright capsules. */
-export function rayBody(o: Vec3, d: Vec3, p: { x: number; y: number; z: number; crouch: number; size?: number }, max: number): { t: number; part: BodyPart } | null {
+export function rayBody(o: Vec3, d: Vec3, p: Body | Player, max: number): { t: number; part: BodyPart } | null {
+  if (p.form) {
+    const t = rayThing(o, d, p.form.thing, p, ('turn' in p ? p.turn : undefined) ?? p.form.yaw, max);
+    return t === null ? null : { t, part: 'torso' };
+  }
   const h = heightOf(p);
   const s = p.size ?? 1;
   // Quick reject by the vertical cylinder around the body.

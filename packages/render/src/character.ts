@@ -55,6 +55,8 @@ const SHELLS = new Map<string, { near: Shell; light: BufferGeometry[] }>();
 /** Seen through the walls, and with nothing to tell one from another. */
 const GHOST = new MeshBasicMaterial({ color: '#ff4a3a', transparent: true, opacity: 0.55, depthTest: false, depthWrite: false, fog: false });
 const SAME = new MeshStandardMaterial({ color: '#8b8f94', roughness: 0.75 });
+/** Not quite there: whoever is still choosing what to turn into. */
+const FAINT = new MeshStandardMaterial({ color: '#a9e4ff', emissive: '#3f8fb8', emissiveIntensity: 0.5, transparent: true, opacity: 0.38, roughness: 0.4, depthWrite: false });
 
 /** Grip position in chest space for each way of holding: ready, aiming. */
 const GRIP = {
@@ -180,14 +182,19 @@ export class Character {
   }
   /** Everybody in the same grey, or each one in their own colours. */
   setSame(on: boolean) {
-    if (on === !!this.own) return;
-    if (on) {
-      this.own = this.rig.meshes.map((m) => m.material as Material);
-      for (const m of this.rig.meshes) m.material = SAME;
-    } else {
-      this.rig.meshes.forEach((m, i) => (m.material = this.own![i]!));
-      this.own = null;
-    }
+    this.wear(on ? SAME : null);
+  }
+  /** See-through, and without a weapon. */
+  setFaint(on: boolean) {
+    this.wear(on ? FAINT : null);
+    if (this.weapon) this.weapon.group.visible = !on;
+  }
+  private look: Material | null = null;
+  private wear(m: Material | null) {
+    if (m === this.look) return;
+    this.own ??= this.rig.meshes.map((x) => x.material as Material);
+    this.rig.meshes.forEach((x, i) => (x.material = m ?? this.own![i]!));
+    this.look = m;
   }
   /**
    * Falls away from the shot. `dir`: where it was going; `room`: free distance in a direction, to

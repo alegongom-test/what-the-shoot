@@ -10,6 +10,7 @@ import Arsenal from './Arsenal.vue';
 const props = defineProps<{ game: Game; free: boolean }>();
 const hud = computed(() => props.game.hud);
 const horde = computed(() => !!hud.value.horde);
+const hunt = computed(() => hud.value.hunt);
 /** In the menus, the pad always accepts with the same button. */
 const jump = computed(() => (device.pad ? '' : hint('jump')));
 /** Whoever falls while shooting is still clicking: the first ones don't count. */
@@ -40,15 +41,17 @@ onBeforeUnmount(() => {
 <template>
   <div class="respawn" :class="{ armed }" data-pad-scope="go">
     <h2 v-if="horde">Nadie ha llegado a tiempo</h2>
+    <h2 v-else-if="hunt">{{ hunt.hunter ? 'Has disparado demasiado' : `Te ha encontrado ${hud.killedBy || 'alguien'}` }}</h2>
     <h2 v-else>{{ hud.killedBy ? `Te ha eliminado ${hud.killedBy}` : 'Has caído' }}</h2>
     <div v-if="free" class="panel">
-      <Arsenal compact :teams="game.match.mode.teams" :locked="game.match.locked" />
+      <Arsenal compact :teams="game.match.mode.teams" :hunt="!!game.match.mode.hide" :locked="game.match.locked" />
     </div>
     <p v-if="horde">Vuelves en la ronda siguiente, con las armas que has comprado.</p>
+    <p v-else-if="hunt">{{ hunt.hunter ? 'Vuelves' : 'Vuelves como cazador' }} en {{ hud.respawnIn }} s</p>
     <button v-else class="primary back" :disabled="hud.backIn > 0" @click="game.comeBack()">
       {{ hud.backIn > 0 ? `Volver al campo de batalla en ${hud.backIn}` : 'Volver al campo de batalla' }}
     </button>
-    <p v-if="!horde">Vuelves sin pulsar nada en {{ hud.respawnIn }} s<template v-if="jump"> · también con <b>{{ jump }}</b></template></p>
+    <p v-if="!horde && !hunt">Vuelves sin pulsar nada en {{ hud.respawnIn }} s<template v-if="jump"> · también con <b>{{ jump }}</b></template></p>
     <button v-if="game.touch" class="ghost pause" @click="game.pause()">Pausa</button>
   </div>
 </template>

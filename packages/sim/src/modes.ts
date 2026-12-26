@@ -6,7 +6,7 @@ import { LADDER } from './weapons';
  * Game modes. A mode is data plus a few hooks the match calls; adding one means adding an entry
  * here. Hooks change scores through the match, which handles everything else.
  */
-export type ModeId = 'ffa' | 'tdm' | 'gungame' | 'zone' | 'practice' | 'horde';
+export type ModeId = 'ffa' | 'tdm' | 'gungame' | 'zone' | 'practice' | 'horde' | 'props';
 
 export interface ModeDef {
   id: ModeId;
@@ -16,6 +16,8 @@ export interface ModeDef {
   /** Everybody together, against the undead (see Horde), and how many people fit. */
   coop?: boolean;
   max?: number;
+  /** Some hide in the shape of an object and the rest look for them (see Hunt). */
+  hide?: boolean;
   /** Kills that count as one towards the rewards. */
   perReward?: number;
   /** Points to win, and match length in seconds (0: no limit). */
@@ -129,6 +131,18 @@ export const MODES: ModeDef[] = [
     timeLimit: 0,
     loadout: 'shop',
     pickups: true,
+  },
+  {
+    id: 'props',
+    name: 'Objetos',
+    description: 'Copia un objeto del mapa y escóndete cinco minutos, o encuentra a los demás sin malgastar balas: cada fallo quita vida.',
+    teams: false,
+    hide: true,
+    scoreLimit: 0,
+    timeLimit: 0,
+    loadout: 'free',
+    pickups: true,
+    infiniteAmmo: true,
   },
   {
     id: 'practice',

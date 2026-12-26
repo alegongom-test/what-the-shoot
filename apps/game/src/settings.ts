@@ -52,6 +52,8 @@ export interface Settings {
   touchLayout: TouchLayout;
   touchOpacity: number;
   level: BotLevel;
+  /** Hide and seek without a connection: the side one starts on. */
+  role: 'any' | 'hunter' | 'prop';
 }
 
 const DEFAULTS: Settings = {
@@ -88,6 +90,7 @@ const DEFAULTS: Settings = {
   touchLayout: DEFAULT_LAYOUT,
   touchOpacity: 1,
   level: 'normal',
+  role: 'any',
 };
 export const LIMITS = { fov: [70, 120], sensitivity: [0.1, 5], aimSensitivity: [0.2, 2], touchSensitivity: [0.2, 3], headBob: [0, 1], volume: [0, 1], bots: [0, 23], allies: [0, 11], enemies: [1, 12], min: [1, 8], touchOpacity: [0.25, 1] } as const;
 
@@ -121,6 +124,7 @@ function load(): Settings {
   if (!isWeapon(out.secondary) || weaponById(out.secondary).slot !== 'secondary') out.secondary = DEFAULTS.secondary;
   const mods = (saved.mods && typeof saved.mods === 'object' ? saved.mods : {}) as Record<string, unknown>;
   out.mods = Object.fromEntries(Object.entries(mods).filter(([k, v]) => isWeapon(k) && Array.isArray(v)).map(([k, v]) => [k, [...cleanMods(k, v as unknown[])]]));
+  if (!['any', 'hunter', 'prop'].includes(out.role)) out.role = DEFAULTS.role;
   if (!throwableById(out.throwable)) out.throwable = DEFAULTS.throwable;
   const streaks = Array.isArray(saved.streaks) ? saved.streaks : [];
   out.streaks = STREAK_LEVELS.map((l, i) => streaks.find((s) => streakById(s)?.level === l) ?? DEFAULT_STREAKS[i]!);

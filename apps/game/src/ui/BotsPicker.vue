@@ -1,17 +1,26 @@
 <script setup lang="ts">
-import { BOT_LEVELS, modeById } from '@wts/sim';
-import { listMaps } from '@wts/maps';
+import { BOT_LEVELS, FEW_PLACES, hidersFit, hidingPlaces, modeById } from '@wts/sim';
+import { listMaps, loadMap } from '@wts/maps';
 import { computed, watchEffect } from 'vue';
 import { LIMITS, settings } from '../settings';
 
+defineProps<{ alone?: boolean }>();
 /** How many bots, and how good: allies and enemies apart when the mode has teams. */
 const teams = computed(() => modeById(settings.mode).teams);
 const coop = computed(() => !!modeById(settings.mode).coop);
 const practice = computed(() => settings.mode === 'practice');
 /** As many as the map holds, the player included. */
-const max = computed(() => listMaps().find((m) => m.id === settings.map)?.max ?? 16);
+const hide = computed(() => !!modeById(settings.mode).hide);
+/** Hide and seek: objects of the map one can turn into, and how many people fit among them. */
+const places = computed(() => {
+  const plan = hide.value ? loadMap(settings.map)?.plan : undefined;
+  return plan ? { n: hidingPlaces(plan), fit: hidersFit(plan) } : null;
+});
+const max = computed(() => Math.min(listMaps().find((m) => m.id === settings.map)?.max ?? 16, places.value?.fit ?? Infinity));
+const ROLES = [{ id: 'any', name: 'Al azar' }, { id: 'hunter', name: 'Cazador' }, { id: 'prop', name: 'Objeto' }] as const;
 watchEffect(() => {
   settings.bots = Math.min(settings.bots, max.value - 1);
+  if (hide.value) settings.bots = Math.max(1, settings.bots);
   settings.allies = Math.min(settings.allies, Math.floor(max.value / 2) - 1);
   settings.enemies = Math.min(settings.enemies, Math.floor(max.value / 2));
   if (coop.value) settings.allies = Math.min(settings.allies, 9);
@@ -25,8 +34,11 @@ watchEffect(() => {
       <label><span>Enemigos</span><input v-model.number="settings.enemies" type="range" :min="LIMITS.enemies[0]" :max="Math.floor(max / 2)" /><b>{{ settings.enemies }}</b></label>
     </template>
     <label v-else-if="coop"><span>Bots</span><input v-model.number="settings.allies" type="range" min="0" max="9" /><b>{{ settings.allies }}</b></label>
-    <label v-else><span>{{ practice ? 'Maniquíes' : 'Rivales' }}</span><input v-model.number="settings.bots" type="range" :min="practice ? 0 : 1" :max="max - 1" /><b>{{ settings.bots }}</b></label>
+    <label v-else><span>{{ practice ? 'Maniquíes' : hide ? 'Bots' : 'Rivales' }}</span><input v-model.number="settings.bots" type="range" :min="practice ? 0 : 1" :max="max - 1" /><b>{{ settings.bots }}</b></label>
     <span v-if="!practice" class="seg"><button v-for="l in BOT_LEVELS" :key="l.id" :class="{ on: settings.level === l.id }" @click="settings.level = l.id">{{ l.name }}</button></span>
+    <span v-if="hide && alone" class="seg" role="group" aria-label="Tu papel al empezar"><button v-for="r in ROLES" :key="r.id" :class="{ on: settings.role === r.id }" @click="settings.role = r.id">{{ r.name }}</button></span>
+    <p v-if="hide" class="dim">Una persona caza y el resto se esconde.<template v-if="alone"> En línea, el papel siempre se sortea.</template></p>
+    <p v-if="places && places.n < FEW_PLACES" class="few" role="status">Este mapa solo tiene {{ places.n }} objetos en los que esconderse: caben {{ max }} jugadores y será fácil encontrarlos.</p>
     <p v-if="teams" class="dim">Tu equipo: {{ settings.allies + 1 }} contra {{ settings.enemies }}.</p>
     <p v-if="coop" class="dim">Os defendéis entre {{ settings.allies + 1 }}. Cuantos más seáis, más vienen.</p>
   </div>
@@ -47,6 +59,9 @@ label {
 }
 b {
   font-variant-numeric: tabular-nums;
+}
+.few {
+  color: var(--accent);
 }
 .dim {
   color: var(--dim);
