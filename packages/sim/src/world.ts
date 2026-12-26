@@ -15,6 +15,7 @@ import {
   wallKindInfo,
   wallLength,
   wallPieces,
+  wallTangent,
   type FurnitureItem,
   type PlanContent,
   type Ring,
@@ -125,6 +126,8 @@ function inRing(x: number, z: number, ring: Vec2[]): boolean {
   return inside;
 }
 
+/** Built with mitred corners; garden walls and fences just end. */
+const MITRED = new Set(['wall', 'parapet']);
 const METALLIC = new Set([
   'fridge', 'oven', 'dishwasher', 'washer', 'dryer', 'boiler', 'radiator', 'hood', 'metal-shelf', 'filing-cabinet', 'car', 'barrel', 'container',
   'dumpster', 'generator', 'pipes', 'locker', 'vending-machine', 'bbq', 'spiral-stairs', 'towel-radiator', 'air-conditioner', 'desktop-pc', 'bicycle',
@@ -137,6 +140,9 @@ export class World {
   readonly slabs: Slab[] = [];
   readonly ramps: Ramp[] = [];
   readonly lifts: Lift[];
+  /** Low railings, with the height they're drawn at (see `guard`). */
+  guarded = false;
+  private readonly rails: { box: BoxCollider; top: number }[] = [];
   /** Every piece of furniture, as a body. */
   readonly things: Thing[] = [];
   /** Playable rectangle (nobody leaves it). */
@@ -169,8 +175,8 @@ export class World {
         for (const r of content.rooms) {
           if (openAbove(content, r)) continue;
           const y = info.elevation + (r.ceilingHeight ?? content.settings.wallHeight);
-          // A lower ceiling is a roof one can stand on.
-          if (isLow(content, r)) this.addSlab(r.polygon, [], y, y + 0.12, true);
+          // A lower ceiling is a roof one can stand on (as thin as it's drawn).
+          if (isLow(content, r)) this.addSlab(r.polygon, [], y, y + 0.01, true);
           else this.addSlab(r.polygon, [...stairs.leaving.map(stairRing), ...voids.above], y, levels[i + 1] ? Math.max(y + 0.05, top + SLAB_THICKNESS) : y + 0.12, !levels[i + 1]);
         }
       for (const f of stairs.arriving) this.addStairRails(f, info.elevation);
@@ -200,8 +206,31 @@ export class World {
     this.box({ cx: (a[0] + b[0]) / 2, cz: -(a[1] + b[1]) / 2, hx: len / 2, hz: half, ux: dx / len, uz: dz / len, y0, y1, ...k });
   }
 
+  /**
+   * Raises the railings and low fences for bodies, so that nobody gets over them by jumping, or
+   * leaves them as they're drawn. Bullets and sight don't notice.
+   */
+  guard(on: boolean) {
+    this.guarded = on;
+    for (const { box, top } of this.rails) box.y1 = on ? Math.max(top, box.y0 + 3) : top;
+  }
+
   private addWalls(c: PlanContent, elev: number, upper: boolean) {
     const pos = nodeMap(c.walls);
+    const meet = new Map<string, { id: string; half: number; dir: Vec2; top: number }[]>();
+    for (const e of c.walls.edges) {
+      const [a, b] = [pos.get(e.a), pos.get(e.b)];
+      if (!a || !b || wallLength(a, b, e.sagitta) < 1e-4) continue;
+      const end = wallTangent(a, b, e.sagitta, wallLength(a, b, e.sagitta));
+      for (const [n, dir] of [[e.a, wallTangent(a, b, e.sagitta, 0)], [e.b, [-end[0], -end[1]] as Vec2]] as const) meet.set(n, [...(meet.get(n) ?? []), { id: e.id, half: e.thickness / 2, dir, top: MITRED.has(e.kind ?? 'wall') ? (e.height ?? wallKindInfo(e.kind).height ?? c.settings.wallHeight) : 0 }]);
+    }
+    /** How far a wall goes on past its end, to fill the (more or less square) corner it makes with others as tall. */
+    const corner = (node: string, id: string): number => {
+      if (c.walls.edges.find((x) => x.id === id)!.sagitta) return 0;
+      const all = meet.get(node)!;
+      const me = all.find((x) => x.id === id)!;
+      return Math.max(0, ...all.filter((x) => x !== me && me.top > 0 && Math.abs(x.top - me.top) < 0.01 && Math.abs(x.dir[0] * me.dir[0] + x.dir[1] * me.dir[1]) < 0.15).map((x) => x.half));
+    };
     for (const e of c.walls.edges) {
       const a = pos.get(e.a);
       const b = pos.get(e.b);
@@ -223,7 +252,16 @@ export class World {
       };
       const run = (t0: number, t1: number, y0: number, y1: number, kk: typeof k & { pane?: string } = k, h = half) => {
         if (t1 - t0 < 1e-4 || y1 - y0 < 1e-3) return;
-        for (const [p, q] of wallPieces(a, b, e.sagitta, t0, t1)) this.segment(p, q, h, y0, y1, kk);
+        const from = this.boxes.length;
+        const pieces = wallPieces(a, b, e.sagitta, t0, t1);
+        pieces.forEach(([p, q], i) => {
+          const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+          const u: Vec2 = [(q[0] - p[0]) / d, (q[1] - p[1]) / d];
+          const s = i === 0 && t0 < 1e-6 && !kk.pane ? corner(e.a, e.id) : 0;
+          const f = i === pieces.length - 1 && t1 > len - 1e-6 && !kk.pane ? corner(e.b, e.id) : 0;
+          this.segment([p[0] - u[0] * s, p[1] - u[1] * s], [q[0] + u[0] * f, q[1] + u[1] * f], h, y0, y1, kk);
+        });
+        if (kind !== 'wall' && !kk.pane && y1 - elev > 0.3 && y1 - elev < 1.7) for (const box of this.boxes.slice(from)) this.rails.push({ box, top: y1 });
       };
       let cursor = 0;
       const ops = c.openings.filter((o) => o.edgeId === e.id).sort((x, y) => x.offset - y.offset);
@@ -321,11 +359,14 @@ export class World {
     this.slabs.push({ ring: r, cuts: cuts.map(toXZ), y0, y1, roof, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) });
   }
 
-  /** Railing around a stairwell, open where the flight arrives. */
+  /**
+   * Railing around a stairwell, open where the flight arrives. For bodies it goes from the underside
+   * of the slab, whose edge nobody gets into from the steps, to over their heads: nobody climbs it.
+   */
   private addStairRails(f: FurnitureItem, elev: number) {
     const [fl, fr, br, bl] = stairRing(f) as [Vec2, Vec2, Vec2, Vec2];
     const rail = { move: true, shot: false, see: false, surface: 'metal' as Surface };
-    const add = (a: Vec2, b: Vec2) => this.segment(a, b, 0.03, elev, elev + 0.95, rail);
+    const add = (a: Vec2, b: Vec2) => this.segment(a, b, 0.03, elev - SLAB_THICKNESS, elev + 2.4, rail);
     add(fl, fr);
     add(fr, br);
     add(bl, fl);
@@ -381,6 +422,11 @@ export class World {
   }
   private near(x: number, z: number, fine = false): BoxCollider[] {
     return (fine ? this.fine : this.grid).get(this.key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NONE;
+  }
+
+  /** Pieces of furniture, solid for bodies, whose top is at (x, z). */
+  tops(x: number, z: number): BoxCollider[] {
+    return this.near(x, z).filter((b) => b.item !== undefined && Math.abs((x - b.cx) * b.ux + (z - b.cz) * b.uz) <= b.hx && Math.abs(-(x - b.cx) * b.uz + (z - b.cz) * b.ux) <= b.hz);
   }
 
   /** Something put up during the match that stops bodies, but neither bullets nor sight. */

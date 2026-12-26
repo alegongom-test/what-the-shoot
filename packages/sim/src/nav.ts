@@ -7,10 +7,16 @@ import { STEP, type Vec3, type World } from './world';
  */
 const CELL = 0.3;
 const HEIGHT = 1.75;
+/** How far from the sides of a flight of stairs paths keep, when it's wide enough. */
+const ASIDE = 0.28;
+/** What a jump can do: how high it gets, how far down it's worth letting go, how far away, and what it costs in metres. */
+const HOP = { up: 1.02, down: 1.9, cells: 6, cost: 2 };
+/** Boxes one can climb onto. */
+const TOP = { min: 0.43, max: 2.9, half: 0.24 };
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 
-/** A point of a path. `lift`: it's reached riding that lift from one floor to another. */
-export type Waypoint = Vec3 & { lift?: { index: number; from: number; to: number } };
+/** A point of a path. `lift`: it's reached riding that lift from one floor to another; `hop`: jumping from the one before. */
+export type Waypoint = Vec3 & { hop?: boolean; lift?: { index: number; from: number; to: number } };
 /** What a ride costs, in metres of walking. */
 export type RideCost = (lift: number, from: number, to: number) => number;
 
@@ -20,6 +26,8 @@ export class Nav {
   readonly links: Int32Array;
   /** Extra cost of nodes next to obstacles, so paths keep off the corners. */
   readonly tight: Float32Array;
+  /** Flight of stairs each node is on, or -1. */
+  private readonly flight: number[] = [];
   private cells = new Map<number, number[]>();
   /** Connected component of each node; `main` is the playable one. */
   readonly comp: Int32Array;
@@ -29,6 +37,12 @@ export class Nav {
   /** Node in front of the doors of each lift, by floor; -1: there's no way out. */
   readonly stops: number[][];
   private rides = new Map<number, { index: number; floor: number }[]>();
+  /** Where one can jump to from a node: over something low, onto a box or off it. */
+  readonly hops = new Map<number, number[]>();
+  /** Those that go over railings, which not every mode allows (see `World.guard`). */
+  private readonly fenced = new Set<string>();
+  /** Components again, jumps included. */
+  private readonly far: Int32Array;
 
   constructor(readonly world: World) {
     const { minX, maxX, minZ, maxZ } = world.bounds;
@@ -102,6 +116,58 @@ export class Nav {
     }
     this.main = main;
     for (let a = 0; a < n; a++) if (this.comp[a] === main) this.mainNodes.push(a);
+    this.findHops();
+    const w = this.world;
+    w.guard(true);
+    for (const [a, list] of this.hops) for (const b of list) if (!this.leaps(w, this.nodes[a]!, this.nodes[b]!)) this.fenced.add(`${a}-${b}`);
+    w.guard(false);
+    // Joins the components that some jump links.
+    const root = Int32Array.from({ length: c }, (_, i) => i);
+    const top = (i: number): number => (root[i] === i ? i : (root[i] = top(root[i]!)));
+    for (const [a, list] of this.hops) for (const b of list) root[top(this.comp[a]!)] = top(this.comp[b]!);
+    this.far = Int32Array.from(this.comp, (k) => top(k));
+  }
+
+  /** Jumps between nodes that aren't a walk away. Only around the places where the way is cut. */
+  private findHops() {
+    const w = this.world;
+    for (const [key, list] of this.cells) {
+      const i = key % this.cols;
+      const j = Math.floor(key / this.cols);
+      for (const a of list) {
+        if (this.flight[a]! >= 0) continue;
+        const p = this.nodes[a]!;
+        for (let k = 0; k < 8; k++) {
+          if (this.links[a * 8 + k]! >= 0) continue;
+          const [di, dj] = DIRS[k]!;
+          let found = -1;
+          for (let s = 1; s <= (k < 4 ? HOP.cells : HOP.cells - 2) && found < 0; s++) {
+            const ni = i + di * s;
+            if (ni < 0 || ni >= this.cols) break;
+            for (const b of this.cells.get((j + dj * s) * this.cols + ni) ?? []) {
+              const q = this.nodes[b]!;
+              if (Math.hypot(q.x - p.x, q.z - p.z) < 0.45) continue;
+              if (q.y - p.y > HOP.up || p.y - q.y > HOP.down || this.flight[b]! >= 0) continue;
+              // (On the same level it has to lead over something, not just round it.)
+              if (Math.abs(q.y - p.y) <= STEP && this.straight(p, q)) continue;
+              if (this.leaps(w, p, q)) found = b;
+            }
+          }
+          if (found >= 0) this.hops.set(a, [...(this.hops.get(a) ?? []), found]);
+        }
+      }
+    }
+  }
+  /** Whether a body gets from p to q in a jump: there's nothing on the way at the height it goes by. */
+  private leaps(w: World, p: Vec3, q: Vec3): boolean {
+    const n = Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / 0.15);
+    const y = Math.max(p.y + 0.92, q.y);
+    for (let i = 0; i <= n; i++) {
+      const [x, z] = [p.x + ((q.x - p.x) * i) / n, p.z + ((q.z - p.z) * i) / n];
+      const r = w.resolve(x, z, y, y + 1.2);
+      if (Math.hypot(r.x - x, r.z - z) > 0.03 || w.ceilingHeight(x, z, p.y + 0.8) < y + 1.2) return false;
+    }
+    return true;
   }
 
   private levelsAt(x: number, z: number): number[] {
@@ -111,6 +177,7 @@ export class Nav {
       const h = this.world.rampHeight(r, x, z);
       if (h !== null) out.push(h);
     }
+    for (const b of this.world.tops(x, z)) if (b.hx >= TOP.half && b.hz >= TOP.half && b.y1 - b.y0 >= TOP.min && b.y1 - b.y0 <= TOP.max) out.push(b.y1);
     return out;
   }
 
@@ -121,17 +188,41 @@ export class Nav {
     if (Math.hypot(p.x - x, p.z - z) > 0.2) return;
     const y = w.groundHeight(p.x, p.z, level + STEP);
     if (y < level - 0.05 || !w.fits(p.x, p.z, y, HEIGHT)) return;
+    const on = this.flightAt(p.x, p.z, y);
+    if (on >= 0 && !this.inside(on, p.x, p.z, 0)) return;
     const key = j * this.cols + i;
     const list = this.cells.get(key) ?? [];
     if (list.some((n) => Math.abs(this.nodes[n]!.y - y) < 0.5)) return;
     list.push(this.nodes.length);
     this.cells.set(key, list);
     this.nodes.push({ x: p.x, y, z: p.z });
+    this.flight.push(on);
+  }
+
+  /** The flight whose steps are what's underfoot, or -1. */
+  private flightAt(x: number, z: number, y: number): number {
+    return this.world.ramps.findIndex((r) => {
+      const h = this.world.rampHeight(r, x, z);
+      return h !== null && Math.abs(h - y) < 0.03;
+    });
+  }
+  /** Clear of the sides of a flight. */
+  private inside(flight: number, x: number, z: number, slack: number): boolean {
+    const r = this.world.ramps[flight]!;
+    return Math.abs((x - r.x) * r.uz - (z - r.z) * r.ux) <= Math.max(0.16, r.hw - ASIDE) + slack;
+  }
+  /** Whether a flight can be got on or off at a point: at its foot or at its top, not over a side. */
+  private atEnd(flight: number, x: number, z: number): boolean {
+    const r = this.world.ramps[flight]!;
+    const t = (x - r.x) * r.ux + (z - r.z) * r.uz;
+    return (t < 0.32 || t > r.len - 0.32) && this.inside(flight, x, z, 0.12);
   }
 
   private linked(a: number, b: number): boolean {
     const p = this.nodes[a]!;
     const q = this.nodes[b]!;
+    const [f, g] = [this.flight[a]!, this.flight[b]!];
+    if (f !== g && ((f >= 0 && !this.atEnd(f, (p.x + q.x) / 2, (p.z + q.z) / 2)) || (g >= 0 && !this.atEnd(g, (p.x + q.x) / 2, (p.z + q.z) / 2)))) return false;
     if (Math.abs(p.y - q.y) > STEP) return false;
     const x = (p.x + q.x) / 2;
     const z = (p.z + q.z) / 2;
@@ -143,21 +234,22 @@ export class Nav {
   /**
    * Closest node to a point on the same floor. A playable one if there's any within `maxR`, even if
    * an isolated one is closer: after a jump somebody may be standing in a gap between furniture.
+   * `any`: whichever is closest, for those who can jump.
    */
-  nearest(p: Vec3, maxR = 1.5): number {
+  nearest(p: Vec3, maxR = 1.5, any = false): number {
     const { minX, minZ } = this.world.bounds;
     const i0 = Math.floor((p.x - minX) / CELL);
     const j0 = Math.floor((p.z - minZ) / CELL);
     let best = -1;
     let bestD = Infinity;
     const R = Math.ceil(maxR / CELL);
-    for (let r = 0; r <= R && (best < 0 || this.comp[best] !== this.main); r++)
+    for (let r = 0; r <= R && (best < 0 || (any ? r < 3 : this.comp[best] !== this.main)); r++)
       for (let j = j0 - r; j <= j0 + r; j++)
         for (let i = i0 - r; i <= i0 + r; i++) {
           if (Math.max(Math.abs(i - i0), Math.abs(j - j0)) !== r || i < 0 || i >= this.cols) continue;
           for (const n of this.cells.get(j * this.cols + i) ?? []) {
             const q = this.nodes[n]!;
-            const d = Math.hypot(q.x - p.x, q.z - p.z) + Math.abs(q.y - p.y) * 2 + (this.comp[n] === this.main ? 0 : 50);
+            const d = Math.hypot(q.x - p.x, q.z - p.z) + Math.abs(q.y - p.y) * 2 + (any || this.comp[n] === this.main ? 0 : 50);
             if (Math.abs(q.y - p.y) < 1.4 && d < bestD) {
               bestD = d;
               best = n;
@@ -193,11 +285,12 @@ export class Nav {
   private closed!: Int32Array;
   private run = 0;
 
-  /** A* path as points (start excluded), or null. Without `ride`, lifts aren't used. */
-  path(a: Vec3, b: Vec3, ride?: RideCost): Waypoint[] | null {
-    const s = this.nearest(a);
-    const t = this.nearest(b);
-    if (s < 0 || t < 0 || this.comp[s] !== this.comp[t]) return null;
+  /** A* path as points (start excluded), or null. Without `ride`, lifts aren't used; with `hop`, it may jump. */
+  path(a: Vec3, b: Vec3, ride?: RideCost, hop = false): Waypoint[] | null {
+    const s = this.nearest(a, 1.5, hop);
+    const t = this.nearest(b, 1.5, hop);
+    const part = hop ? this.far : this.comp;
+    if (s < 0 || t < 0 || part[s] !== part[t]) return null;
     const n = this.nodes.length;
     if (!this.g) {
       this.g = new Float32Array(n);
@@ -234,6 +327,17 @@ export class Nav {
         from[nb] = cur;
         heap.push(nb, cost + h(nb));
       }
+      if (hop)
+        for (const nb of this.hops.get(cur) ?? []) {
+          if (this.world.guarded && this.fenced.has(`${cur}-${nb}`)) continue;
+          const q = this.nodes[nb]!;
+          const cost = g[cur]! + Math.hypot(p.x - q.x, p.z - q.z) + HOP.cost;
+          if (closed[nb] === run || (stamp[nb] === run && cost >= g[nb]!)) continue;
+          stamp[nb] = run;
+          g[nb] = cost;
+          from[nb] = cur;
+          heap.push(nb, cost + h(nb));
+        }
       if (ride)
         for (const { index, floor } of this.rides.get(cur) ?? [])
           this.stops[index]!.forEach((nb, to) => {
@@ -255,7 +359,10 @@ export class Nav {
     nodes.reverse();
     nodes.forEach((n, i) => {
       const before = nodes[i - 1];
-      if (before !== undefined && Math.abs(this.nodes[n]!.y - this.nodes[before]!.y) > STEP) {
+      if (before !== undefined && this.hops.get(before)?.includes(n)) {
+        out.push(...this.smooth(raw), { ...this.nodes[before]! }, { ...this.nodes[n]!, hop: true });
+        raw = [];
+      } else if (before !== undefined && Math.abs(this.nodes[n]!.y - this.nodes[before]!.y) > STEP) {
         const one = this.rides.get(before)!.find((r) => this.stops[r.index]!.includes(n))!;
         out.push(...this.smooth(raw), { ...this.nodes[n]!, lift: { index: one.index, from: one.floor, to: this.stops[one.index]!.indexOf(n) } });
         raw = [];
@@ -287,12 +394,18 @@ export class Nav {
     const d = Math.hypot(b.x - a.x, b.z - a.z);
     const n = Math.ceil(d / 0.15);
     let y = a.y;
+    let on = this.flightAt(a.x, a.z, a.y);
     for (let i = 1; i <= n; i++) {
       const x = a.x + ((b.x - a.x) * i) / n;
       const z = a.z + ((b.z - a.z) * i) / n;
       const g = this.world.groundHeight(x, z, y + STEP);
       if (Math.abs(g - y) > STEP) return false;
       y = g;
+      const f = this.flightAt(x, z, y);
+      if (f !== on) {
+        if ((on >= 0 && !this.atEnd(on, x, z)) || (f >= 0 && !this.atEnd(f, x, z))) return false;
+        on = f;
+      }
       const r = this.world.resolve(x, z, y + STEP, y + HEIGHT);
       if (Math.hypot(r.x - x, r.z - z) > 0.03) return false;
     }

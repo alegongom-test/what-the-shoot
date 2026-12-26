@@ -39,6 +39,8 @@ export class LiftView {
       for (const s of [-1, 1]) box(frame, s * (hw - 0.03), y, 0, 0.07, 0.09, hd * 2);
     }
     box(frame, 0, top + 0.06, 0, hw * 2 + 0.1, 0.12, hd * 2 + 0.1, DARK);
+    // Thresholds: they reach from the cabin to the floor of the building.
+    for (const f of floors) box(frame, 0, f - 0.028, hd + 0.005, dw + 0.12, 0.06, 0.24, DARK);
     // Rails of the cabin, on the back.
     for (const s of [-1, 1]) box(frame, s * hw * 0.45, top / 2, -hd + 0.08, 0.05, top, 0.05, DARK);
     this.add(this.root, frame, sharedMaterial('metal'), true);
@@ -135,9 +137,14 @@ export class LiftView {
     this.cabin.position.y = lift.last + (lift.y - lift.last) * k;
     const here = lift.openAt ?? (lift.y === floors[s.to] ? s.to : lift.y === floors[s.at] ? s.at : null);
     this.doors.forEach((d, i) => {
-      const out = (i === here ? lift.open : 0) * doorWidth * 0.47;
-      d.left.position.x = -doorWidth / 4 - out;
-      d.right.position.x = doorWidth / 4 + out;
+      // Each leaf slides behind the glass beside the doors, and folds into what there is of it.
+      const open = i === here ? lift.open : 0;
+      const inner = (doorWidth / 2) * open * 0.96;
+      const outer = doorWidth / 2 + (lift.hw - 0.08 - doorWidth / 2) * open;
+      for (const [g, side] of [[d.left, -1], [d.right, 1]] as const) {
+        g.position.x = (side * (inner + outer)) / 2;
+        g.scale.x = (outer - inner) / (doorWidth / 2);
+      }
       d.lamp.color.set(i === here ? LAMP.here : s.calls.includes(i) || (s.shut !== null && s.to === i) ? LAMP.coming : LAMP.idle);
     });
     this.buttons.forEach((b, i) => b.color.set(i === (s.pick ?? (s.shut !== null ? s.to : -1)) ? LAMP.coming : i === here ? LAMP.here : '#7b8791'));

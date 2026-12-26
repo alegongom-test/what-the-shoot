@@ -1,6 +1,6 @@
 import { allLevelViews, catalogById, CUSTOM_PREFIX, isLow, levelStairs, levelVoids, SLAB_THICKNESS, stairRing, type FurnitureItem, type LevelStairs, type LevelVoids, type PlanContent } from '@wts/core';
 import { Group, Light, Mesh, type Material, type Object3D } from 'three';
-import { buildCeilingMesh, buildFloorMesh, buildFloors, ceilingHeight, hasCeiling, innerRing } from './floors';
+import { buildCeilingMesh, buildFloorMesh, buildFloors, buildSlabMesh, ceilingHeight, hasCeiling, innerRing } from './floors';
 import { buildFurniture } from './furniture';
 import { buildLight, lightRange } from './lights';
 import { buildStairwell } from './stairwell';
@@ -120,6 +120,12 @@ export class SceneBuilder {
             id: r.id,
             key: JSON.stringify([r.polygon, r.floorMaterial, r.name, r.kind]) + cutKey(floorCuts),
             build: () => buildFloorMesh(r, floorCuts),
+          })),
+          // Upper floors: what the slab shows from below and at its edges.
+          ...(opts.wallBase ? solid : []).map((r) => ({
+            id: `slab:${r.id}`,
+            key: JSON.stringify([r.polygon, r.name, opts.wallBase]) + cutKey(floorCuts),
+            build: () => buildSlabMesh(r, floorCuts, arriving.map(stairRing), -opts.wallBase!),
           })),
           // Skirting boards and (HD) corner shading: they follow the walls, the doors and tiled faces.
           ...solid.map((r) => ({

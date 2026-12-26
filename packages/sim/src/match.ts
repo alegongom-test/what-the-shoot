@@ -349,6 +349,8 @@ export class Match {
     const { map, world, nav } = prepared;
     this.world = world;
     this.mode = modeById(opts.mode);
+    // Up on a railing one would get to places the undead can't reach.
+    world.guard(!!this.mode.coop);
     this.scoreLimit = opts.scoreLimit ?? this.mode.scoreLimit;
     this.timeLimit = opts.timeLimit ?? this.mode.timeLimit;
     this.seed = opts.seed ?? 1;
