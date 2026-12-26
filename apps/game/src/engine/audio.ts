@@ -1,0 +1,344 @@
+import type { Vec3, WeaponClass } from '@wts/sim';
+
+/**
+ * Every sound is synthesised here (no audio files): filtered noise for shots, steps and blasts,
+ * short tones for the interface. Position in the world becomes volume, panning and muffling.
+ */
+interface Ears {
+  at: Vec3;
+  yaw: number;
+}
+
+export interface SoundOptions {
+  at?: Vec3;
+  /** Behind a wall. */
+  muffled?: boolean;
+  gain?: number;
+}
+
+const SHOT: Record<WeaponClass, { body: number; tone: number; time: number; crack: number; gain: number }> = {
+  pistol: { body: 900, tone: 170, time: 0.16, crack: 3200, gain: 0.5 },
+  smg: { body: 1300, tone: 210, time: 0.11, crack: 4000, gain: 0.38 },
+  rifle: { body: 1000, tone: 140, time: 0.19, crack: 3600, gain: 0.5 },
+  lmg: { body: 760, tone: 110, time: 0.2, crack: 2900, gain: 0.52 },
+  shotgun: { body: 620, tone: 85, time: 0.34, crack: 2200, gain: 0.72 },
+  sniper: { body: 700, tone: 75, time: 0.6, crack: 4200, gain: 0.85 },
+  launcher: { body: 420, tone: 70, time: 0.42, crack: 900, gain: 0.6 },
+};
+
+export class Sound {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private noise!: AudioBuffer;
+  private ears: Ears = { at: { x: 0, y: 0, z: 0 }, yaw: 0 };
+  private volume = 0.7;
+  /** Sounds alive, so that a firefight doesn't choke a phone. */
+  private live = 0;
+
+  /** Browsers only allow sound after a click or a touch. */
+  unlock() {
+    if (!this.ctx) {
+      const ctx = (this.ctx = new AudioContext({ latencyHint: 'interactive' }));
+      const limit = ctx.createDynamicsCompressor();
+      limit.threshold.value = -14;
+      limit.ratio.value = 8;
+      this.master = ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(limit).connect(ctx.destination);
+      this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const d = this.noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  setVolume(v: number) {
+    this.volume = v;
+    if (this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05);
+  }
+  listen(at: Vec3, yaw: number) {
+    this.ears = { at, yaw };
+  }
+  close() {
+    void this.ctx?.close();
+    this.ctx = null;
+  }
+
+  /** Where a sound goes out through; null when it isn't worth playing. */
+  private out(o: SoundOptions, reach: number, seconds: number): AudioNode | null {
+    const { ctx } = this;
+    if (!ctx || ctx.state !== 'running' || this.live > 40) return null;
+    let gain = o.gain ?? 1;
+    let pan = 0;
+    let dist = 0;
+    if (o.at) {
+      const dx = o.at.x - this.ears.at.x;
+      const dz = o.at.z - this.ears.at.z;
+      dist = Math.hypot(dx, dz, (o.at.y - this.ears.at.y) * 1.5);
+      gain *= reach / (reach + dist * dist * 0.12 + dist);
+      if (gain < 0.012) return null;
+      const right = (Math.cos(this.ears.yaw) * dx - Math.sin(this.ears.yaw) * dz) / Math.max(1, dist);
+      pan = right * Math.min(0.85, dist / 4);
+    }
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    const p = ctx.createStereoPanner();
+    p.pan.value = pan;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = o.muffled ? 900 : Math.max(1600, 18000 - dist * 380);
+    g.connect(f).connect(p).connect(this.master);
+    this.live++;
+    setTimeout(() => {
+      this.live--;
+      p.disconnect();
+    }, seconds * 1000 + 150);
+    return g;
+  }
+
+  private hiss(to: AudioNode, o: { type?: BiquadFilterType; from: number; to?: number; q?: number; time: number; gain: number; delay?: number; attack?: number }) {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime + (o.delay ?? 0);
+    const s = ctx.createBufferSource();
+    s.buffer = this.noise;
+    s.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = o.type ?? 'lowpass';
+    f.Q.value = o.q ?? 0.7;
+    f.frequency.setValueAtTime(o.from, t);
+    if (o.to) f.frequency.exponentialRampToValueAtTime(o.to, t + o.time);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(o.gain, t + (o.attack ?? 0.001));
+    g.gain.exponentialRampToValueAtTime(0.0008, t + o.time);
+    s.connect(f).connect(g).connect(to);
+    s.start(t, Math.random() * 1.5);
+    s.stop(t + o.time + 0.02);
+  }
+
+  private tone(to: AudioNode, o: { type?: OscillatorType; from: number; to?: number; time: number; gain: number; delay?: number }) {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime + (o.delay ?? 0);
+    const s = ctx.createOscillator();
+    s.type = o.type ?? 'sine';
+    s.frequency.setValueAtTime(o.from, t);
+    if (o.to) s.frequency.exponentialRampToValueAtTime(o.to, t + o.time);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(o.gain, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + o.time);
+    s.connect(g).connect(to);
+    s.start(t);
+    s.stop(t + o.time + 0.02);
+  }
+
+  shot(c: WeaponClass, o: SoundOptions & { silenced?: boolean } = {}) {
+    if (o.silenced) return this.hush(o);
+    const s = SHOT[c];
+    const out = this.out({ ...o, gain: (o.gain ?? 1) * s.gain }, 60, s.time * 2.2);
+    if (!out) return;
+    const v = 0.94 + Math.random() * 0.12;
+    this.hiss(out, { type: 'highpass', from: s.crack * v, time: 0.035, gain: 0.7 });
+    this.hiss(out, { from: s.body * 4 * v, to: s.body * 0.35, time: s.time, gain: 1.1 });
+    this.tone(out, { type: 'triangle', from: s.tone * v, to: s.tone * 0.35, time: s.time * 0.8, gain: 0.9 });
+    // Tail of the room.
+    this.hiss(out, { from: s.body * 1.2, to: 160, time: s.time * 2.1, gain: 0.16, delay: 0.03 });
+    if (c === 'launcher') this.hiss(out, { type: 'bandpass', from: 700, to: 1900, q: 0.8, time: 0.55, gain: 0.5 });
+  }
+
+  /** A shot through a silencer. */
+  private hush(o: SoundOptions) {
+    const out = this.out({ ...o, gain: (o.gain ?? 1) * 0.34 }, 14, 0.25);
+    if (!out) return;
+    const v = 0.94 + Math.random() * 0.12;
+    this.hiss(out, { type: 'bandpass', from: 1900 * v, to: 520, q: 0.9, time: 0.09, gain: 1.2 });
+    this.hiss(out, { type: 'highpass', from: 5200, time: 0.025, gain: 0.35 });
+    this.tone(out, { type: 'triangle', from: 210 * v, to: 90, time: 0.06, gain: 0.5 });
+  }
+  dazzle(at: Vec3, muffled: boolean) {
+    const out = this.out({ at, muffled, gain: 1.1 }, 90, 0.9);
+    if (!out) return;
+    this.hiss(out, { type: 'highpass', from: 1800, time: 0.18, gain: 1.4 });
+    this.hiss(out, { from: 2600, to: 200, time: 0.5, gain: 0.8 });
+  }
+  /** Ears ringing after a flashbang, 0…1. */
+  ringing(strength: number) {
+    const out = this.out({ gain: 0.22 * strength }, 9, 2.8);
+    if (!out) return;
+    this.tone(out, { from: 3150, to: 3050, time: 2.6, gain: 0.8 });
+    this.tone(out, { from: 4270, to: 4200, time: 1.8, gain: 0.35 });
+  }
+  stick(at: Vec3) {
+    const out = this.out({ at, gain: 0.4 }, 14, 0.12);
+    if (!out) return;
+    this.hiss(out, { type: 'bandpass', from: 700, q: 2, time: 0.05, gain: 1 });
+    this.tone(out, { type: 'square', from: 1500, time: 0.05, gain: 0.12, delay: 0.05 });
+  }
+  /** Rotors: a short stretch, to be repeated while it flies. */
+  hum(at: Vec3) {
+    const out = this.out({ at, gain: 0.16 }, 9, 0.34);
+    if (!out) return;
+    this.tone(out, { type: 'sawtooth', from: 172, to: 178, time: 0.34, gain: 0.5 });
+    this.hiss(out, { type: 'bandpass', from: 900, q: 1.5, time: 0.34, gain: 0.35, attack: 0.05 });
+  }
+  zap(at: Vec3) {
+    const out = this.out({ at, gain: 0.32 }, 26, 0.12);
+    if (!out) return;
+    this.tone(out, { type: 'square', from: 1300, to: 300, time: 0.07, gain: 0.4 });
+    this.hiss(out, { type: 'highpass', from: 2800, time: 0.05, gain: 0.7 });
+  }
+  /** A lift: its bell when it gets there, its doors and motor when it leaves. */
+  lift(at: Vec3, arrives: boolean) {
+    const out = this.out({ at, gain: arrives ? 0.4 : 0.3 }, 24, 1.4);
+    if (!out) return;
+    if (arrives) [1318, 1046].forEach((f, i) => this.tone(out, { type: 'sine', from: f, time: 0.5, gain: 0.6, delay: i * 0.22 }));
+    this.hiss(out, { type: 'bandpass', from: 700, to: 300, q: 1, time: 0.6, gain: 0.4, attack: 0.1 });
+    if (!arrives) this.tone(out, { type: 'triangle', from: 62, to: 96, time: 1.3, gain: 0.5, delay: 0.5 });
+  }
+  poof(at: Vec3) {
+    const out = this.out({ at, gain: 0.35 }, 18, 0.4);
+    if (out) this.hiss(out, { type: 'bandpass', from: 1800, to: 400, time: 0.3, gain: 0.8, attack: 0.02 });
+  }
+  /** A reward is ready. */
+  earned() {
+    const out = this.out({ gain: 0.32 }, 9, 0.7);
+    [587, 880, 1175, 1480].forEach((f, i) => out && this.tone(out, { type: 'triangle', from: f, time: 0.2, gain: 0.7, delay: i * 0.07 }));
+  }
+  /** Somebody uses one: good news, or a warning. */
+  power(good: boolean) {
+    const out = this.out({ gain: 0.36 }, 9, 0.9);
+    if (!out) return;
+    this.hiss(out, { type: 'bandpass', from: good ? 400 : 1600, to: good ? 2400 : 300, q: 1, time: 0.45, gain: 0.5, attack: 0.06 });
+    for (const [i, f] of (good ? [440, 660] : [330, 233]).entries()) this.tone(out, { type: 'sawtooth', from: f, time: 0.32, gain: 0.25, delay: i * 0.16 });
+  }
+
+  explosion(at: Vec3, muffled: boolean) {
+    const out = this.out({ at, muffled, gain: 1.25 }, 130, 1.9);
+    if (!out) return;
+    this.hiss(out, { from: 3800, to: 90, time: 1.1, gain: 1.4 });
+    this.hiss(out, { from: 420, to: 45, time: 1.8, gain: 1 });
+    this.tone(out, { from: 95, to: 26, time: 0.9, gain: 1.3 });
+  }
+
+  step(at: Vec3 | undefined, loud: boolean, muffled = false) {
+    const out = this.out({ at, muffled, gain: loud ? 0.3 : 0.13 }, 12, 0.12);
+    if (!out) return;
+    this.hiss(out, { from: 700 + Math.random() * 350, to: 170, time: 0.085, gain: 0.9 });
+    this.hiss(out, { type: 'bandpass', from: 2200 + Math.random() * 900, time: 0.03, gain: 0.16, delay: 0.012 });
+  }
+  jump(at?: Vec3) {
+    const out = this.out({ at, gain: 0.22 }, 10, 0.2);
+    if (out) this.hiss(out, { type: 'bandpass', from: 500, to: 1100, time: 0.13, gain: 0.7, attack: 0.03 });
+  }
+  land(at?: Vec3) {
+    const out = this.out({ at, gain: 0.5 }, 14, 0.2);
+    if (!out) return;
+    this.hiss(out, { from: 520, to: 90, time: 0.14, gain: 1 });
+    this.tone(out, { from: 90, to: 48, time: 0.1, gain: 0.5 });
+  }
+
+  /** Magazine out, magazine in, bolt. */
+  reload(time: number, at?: Vec3) {
+    const out = this.out({ at, gain: 0.35 }, 9, time);
+    if (!out) return;
+    const click = (delay: number, f: number, gain = 0.8) => {
+      this.hiss(out, { type: 'bandpass', from: f, q: 3, time: 0.035, gain, delay });
+      this.tone(out, { type: 'square', from: f * 0.42, to: f * 0.3, time: 0.025, gain: gain * 0.12, delay });
+    };
+    if (time < 0.9) return click(time * 0.55, 1700);
+    click(time * 0.16, 1500);
+    click(time * 0.66, 1150, 1);
+    click(time * 0.7, 2100, 0.6);
+    click(time * 0.9, 2600);
+  }
+  swap() {
+    const out = this.out({ gain: 0.25 }, 9, 0.3);
+    if (!out) return;
+    this.hiss(out, { type: 'bandpass', from: 900, to: 2200, time: 0.12, gain: 0.5, attack: 0.03 });
+    this.hiss(out, { type: 'bandpass', from: 2300, q: 3, time: 0.03, gain: 0.8, delay: 0.2 });
+  }
+  stab(at?: Vec3) {
+    const out = this.out({ at, gain: 0.45 }, 9, 0.25);
+    if (!out) return;
+    this.hiss(out, { type: 'bandpass', from: 1400, to: 4200, q: 1.2, time: 0.14, gain: 0.8, attack: 0.05 });
+    this.hiss(out, { type: 'highpass', from: 5200, time: 0.09, gain: 0.25, delay: 0.06 });
+  }
+  /** A shot that does nothing: whoever it's for has just come back. */
+  block() {
+    const out = this.out({ gain: 0.3 }, 9, 0.2);
+    if (!out) return;
+    this.tone(out, { type: 'sine', from: 420, to: 300, time: 0.14, gain: 1 });
+    this.tone(out, { type: 'triangle', from: 640, to: 480, time: 0.09, gain: 0.4 });
+  }
+  dry() {
+    const out = this.out({ gain: 0.35 }, 9, 0.06);
+    if (out) this.hiss(out, { type: 'bandpass', from: 2700, q: 4, time: 0.03, gain: 1 });
+  }
+  glass(at: Vec3) {
+    const out = this.out({ at, gain: 0.6 }, 30, 0.7);
+    if (!out) return;
+    this.hiss(out, { type: 'highpass', from: 3800, time: 0.3, gain: 0.7 });
+    for (let i = 0; i < 7; i++) this.tone(out, { from: 2600 + Math.random() * 4200, time: 0.1 + Math.random() * 0.16, gain: 0.1, delay: Math.random() * 0.35 });
+  }
+  bounce(at: Vec3) {
+    const out = this.out({ at, gain: 0.35 }, 14, 0.1);
+    if (!out) return;
+    this.tone(out, { type: 'triangle', from: 950, to: 620, time: 0.05, gain: 0.5 });
+    this.hiss(out, { type: 'bandpass', from: 1500, q: 2, time: 0.05, gain: 0.6 });
+  }
+  impact(at: Vec3, metal: boolean) {
+    const out = this.out({ at, gain: 0.2 }, 9, 0.16);
+    if (!out) return;
+    this.hiss(out, { type: 'bandpass', from: metal ? 3400 : 1300, q: metal ? 5 : 1, time: metal ? 0.12 : 0.06, gain: 1 });
+  }
+
+  // ---------- feedback, always centred ----------
+  hit(head: boolean) {
+    const out = this.out({ gain: 0.28 }, 9, 0.1);
+    if (out) this.tone(out, { type: 'triangle', from: head ? 1900 : 1250, to: head ? 1500 : 950, time: 0.055, gain: 1 });
+  }
+  kill() {
+    const out = this.out({ gain: 0.3 }, 9, 0.4);
+    if (!out) return;
+    this.tone(out, { type: 'triangle', from: 880, time: 0.12, gain: 0.8 });
+    this.tone(out, { type: 'triangle', from: 1320, time: 0.22, gain: 0.8, delay: 0.07 });
+  }
+  hurt() {
+    const out = this.out({ gain: 0.4 }, 9, 0.2);
+    if (!out) return;
+    this.hiss(out, { from: 480, to: 120, time: 0.13, gain: 1 });
+    this.tone(out, { from: 150, to: 75, time: 0.12, gain: 0.7 });
+  }
+  pickup() {
+    const out = this.out({ gain: 0.25 }, 9, 0.35);
+    [660, 990, 1320].forEach((f, i) => out && this.tone(out, { type: 'triangle', from: f, time: 0.12, gain: 0.7, delay: i * 0.055 }));
+  }
+  /** A round of undead begins. */
+  horn(boss: boolean) {
+    const out = this.out({ gain: 0.4 }, 9, 2.2);
+    if (!out) return;
+    for (const [i, f] of (boss ? [98, 92, 65] : [147, 110]).entries()) this.tone(out, { type: 'sawtooth', from: f, to: f * 0.96, time: 0.9, gain: 0.3, delay: i * 0.42 });
+    this.hiss(out, { from: 300, to: 90, time: 1.6, gain: 0.5, attack: 0.3 });
+  }
+  /** One of them, somewhere. `deep`: 0 the light ones … 1 the bosses. */
+  groan(at: Vec3, deep: number, muffled: boolean, loud = false) {
+    const out = this.out({ at, muffled, gain: loud ? 0.75 : 0.2 }, loud ? 40 : 14, 1.3);
+    if (!out) return;
+    const f = (150 - deep * 85) * (0.85 + Math.random() * 0.3);
+    const time = loud ? 1.1 : 0.55 + Math.random() * 0.4;
+    this.tone(out, { type: 'sawtooth', from: f * 0.8, to: f * (loud ? 1.3 : 0.62), time, gain: 0.45 });
+    this.tone(out, { type: 'square', from: f * 1.03, to: f * 0.7, time: time * 0.8, gain: 0.14 });
+    this.hiss(out, { type: 'bandpass', from: f * 5, to: f * 3, q: 3, time, gain: 0.7, attack: 0.12 });
+  }
+  splat(at: Vec3, muffled: boolean) {
+    const out = this.out({ at, muffled, gain: 0.5 }, 22, 0.4);
+    if (!out) return;
+    this.hiss(out, { from: 1400, to: 220, time: 0.22, gain: 1 });
+    this.tone(out, { from: 210, to: 70, time: 0.14, gain: 0.5 });
+  }
+  /** Three notes up or down: end of the match, zone won or lost. */
+  fanfare(good: boolean) {
+    const out = this.out({ gain: 0.35 }, 9, 1.2);
+    (good ? [523, 659, 784, 1047] : [440, 392, 330, 262]).forEach((f, i) => out && this.tone(out, { type: 'triangle', from: f, time: 0.4, gain: 0.6, delay: i * 0.13 }));
+  }
+}

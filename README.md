@@ -1,0 +1,108 @@
+# What the Shoot
+
+Juego de disparos en primera persona para el navegador, en ordenador y móvil, contra bots, en línea o en equipo contra no muertos, con editor de mapas propio.
+
+```bash
+npm install
+npm run dev
+```
+
+- Juego: <http://localhost:5180/>
+- Editor de mapas: <http://localhost:5180/editor/>
+- Desde un móvil de la misma red: la dirección «Móvil» que muestra la consola
+
+| Orden | Qué hace |
+| --- | --- |
+| `npm run dev` | Arranca el juego, el editor y las partidas en línea |
+| `npm run build` | Genera `dist/` (juego y editor) y `dist-server/` (servidor) |
+| `npm start` | Sirve lo construido, con partidas en línea, en el puerto 4173 (otro con la variable `PORT`) |
+| `npm test` | Pruebas de todos los paquetes |
+| `npm run typecheck` | Comprobación de tipos |
+| `npx vite tools/gallery` | Galería de modelos para desarrollo |
+
+## Jugar en línea
+
+1. Elige modo, mapa y bots en el menú y pulsa **Jugar online** y **Crear partida**.
+2. Comparte el enlace o el código de 4 letras. Si la partida es **Pública**, también sale en la lista de partidas abiertas; si es **Privada**, solo se entra con el código o el enlace.
+3. Cada persona pulsa **Listo**. Con el mínimo de personas (2, se puede cambiar al crear la partida) y todas listas, empieza una cuenta atrás de 10 segundos. Si entra alguien, se corta y vuelve a 10 cuando confirme. Hasta entonces no se mueve nadie, tampoco los bots.
+4. Cada persona que entra ocupa el sitio de un bot, y al irse lo recupera un bot. Con la partida empezada se puede entrar directamente. Quien la creó elige la siguiente y puede sacar a alguien que no responda.
+
+En la misma red basta con abrir la dirección de red que muestra la consola. `localhost` solo funciona en tu ordenador, y el cortafuegos de Windows puede pedir permiso para Node.
+
+Para jugar por Internet, ejecuta `npm run build` y `npm start` en un alojamiento que mantenga un proceso de Node y admita WebSocket, detrás de HTTPS. Un alojamiento de ficheros estáticos sirve el juego contra bots, pero no las partidas en línea. Si el servidor está en otra dirección, constrúyelo con `VITE_WTS_SERVER=https://servidor`.
+
+### Bloquear armas
+
+Todo está desbloqueado. Para quitar algo de las partidas en línea, escribe su identificador en `server.config.json` y reinicia el servidor:
+
+```json
+{ "locked": ["rocket-launcher", "silencer", "storm"] }
+```
+
+Sirve para armas, accesorios, granadas y recompensas. Los identificadores están en `weapons.ts`, `mods.ts` y `streaks.ts`, en `packages/sim/src`. Si uno no existe, la consola avisa y lo ignora. La variable `WTS_CONFIG` permite usar otro fichero. Contra bots, sin servidor, no se bloquea nada.
+
+## Contra los no muertos
+
+El modo **No muertos** es para entre 1 y 10 personas, en línea o sin conexión, y los bots pueden completar el grupo. Las rondas son cada vez más duras y cada 5 viene un jefe.
+
+- Se empieza con una pistola y 500 puntos. El daño, las bajas, las reanimaciones y las rondas superadas dan más.
+- Los puntos se gastan en la tienda (B, o su botón en móvil): armas, accesorios, munición, chaleco, granadas y barricadas. Se puede abrir en cualquier momento, pero la partida no se detiene.
+- Quien cae tiene 20 segundos para que alguien se quede a su lado y le levante. Si no llega nadie, vuelve en la ronda siguiente. Si caen todos, se acaba.
+
+## Jugar sin conexión
+
+La versión construida se guarda sola en el navegador la primera vez que se abre. Después, el juego contra bots y el editor funcionan sin conexión y sin servidor, y se puede instalar como aplicación. Ajustes dice si ya está guardada.
+
+Los navegadores solo lo permiten por HTTPS o en `localhost`. Por eso no funciona en un móvil que abre `http://192.168…`: hay que publicar el juego en una dirección HTTPS. Con `npm run dev` tampoco se guarda.
+
+## Controles
+
+Todos se pueden cambiar en Ajustes: las teclas y botones del ratón en ordenador, y la posición, el tamaño y la opacidad de los botones en móvil. Estos son los de serie:
+
+| Acción | Ordenador | Móvil |
+| --- | --- | --- |
+| Moverse y mirar | WASD y ratón | Joystick izquierdo y arrastrar a la derecha |
+| Correr | Mayús | Llevar el joystick más allá de su borde |
+| Disparar y apuntar | Clic izquierdo y derecho | Botones |
+| Saltar, agacharse | Espacio, C | Botones |
+| Recargar, granada, cuchillo | R, G, V | Botones |
+| Activar una recompensa | F | Botón |
+| Llamar al ascensor o elegir planta | E | Botón, al acercarse |
+| Tienda, contra los no muertos | B | Botón |
+| Cambiar de arma | 1, 2, 3, Q o rueda | Botón |
+| Marcador, pausa | Tab, Esc | Botón de pausa |
+
+Al caer se pueden cambiar las armas. A los 3 segundos se puede volver, con el botón o la tecla de saltar, y a los 10 se vuelve solo. Durante 1,5 segundos no se recibe daño, salvo que se ataque antes.
+
+## Equipo
+
+Hay 22 armas, con hasta tres accesorios cada una, y tres tipos de granada: normal, cegadora y pegajosa. Con 3, 5 y 8 bajas seguidas se gana la recompensa elegida en el menú para cada nivel, menos en carrera de armas.
+
+Si los fogonazos molestan, **Destello suave**, en Ajustes, hace que las cegadoras oscurezcan la pantalla en vez de dejarla en blanco.
+
+## Estructura
+
+```
+apps/game        El juego: menú, partida, HUD, editor de personaje, controles
+apps/editor      El editor de mapas, una aplicación aparte
+apps/server      El servidor: ficheros del juego y partidas en línea
+packages/core            Plano: paredes, salas, plantas, catálogo de objetos
+packages/three-builder   Del plano a geometría 3D
+packages/maps            Formato de mapa, mapas incluidos y guardado
+packages/sim             Las reglas: física, armas, modos, bots. Sin gráficos ni navegador
+packages/net             En línea: mensajes, salas, predicción en el cliente
+packages/render          Gráficos: personajes, armas, mapa, luces, efectos
+```
+
+`core` y `three-builder` son copias adaptadas de Walk Your Place, que no se ha modificado.
+
+## Ampliar el juego
+
+- **Arma nueva**: datos en `packages/sim/src/weapons.ts` y modelo en `packages/render/src/weapons.ts`.
+- **Accesorio o recompensa**: `packages/sim/src/mods.ts` y `streaks.ts`.
+- **Modo nuevo**: una entrada en `packages/sim/src/modes.ts`.
+- **No muerto nuevo**: datos en `packages/sim/src/foes.ts`, comportamiento en `horde.ts` y aspecto en `packages/render/src/undead.ts`.
+- **Objeto nuevo**: ficha en `packages/core/src/objects.ts` y modelo en `packages/three-builder/src/objects.ts`. Después, `npm run gen:hitboxes` para que las balas choquen con su forma.
+- **Pieza o estampado del personaje**: `packages/render/src/skin.ts`, `body.ts` y `patterns.ts`.
+
+Decisiones: [docs/plan.md](docs/plan.md). Mejoras hechas y pendientes: [docs/mejoras.md](docs/mejoras.md) y [docs/mando.md](docs/mando.md).

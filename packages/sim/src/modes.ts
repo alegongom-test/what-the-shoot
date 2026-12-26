@@ -1,0 +1,150 @@
+import type { Team } from '@wts/maps';
+import type { Match, Player } from './match';
+import { LADDER } from './weapons';
+
+/**
+ * Game modes. A mode is data plus a few hooks the match calls; adding one means adding an entry
+ * here. Hooks change scores through the match, which handles everything else.
+ */
+export type ModeId = 'ffa' | 'tdm' | 'gungame' | 'zone' | 'practice' | 'horde';
+
+export interface ModeDef {
+  id: ModeId;
+  name: string;
+  description: string;
+  teams: boolean;
+  /** Everybody together, against the undead (see Horde), and how many people fit. */
+  coop?: boolean;
+  max?: number;
+  /** Kills that count as one towards the rewards. */
+  perReward?: number;
+  /** Points to win, and match length in seconds (0: no limit). */
+  scoreLimit: number;
+  timeLimit: number;
+  /** Everybody uses their own loadout, the mode hands out the weapons, or they're bought. */
+  loadout: 'free' | 'ladder' | 'shop';
+  pickups: boolean;
+  /** Magazines never run dry of reserve ammo. */
+  infiniteAmmo?: boolean;
+  onKill?(m: Match, killer: Player | null, victim: Player, weapon: string): void;
+  tick?(m: Match, dt: number): void;
+}
+
+const ZONE_ROTATION = 60;
+
+export const MODES: ModeDef[] = [
+  {
+    id: 'ffa',
+    name: 'Todos contra todos',
+    description: 'Cada uno por su cuenta. Gana quien llegue antes a 20 bajas.',
+    teams: false,
+    scoreLimit: 20,
+    timeLimit: 600,
+    loadout: 'free',
+    pickups: true,
+    onKill: (_m, k, v) => {
+      if (k && k !== v) k.score++;
+      else v.score--;
+    },
+  },
+  {
+    id: 'tdm',
+    name: 'Duelo por equipos',
+    description: 'Azules contra rojos. El primer equipo en sumar 40 bajas gana.',
+    teams: true,
+    scoreLimit: 40,
+    timeLimit: 600,
+    loadout: 'free',
+    pickups: true,
+    onKill: (m, k, v) => {
+      if (k && k !== v) {
+        k.score++;
+        if (k.team) m.teamScore[k.team]++;
+      } else v.score--;
+    },
+  },
+  {
+    id: 'gungame',
+    name: 'Carrera de armas',
+    description: `Cada baja te da el arma siguiente. Consigue una baja con las ${LADDER.length} para ganar.`,
+    teams: false,
+    scoreLimit: LADDER.length,
+    timeLimit: 600,
+    loadout: 'ladder',
+    pickups: false,
+    infiniteAmmo: true,
+    onKill: (m, k, v, weapon) => {
+      // Only kills with the current weapon count (not a stray grenade or an earlier rocket).
+      if (k && k !== v && weapon === LADDER[k.score]) {
+        k.score++;
+        if (k.score < LADDER.length) m.give(k, [LADDER[k.score]!]);
+      } else if (k === v && v.score > 0) v.score--;
+    },
+  },
+  {
+    id: 'zone',
+    name: 'Zona caliente',
+    description: 'Dos equipos y una zona que cambia de sitio. Un punto por segundo si solo está tu equipo.',
+    teams: true,
+    scoreLimit: 100,
+    timeLimit: 600,
+    loadout: 'free',
+    pickups: true,
+    onKill: (_m, k, v) => {
+      if (k && k !== v) k.score++;
+    },
+    tick: (m, dt) => {
+      const z = m.zone;
+      if (!z) return;
+      z.left -= dt;
+      if (z.left <= 0 && m.zoneCount > 1) m.nextZone(ZONE_ROTATION);
+      const inside = { a: 0, b: 0 };
+      for (const p of m.players) {
+        if (!p.alive || !p.team || p.decoyOf || Math.abs(p.y - z.y) > 1.5 || Math.hypot(p.x - z.x, p.z - z.z) > z.r) continue;
+        inside[p.team]++;
+      }
+      const owner: Team | null = inside.a && !inside.b ? 'a' : inside.b && !inside.a ? 'b' : null;
+      z.contested = inside.a > 0 && inside.b > 0;
+      if (owner !== z.owner) {
+        z.owner = owner;
+        z.acc = 0;
+      }
+      if (!owner) return;
+      z.acc += dt;
+      while (z.acc >= 1) {
+        z.acc -= 1;
+        m.teamScore[owner]++;
+      }
+    },
+  },
+  {
+    id: 'horde',
+    name: 'No muertos',
+    description: 'Hasta 10 personas contra rondas cada vez más duras, con un jefe cada 5. Con los puntos se compran armas.',
+    teams: false,
+    coop: true,
+    max: 10,
+    perReward: 5,
+    scoreLimit: 0,
+    timeLimit: 0,
+    loadout: 'shop',
+    pickups: true,
+  },
+  {
+    id: 'practice',
+    name: 'Práctica',
+    description: 'Sin límite de tiempo ni de munición: prueba las armas contra maniquíes.',
+    teams: false,
+    scoreLimit: 0,
+    timeLimit: 0,
+    loadout: 'free',
+    pickups: true,
+    infiniteAmmo: true,
+    onKill: (_m, k, v) => {
+      if (k && k !== v) k.score++;
+    },
+  },
+];
+
+export const modeById = (id: ModeId): ModeDef => MODES.find((m) => m.id === id)!;
+export const ZONE_TIME = ZONE_ROTATION;

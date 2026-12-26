@@ -1,0 +1,298 @@
+import { MAX_PLAYERS, type GameMap, type Team } from '@wts/maps';
+import { CharacterSkin } from '@wts/render/skin';
+import { ACT_LIST, ACTS, bitsToMods, BOT_LEVELS, foeById, FOES, idleInput, isWeapon, MODES, modsToBits, weaponById, WEAPONS, weaponWith, type Ammo, type Gadget, type GameEvent, type HordeState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type WallRow, type Weather, type ZoneState } from '@wts/sim';
+import { z } from 'zod';
+
+/**
+ * What the game and the server say to each other, as JSON over a WebSocket. The server runs the match;
+ * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
+ * through the schemas below, inputs through `readInput`.
+ */
+export const PROTOCOL = 6;
+/** Steps of the simulation between snapshots: 30 per second. */
+export const SNAPSHOT_EVERY = 2;
+/** Path of the WebSocket on the server. */
+export const SOCKET_PATH = '/online';
+
+const count = (max: number) => z.number().int().min(0).max(max);
+export const RoomSetup = z.object({
+  mode: z.enum(MODES.map((m) => m.id) as [ModeId, ...ModeId[]]),
+  /** Id of a map that ships with the game; '' for one sent along. */
+  map: z.string().max(60),
+  level: z.enum(BOT_LEVELS.map((l) => l.id) as ['easy', 'normal', 'hard']),
+  /** Bots: in modes for all, and in each team. People take the place of bots. */
+  bots: count(MAX_PLAYERS - 1),
+  allies: count(MAX_PLAYERS / 2 - 1),
+  enemies: count(MAX_PLAYERS / 2),
+  /** Everybody in the same team, against the bots. */
+  coop: z.boolean(),
+  /** Shown in the list of open matches. */
+  open: z.boolean(),
+  /** People needed for a match to start. */
+  min: z.number().int().min(1).max(8),
+});
+export type RoomSetup = z.infer<typeof RoomSetup>;
+
+const weapon = (slot: 'primary' | 'secondary') => z.string().refine((id) => isWeapon(id) && weaponById(id).slot === slot);
+const Id = z.string().max(24);
+/** Only the shape is checked here: the match ignores what doesn't fit or is locked. */
+export const LoadoutMsg = z.object({
+  primary: weapon('primary'),
+  secondary: weapon('secondary'),
+  mods: z.record(Id, z.array(Id).max(6)).refine((o) => Object.keys(o).length <= 40).optional(),
+  throwable: Id.optional(),
+  streaks: z.array(Id).max(3).optional(),
+});
+const Name = z.string().transform((s) => s.replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 16) || 'Jugador');
+
+export const ClientMessage = z.discriminatedUnion('t', [
+  z.object({ t: z.literal('hello'), v: z.number(), name: Name, skin: CharacterSkin }),
+  z.object({ t: z.literal('rooms') }),
+  z.object({ t: z.literal('create'), setup: RoomSetup, map: z.unknown().optional() }),
+  z.object({ t: z.literal('join'), code: z.string().max(12) }),
+  z.object({ t: z.literal('ready'), loadout: LoadoutMsg }),
+  z.object({ t: z.literal('unready') }),
+  /** The host takes somebody out: one person who isn't there would keep the rest waiting. */
+  z.object({ t: z.literal('kick'), id: z.string().max(20) }),
+  z.object({ t: z.literal('loadout'), loadout: LoadoutMsg }),
+  z.object({ t: z.literal('i'), i: z.array(z.array(z.number().nullable()).max(8)).max(12) }),
+  z.object({ t: z.literal('team') }),
+  /** Against the undead: spends points (see Match.buy). */
+  z.object({ t: z.literal('buy'), item: z.string().max(40) }),
+  z.object({ t: z.literal('next'), setup: RoomSetup, map: z.unknown().optional() }),
+  z.object({ t: z.literal('leave') }),
+  z.object({ t: z.literal('ping'), c: z.number() }),
+]);
+export type ClientMessage = z.input<typeof ClientMessage>;
+
+export interface RosterEntry {
+  id: string;
+  name: string;
+  team: Team | null;
+  human: boolean;
+  skin: CharacterSkin;
+}
+export interface RoomInfo {
+  code: string;
+  map: string;
+  mode: ModeId;
+  people: number;
+  /** Not started yet. */
+  waiting: boolean;
+}
+/** Somebody in a room whose match hasn't started. */
+export interface Waiter {
+  id: string;
+  name: string;
+  team: Team | null;
+  ready: boolean;
+}
+export interface MatchStart {
+  t: 'match';
+  code: string;
+  host: string;
+  setup: RoomSetup;
+  /** With its spawns, pickups and zones already filled in. */
+  map: GameMap;
+  seed: number;
+  players: RosterEntry[];
+  /** Windows already broken. */
+  panes: string[];
+  /** Weapons, attachments, grenades and rewards this server doesn't allow. */
+  locked: string[];
+}
+export interface Snapshot {
+  t: 's';
+  /** Match time. */
+  n: number;
+  /** Last input of the receiver that was played, and its whole state. */
+  a: number;
+  me: OwnState | null;
+  p: PlayerRow[];
+  e: GameEvent[];
+  /** Pickups that aren't there, by position in the list. */
+  u: number[];
+  r: ProjectileRow[];
+  s: [number, number];
+  z: ZoneState | null;
+  g: GadgetRow[];
+  w: Weather;
+  l: LiftRow[];
+  /** Against the undead: how it's going, them, and the barricades. */
+  h?: HordeState;
+  f?: FoeRow[];
+  b?: WallRow[];
+}
+export type ServerMessage =
+  | { t: 'welcome'; id: string }
+  | { t: 'rooms'; list: RoomInfo[] }
+  | MatchStart
+  | Snapshot
+  | { t: 'join'; p: RosterEntry }
+  | { t: 'gone'; id: string; name: string; human: boolean }
+  | { t: 'host'; id: string }
+  /** Before the match: who's here, and the seconds left once everybody is ready. */
+  | { t: 'wait'; people: Waiter[]; left: number | null }
+  /** It starts. */
+  | { t: 'go' }
+  /** Taken out of the room. */
+  | { t: 'out'; text: string }
+  /** The match is over; another one comes in some seconds. */
+  | { t: 'over'; next: number }
+  | { t: 'error'; text: string; fatal?: boolean }
+  | { t: 'pong'; c: number };
+
+// ---------- inputs ----------
+const BUTTONS = ['fire', 'ads', 'jump', 'crouch', 'sprint', 'reload', 'grenade', 'knife', 'respawn', 'power', 'use'] as const;
+const round = (v: number, k: number) => Math.round(v * k) / k;
+
+/** What travels of an input. The client plays exactly this too, so both sides get the same result. */
+export function packInput(i: Input): number[] {
+  const mask = BUTTONS.reduce((m, b, k) => m | (i[b] ? 1 << k : 0), 0);
+  return [i.seq ?? 0, round(i.forward, 100), round(i.right, 100), round(i.yaw, 1e4), round(i.pitch, 1e4), mask, i.slot ?? -1, round(i.view ?? 0, 1e3)];
+}
+export function readInput(a: readonly (number | null)[]): Input | null {
+  if (a.length !== 8 || !a.every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+  const [seq, forward, right, yaw, pitch, mask, slot, view] = a as [number, number, number, number, number, number, number, number];
+  const unit = (v: number) => Math.min(1, Math.max(-1, v));
+  if (!Number.isInteger(seq) || Math.abs(yaw) > 100) return null;
+  const out: Input = { ...idleInput(), seq, forward: unit(forward), right: unit(right), yaw, pitch: Math.min(1.5, Math.max(-1.5, pitch)), slot: [0, 1, 2].includes(slot) ? slot : null, view };
+  BUTTONS.forEach((b, k) => (out[b] = !!(mask & (1 << k))));
+  return out;
+}
+
+// ---------- the receiver's own player ----------
+const NUMBERS = [
+  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'crouch', 'health', 'armor', 'current', 'ads', 'cooldown', 'reloading', 'swapping', 'throwing', 'knife', 'bloom', 'grenades', 'respawnIn', 'protectedFor', 'stride', 'shots', 'streak', 'burst', 'blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse', 'run', 'points', 'down', 'helped',
+] as const;
+const FLAGS = ['alive', 'grounded', 'sprinting', 'prevFire', 'prevJump', 'prevGrenade', 'prevPower', 'prevUse', 'spare'] as const;
+export interface OwnState {
+  n: number[];
+  f: number;
+  w: [weapon: number, mag: number, reserve: number, mods: number][];
+  l: string | null;
+  /** Rewards kept, what the grenade button throws, and the special ammunition. */
+  b: string[];
+  k: [throwable: string, ammo: string | null];
+}
+const weaponIndex = (id: string) => WEAPONS.findIndex((w) => w.id === id);
+
+export const packOwn = (p: Player): OwnState => ({
+  n: NUMBERS.map((k) => round(p[k], 1e5)),
+  f: FLAGS.reduce((m, k, i) => m | (p[k] ? 1 << i : 0), 0),
+  w: [...p.weapons].map((w) => (w ? [weaponIndex(w.id), w.mag, w.reserve, modsToBits(w.mods)] : [-1, 0, 0, 0])),
+  l: p.lock,
+  b: p.bank,
+  k: [p.throwable, p.ammo],
+});
+export function applyOwn(p: Player, s: OwnState) {
+  NUMBERS.forEach((k, i) => (p[k] = s.n[i]!));
+  FLAGS.forEach((k, i) => (p[k] = !!(s.f & (1 << i))));
+  p.weapons = [];
+  s.w.forEach(([w, mag, reserve, mods], i) => WEAPONS[w] && (p.weapons[i] = { id: WEAPONS[w].id, mag, reserve, mods: bitsToMods(mods) }));
+  p.lock = s.l;
+  p.bank = [...s.b];
+  p.throwable = s.k[0];
+  p.ammo = s.k[1] as Ammo | null;
+}
+
+// ---------- everybody else ----------
+/** id, x, y, z (cm), yaw, pitch (mrad), crouch, ads (%), flags, weapon, reload, throw (%, -1: no), kills, deaths, assists, score, attachments, effects, seconds left on the ground, help (%) */
+export type PlayerRow = [string, ...number[]];
+const ROW_FLAGS = ['alive', 'grounded', 'sprinting'] as const;
+const EFFECTS = ['blind', 'burn', 'poison', 'slow'] as const;
+const THROW = 0.6;
+
+export function packPlayer(m: Match, p: Player): PlayerRow {
+  const { def, state } = m.weapon(p);
+  const flags = ROW_FLAGS.reduce((n, k, i) => n | (p[k] ? 1 << i : 0), 0) | (p.cooldown > 0 ? 8 : 0) | (p.protectedFor > 0 ? 16 : 0);
+  const pct = (v: number) => Math.round(v * 100);
+  return [
+    p.id, pct(p.x), pct(p.y), pct(p.z), Math.round(p.yaw * 1000), Math.round(p.pitch * 1000), pct(p.crouch), pct(p.ads), flags, weaponIndex(def.id),
+    p.reloading > 0 ? pct(1 - p.reloading / def.reload) : -1, p.throwing > 0 ? pct(1 - p.throwing / THROW) : -1, p.kills, p.deaths, p.assists, p.score, modsToBits(state.mods), EFFECTS.reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0), Math.ceil(p.down), pct(p.helped),
+  ];
+}
+export function applyScores(p: Player, r: PlayerRow) {
+  [p.kills, p.deaths, p.assists, p.score] = r.slice(12, 16) as [number, number, number, number];
+}
+const turn = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+
+/** Places a player between two snapshots, `span` seconds apart. */
+export function applyPlayer(p: Player, a: PlayerRow, b: PlayerRow, k: number, span: number) {
+  const n = (i: number) => {
+    const [u, v] = [a[i] as number, b[i] as number];
+    return u + (v - u) * k;
+  };
+  const [dx, dz] = [((b[1] as number) - (a[1] as number)) / 100, ((b[3] as number) - (a[3] as number)) / 100];
+  // Back to life somewhere else: no gliding across the map.
+  if (Math.hypot(dx, dz) > 2.5) return applyPlayer(p, k < 0.5 ? a : b, k < 0.5 ? a : b, 0, span);
+  p.x = n(1) / 100;
+  p.y = n(2) / 100;
+  p.z = n(3) / 100;
+  p.vx = dx / span;
+  p.vz = dz / span;
+  p.yaw = turn((a[4] as number) / 1000, (b[4] as number) / 1000, k);
+  p.pitch = n(5) / 1000;
+  p.crouch = n(6) / 100;
+  p.ads = n(7) / 100;
+  const flags = (k < 0.5 ? a : b)[8] as number;
+  ROW_FLAGS.forEach((f, i) => (p[f] = !!(flags & (1 << i))));
+  p.cooldown = flags & 8 ? 0.1 : 0;
+  p.protectedFor = flags & 16 ? 0.1 : 0;
+  const near = k < 0.5 ? a : b;
+  const { id } = WEAPONS[near[9] as number] ?? WEAPONS[0]!;
+  const bits = near[16] as number;
+  if (p.weapons.length !== 1 || p.weapons[0]!.id !== id || modsToBits(p.weapons[0]!.mods) !== bits) p.weapons = [{ id, mag: 1, reserve: 0, mods: bitsToMods(bits) }];
+  const def = weaponWith(id, p.weapons[0]!.mods);
+  EFFECTS.forEach((e, i) => (p[e] = (near[17] as number) & (1 << i) ? 0.1 : 0));
+  p.down = near[18] as number;
+  p.helped = (near[19] as number) / 100;
+  p.current = 0;
+  const [r, t] = [near[10] as number, near[11] as number];
+  p.reloading = r < 0 ? 0 : Math.max(0.001, (1 - r / 100) * def.reload);
+  p.throwing = t < 0 ? 0 : Math.max(0.001, (1 - t / 100) * THROW);
+}
+
+/** id, kind, x, y, z (cm), yaw (mrad), what it's doing, how far into it (%), health (%), alive and effects */
+export type FoeRow = [string, number, number, number, number, number, number, number, number, number];
+export function packFoe(p: Player): FoeRow {
+  const f = p.foe!;
+  const pct = (v: number) => Math.round(v * 100);
+  return [
+    p.id, FOES.findIndex((d) => d.id === f.kind), pct(p.x), pct(p.y), pct(p.z), Math.round(p.yaw * 1000), ACT_LIST.indexOf(f.act), f.act === 'walk' ? 0 : pct(Math.min(1, f.t / ACTS[f.act])),
+    Math.ceil((p.health / f.max) * 100), (p.alive ? 16 : 0) | EFFECTS.reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0),
+  ];
+}
+export const foeKind = (r: FoeRow) => FOES[r[1]]?.id ?? 'walker';
+export function applyFoe(p: Player, a: FoeRow, b: FoeRow, k: number, span: number) {
+  const f = p.foe!;
+  const [dx, dz] = [(b[2] - a[2]) / 100, (b[4] - a[4]) / 100];
+  if (Math.hypot(dx, dz) > 2.5) return applyFoe(p, b, b, 0, span);
+  p.x = (a[2] + (b[2] - a[2]) * k) / 100;
+  p.y = (a[3] + (b[3] - a[3]) * k) / 100;
+  p.z = (a[4] + (b[4] - a[4]) * k) / 100;
+  p.vx = dx / span;
+  p.vz = dz / span;
+  p.yaw = turn(a[5] / 1000, b[5] / 1000, k);
+  const near = k < 0.5 ? a : b;
+  f.act = ACT_LIST[near[6]] ?? 'walk';
+  const same = a[6] === b[6] && b[7] >= a[7];
+  f.t = ((same ? a[7] + (b[7] - a[7]) * k : near[7]) / 100) * ACTS[f.act];
+  f.max = foeById(f.kind).health;
+  p.health = (near[8] / 100) * f.max;
+  p.alive = !!(near[9] & 16);
+  EFFECTS.forEach((e, i) => (p[e] = near[9] & (1 << i) ? 0.1 : 0));
+}
+
+/** id, owner, weapon, x, y, z, vx, vy, vz */
+export type ProjectileRow = [number, string, string, number, number, number, number, number, number];
+export const packProjectile = (p: Projectile): ProjectileRow => [p.id, p.owner, p.weapon, round(p.x, 100), round(p.y, 100), round(p.z, 100), round(p.vx, 10), round(p.vy, 10), round(p.vz, 10)];
+
+/** id, owner, x, y, z, yaw */
+export type GadgetRow = [number, string, number, number, number, number];
+export const packGadget = (g: Gadget): GadgetRow => [g.id, g.owner, round(g.x, 100), round(g.y, 100), round(g.z, 100), round(g.yaw, 100)];
+
+/** Short numbers: millimetres are enough for effects. */
+export const tidy = (v: unknown) => JSON.stringify(v, (_k, x: unknown) => (typeof x === 'number' ? round(x, 1000) : x));
+
+export type { GameMap, Loadout };

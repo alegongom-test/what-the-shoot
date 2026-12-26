@@ -1,0 +1,208 @@
+<script setup lang="ts">
+import { modeById } from '@wts/sim';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { Game, type GameOptions } from '../engine/Game';
+import { loadout, settings } from '../settings';
+import { keysOf, type Action } from '../engine/bindings';
+import Arsenal from './Arsenal.vue';
+import Hud from './Hud.vue';
+import RespawnPanel from './RespawnPanel.vue';
+import RoomPanel from './RoomPanel.vue';
+import Scoreboard from './Scoreboard.vue';
+import SettingsPanel from './SettingsPanel.vue';
+import ShopPanel from './ShopPanel.vue';
+import TouchControls from './TouchControls.vue';
+import WaitStatus from './WaitStatus.vue';
+
+const props = defineProps<{ options: GameOptions }>();
+const emit = defineEmits<{ leave: [message?: string]; again: [] }>();
+const canvas = ref<HTMLCanvasElement>();
+const game = shallowRef<Game>();
+const started = ref(false);
+const showSettings = ref(false);
+const hint = ref('');
+const key = (...a: Action[]) => a.map((x) => keysOf(settings.keys, x).split(' o ')[0]).join(' ');
+const wait = computed(() => props.options.online?.link.state.wait);
+const ready = computed(() => !!wait.value?.people.find((p) => p.id === props.options.online!.link.state.id)?.ready);
+const mode = computed(() => modeById(props.options.mode));
+const hud = computed(() => game.value?.hud);
+const free = computed(() => mode.value.loadout === 'free');
+
+onMounted(async () => {
+  // Let the loading screen appear before the heavy work.
+  await nextTick();
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  if (!canvas.value) return;
+  try {
+    const g = new Game(canvas.value, props.options);
+    game.value = g;
+    if (import.meta.env.DEV) Object.assign(window, { __game: g });
+    await g.load();
+  } catch (e) {
+    console.error(e);
+    game.value?.dispose();
+    game.value = undefined;
+    emit('leave', /webgl/i.test(String(e)) ? 'Este navegador no puede mostrar gráficos 3D (WebGL).' : 'No se ha podido abrir el mapa.');
+  }
+});
+onBeforeUnmount(() => {
+  game.value?.dispose();
+  game.value = undefined;
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+});
+
+async function play() {
+  const g = game.value;
+  if (!g) return;
+  hint.value = '';
+  if (g.touch && !document.fullscreenElement) {
+    // More room and no accidental gestures. iPhones don't allow it: the game works without.
+    try {
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape');
+    } catch {
+      // Not available.
+    }
+  }
+  try {
+    await g.play();
+    started.value = true;
+    showSettings.value = false;
+    // Otherwise the space bar would press the button that keeps the focus.
+    (document.activeElement as HTMLElement | null)?.blur();
+  } catch {
+    // Browsers refuse to capture the mouse for a second after Esc.
+    hint.value = 'El navegador aún no deja capturar el ratón: espera un segundo y pulsa otra vez.';
+  }
+}
+watch(() => settings.volume, (v) => game.value?.sound.setVolume(v));
+watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(was) && game.value?.setLoadout(l));
+</script>
+
+<template>
+  <div class="game">
+    <canvas ref="canvas" />
+    <template v-if="game && hud?.ready">
+      <Hud v-if="started && !wait" :hud="hud" :options="options" />
+      <div v-if="wait && !hud.paused" class="waiting"><WaitStatus big /><p v-if="!game.touch" class="dim">Esc para ver la sala</p></div>
+      <TouchControls v-if="game.touch && !hud.paused && !hud.over && hud.alive && !hud.shop" :game="game" />
+      <ShopPanel v-if="hud.shop && hud.alive && !hud.paused && !hud.over" :game="game" />
+      <RespawnPanel v-if="started && !wait && !hud.alive && !hud.paused && !hud.over" :game="game" :free="free" />
+      <Scoreboard v-if="hud.over" class="end" :hud="hud" :mode="mode">
+        <div class="buttons">
+          <button v-if="!options.online" class="primary" @click="emit('again')">Otra partida</button>
+          <button @click="emit('leave')">Menú</button>
+        </div>
+        <RoomPanel v-if="options.online" />
+      </Scoreboard>
+      <div v-else-if="hud.paused" class="pause">
+        <div class="box">
+          <h2>{{ started && !wait ? (options.online ? 'Menú' : 'Pausa') : options.map.name }}</h2>
+          <p v-if="started && options.online && !wait" class="dim">La partida sigue mientras tanto.</p>
+          <p v-if="!started || wait" class="dim">{{ mode.name }}. {{ mode.description }}</p>
+          <div class="buttons">
+            <button class="primary big" @click="play">{{ wait ? (ready ? 'Volver' : 'Listo') : started ? 'Seguir' : game.touch ? 'Toca para empezar' : 'Empezar' }}</button>
+            <button v-if="ready" @click="options.online!.link.send({ t: 'unready' })">Ya no estoy listo</button>
+            <button @click="showSettings = !showSettings">Ajustes</button>
+            <button @click="emit('leave')">{{ started || options.online ? 'Salir de la partida' : 'Volver' }}</button>
+          </div>
+          <p v-if="hint" class="hint" role="status">{{ hint }}</p>
+          <RoomPanel v-if="options.online && !showSettings" />
+          <SettingsPanel v-if="showSettings" in-game />
+          <template v-else>
+            <div v-if="free" class="load">
+              <Arsenal compact :teams="mode.teams" :locked="game.match.locked" />
+              <small v-if="started && !wait">Los cambios llegan al reaparecer.</small>
+            </div>
+            <Scoreboard v-if="started && !wait" :hud="hud" :mode="mode" plain />
+            <p v-else-if="!game.touch" class="keys"><b>{{ key('forward', 'left', 'back', 'right') }}</b> moverse · <b>{{ key('sprint') }}</b> correr · <b>{{ key('jump') }}</b> saltar · <b>{{ key('crouch') }}</b> agacharse · <b>{{ key('reload') }}</b> recargar · <b>{{ key('grenade') }}</b> granada · <b>{{ key('knife') }}</b> cuchillo · <b>{{ key('power') }}</b> recompensa<template v-if="options.map.lifts.length"> · <b>{{ key('use') }}</b> ascensor</template><template v-if="mode.coop"> · <b>{{ key('shop') }}</b> tienda</template> · <b>{{ key('weapon1', 'weapon2', 'weapon3') }}</b> armas · <b>{{ key('scoreboard') }}</b> marcador</p>
+          </template>
+        </div>
+      </div>
+    </template>
+    <div v-else class="loading"><h2>{{ options.map.name }}</h2><p class="dim">Preparando el mapa…</p></div>
+  </div>
+</template>
+
+<style scoped>
+.game,
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+canvas {
+  display: block;
+  touch-action: none;
+  outline: 0;
+}
+.waiting {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 16%;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.9);
+}
+.loading,
+.pause {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+.loading {
+  background: var(--bg);
+}
+.pause {
+  background: rgb(10 14 18 / 0.62);
+  text-align: left;
+}
+.box {
+  width: min(680px, 94vw);
+  max-height: 94dvh;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 22px 26px;
+  display: grid;
+  gap: 16px;
+}
+.box > * {
+  min-width: 0;
+}
+h2 {
+  font-size: 26px;
+  letter-spacing: -0.01em;
+}
+.dim,
+small,
+.keys {
+  color: var(--dim);
+}
+.keys b {
+  color: var(--text);
+}
+.hint {
+  color: var(--accent);
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.big {
+  padding: 11px 32px;
+  font-size: 17px;
+}
+.load {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+</style>

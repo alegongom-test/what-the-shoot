@@ -1,0 +1,65 @@
+import { readFile, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { networkInterfaces } from 'node:os';
+import { extname, join, normalize, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
+import { attachOnline } from './online';
+
+/** The whole game on one port: its files (dist/), the map editor and the online matches. */
+const ROOT = fileURLToPath(new URL('../dist', import.meta.url));
+const PORT = Number(process.env.PORT) || 4173;
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp',
+  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.ico': 'image/x-icon',
+};
+const zip = promisify(gzip);
+const zipped = new Map<string, { at: number; body: Buffer }>();
+
+const http = createServer(async (req, res) => {
+  try {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end();
+    const url = new URL((req.url ?? '/').replace(/^\/+/, '/'), 'http://x');
+    let file = normalize(join(ROOT, decodeURIComponent(url.pathname)));
+    if (file.replace(/[\\/]$/, '') !== ROOT && !file.startsWith(ROOT + sep)) return void res.writeHead(403).end();
+    let info = await stat(file).catch(() => null);
+    if (info?.isDirectory()) {
+      if (!url.pathname.endsWith('/')) return void res.writeHead(302, { location: `${url.pathname}/${url.search}` }).end();
+      file = join(file, 'index.html');
+      info = await stat(file).catch(() => null);
+    }
+    if (!info?.isFile()) return void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('No encontrado');
+    const ext = extname(file);
+    const headers: Record<string, string> = {
+      'content-type': TYPES[ext] ?? 'application/octet-stream',
+      'x-content-type-options': 'nosniff',
+      // Built files carry a fingerprint in their name.
+      'cache-control': /[\\/]assets[\\/]/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache',
+    };
+    let body: Buffer;
+    if (/\.(html|js|css|svg|json)$/.test(ext) && /\bgzip\b/.test(String(req.headers['accept-encoding']))) {
+      let z = zipped.get(file);
+      if (z?.at !== info.mtimeMs) zipped.set(file, (z = { at: info.mtimeMs, body: await zip(await readFile(file)) }));
+      body = z.body;
+      headers['content-encoding'] = 'gzip';
+      headers.vary = 'accept-encoding';
+    } else body = await readFile(file);
+    res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : body);
+  } catch {
+    if (!res.headersSent) res.writeHead(400);
+    res.end();
+  }
+});
+attachOnline(http);
+http.on('error', (e: NodeJS.ErrnoException) => {
+  console.error(e.code === 'EADDRINUSE' ? `El puerto ${PORT} está ocupado. Elige otro con la variable PORT.` : e);
+  process.exit(1);
+});
+http.listen(PORT, () => {
+  console.log(`\n  Juego:  http://localhost:${PORT}/\n  Editor: http://localhost:${PORT}/editor/`);
+  const lan = Object.values(networkInterfaces())
+    .flat()
+    .find((n) => n?.family === 'IPv4' && !n.internal);
+  if (lan) console.log(`  En red: http://${lan.address}:${PORT}/\n`);
+});

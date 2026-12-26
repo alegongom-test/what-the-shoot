@@ -1,0 +1,329 @@
+import { catalogById, listLevels, pointInRing, signedArea, type PlanContent } from '@wts/core';
+import { liftRing, type GameMap } from '@wts/maps';
+import { buildBorder, Lift } from '@wts/sim';
+import { buildingItems, LevelStack, setHighDetail } from '@wts/three-builder';
+import { floorThumbnail, installFloorTextures } from '@wts/three-builder/textures';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Group,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  MeshStandardMaterial,
+  PlaneGeometry,
+  PointLight,
+  RepeatWrapping,
+  SRGBColorSpace,
+  TextureLoader,
+  Vector3,
+  type Material,
+  type Object3D,
+  type Texture,
+} from 'three';
+import { BorderView } from './borderView';
+import { LiftView } from './liftView';
+import { mergeChunks, type Chunk } from './merge';
+import type { Quality } from './quality';
+
+/**
+ * Graphics of a map, built with the plan engine and then batched for the game: a plan is
+ * hundreds of small meshes, one per part of each piece of furniture, which would be thousands of
+ * draw calls. Everything that never moves is merged by kind of surface (colours go into the
+ * vertices) and split into areas, so that what's out of view isn't drawn.
+ */
+export interface LampSpot {
+  at: Vector3;
+  color: Color;
+  intensity: number;
+  range: number;
+}
+
+export interface LooseProp {
+  id: string;
+  object: Object3D;
+}
+
+/** Side of the areas the map is split into, metres. */
+const AREA = 14;
+
+const LOOSE = (id: string) => !!catalogById(id)?.loose;
+
+interface Surface {
+  color?: Color;
+  map?: Texture | null;
+  alphaMap?: Texture | null;
+  bumpMap?: Texture | null;
+  bumpScale?: number;
+  roughnessMap?: Texture | null;
+  roughness?: number;
+  metalness?: number;
+  emissive?: Color;
+  emissiveIntensity?: number;
+}
+
+/** Turns the engine's materials into the few the game uses. */
+class Materials {
+  private cache = new Map<string, Material>();
+  constructor(private q: Quality) {}
+
+  get(source: Material): { key: string; material: Material; color: Color } {
+    const s = source as Material & Surface;
+    const color = (s.color ?? new Color(1, 1, 1)).clone();
+    const glow = s.emissive && (s.emissiveIntensity ?? 1) > 0 && s.emissive.getHex() ? s.emissive : null;
+    const basic = source instanceof MeshBasicMaterial;
+    const rough = Math.round((s.roughness ?? 0.9) * 5) / 5;
+    const metal = Math.round((s.metalness ?? 0) * 3) / 3;
+    const see = source.transparent;
+    const detail = this.q.detail && !basic;
+    const key = [
+      basic ? 'b' : 's', s.map?.uuid, s.alphaMap?.uuid, detail && s.bumpMap?.uuid, detail && s.roughnessMap?.uuid, detail && rough, detail && metal,
+      glow && `${glow.getHexString()}${s.emissiveIntensity}`, source.side, see && source.opacity.toFixed(2), source.alphaTest, source.depthWrite, source.polygonOffset,
+    ].join('|');
+    let material = this.cache.get(key);
+    if (!material) {
+      const common = {
+        map: s.map ?? null, side: source.side, transparent: see, opacity: source.opacity, alphaTest: source.alphaTest, depthWrite: source.depthWrite, vertexColors: true,
+        polygonOffset: source.polygonOffset, polygonOffsetFactor: source.polygonOffsetFactor, polygonOffsetUnits: source.polygonOffsetUnits,
+      };
+      const lit = { ...common, emissive: glow ?? new Color(0), emissiveIntensity: glow ? (s.emissiveIntensity ?? 1) : 0 };
+      if (basic) material = new MeshBasicMaterial({ ...common, alphaMap: s.alphaMap ?? null });
+      else if (!detail) material = new MeshLambertMaterial(lit);
+      else
+        material = new MeshStandardMaterial({
+          ...lit, roughness: Math.max(0.15, rough), metalness: metal * 0.85, bumpMap: s.bumpMap ?? null, bumpScale: s.bumpScale ?? 1, roughnessMap: s.roughnessMap ?? null,
+        });
+      // Walls and ceilings block the sun whichever way they face.
+      material.shadowSide = DoubleSide;
+      this.cache.set(key, material);
+    }
+    return { key, material, color };
+  }
+
+  get all() {
+    return [...this.cache.values()];
+  }
+}
+
+/** The triangles of one material group, on their own. */
+function subGeometry(g: BufferGeometry, start: number, count: number): BufferGeometry {
+  const out = new BufferGeometry();
+  const n = Math.min(count, (g.index?.count ?? g.getAttribute('position').count) - start);
+  for (const name of ['position', 'normal', 'uv', 'color']) {
+    const a = g.getAttribute(name);
+    if (!a) continue;
+    const data = new Float32Array(n * a.itemSize);
+    for (let i = 0; i < n; i++) {
+      const j = g.index ? g.index.getX(start + i) : start + i;
+      for (let k = 0; k < a.itemSize; k++) data[i * a.itemSize + k] = a.getComponent(j, k);
+    }
+    out.setAttribute(name, new BufferAttribute(data, a.itemSize));
+  }
+  return out;
+}
+
+export class MapView {
+  readonly root = new Group();
+  readonly lamps: LampSpot[] = [];
+  readonly props: LooseProp[] = [];
+  readonly lifts: LiftView[];
+  /** Window panes by opening id. */
+  readonly panes = new Map<string, Object3D>();
+  /** Resolves when it's complete. */
+  readonly ready: Promise<void>;
+  readonly stats = { meshes: 0, sourceMeshes: 0, triangles: 0 };
+  private materials: Materials;
+  private geometries: BufferGeometry[] = [];
+
+  constructor(
+    readonly map: GameMap,
+    quality: Quality,
+  ) {
+    this.materials = new Materials(quality);
+    installFloorTextures();
+    setHighDetail(quality.hd);
+    const stack = new LevelStack();
+    stack.update(buildingItems(map.plan));
+    setHighDetail(false);
+    stack.root.updateMatrixWorld(true);
+    this.batch(stack.root, map.plan);
+    stack.dispose();
+    const floors = listLevels(map.plan).map((l) => l.elevation);
+    this.lifts = map.lifts.map((l) => new LiftView(new Lift(l, floors)));
+    for (const l of this.lifts) this.root.add(l.root);
+    const border = buildBorder(map.plan, map.border, map.lifts.flatMap(liftRing));
+    if (border) {
+      this.border = new BorderView(border);
+      this.root.add(this.border.root);
+    }
+    this.ready = this.addGround();
+  }
+
+  private batch(source: Object3D, plan: PlanContent) {
+    const buckets = new Map<string, { material: Material; chunks: Chunk[]; cast: boolean; receive: boolean }>();
+    const loose = new Map<string, { origin: Vector3; chunks: Map<string, { material: Material; list: Chunk[] }> }>();
+    const furniture = new Map([plan, ...plan.levels].flatMap((l) => l.furniture.map((f) => [f.id, f] as const)));
+    const nested = nestedRooms(plan);
+    const centre = new Vector3();
+    const visit = (o: Object3D, item: string | null) => {
+      const u = o.userData as { doorLeaf?: boolean; pick?: boolean; glass?: boolean; kind?: string; id?: string };
+      if (u.doorLeaf || u.pick || !o.visible) return;
+      if (u.kind === 'furniture' && u.id) item = u.id;
+      if (o instanceof PointLight) {
+        this.lamps.push({ at: o.getWorldPosition(new Vector3()), color: o.color.clone(), intensity: o.intensity, range: o.distance });
+        return;
+      }
+      if (o instanceof Mesh && (!(o.material as Material | undefined)?.isMaterial || (o.material as Material).visible)) {
+        const geo = o.geometry as BufferGeometry;
+        const mats = (Array.isArray(o.material) ? o.material : [o.material]) as Material[];
+        const pos = geo.getAttribute('position');
+        if (pos?.count) {
+          this.stats.sourceMeshes++;
+          const groups = mats.length > 1 && geo.groups.length ? geo.groups : [{ start: 0, count: Infinity, materialIndex: 0 }];
+          let matrix = o.matrixWorld;
+          // Rooms inside other rooms share the floor's height: lift them a hair.
+          const depth = u.kind === 'floor' && u.id ? (nested.get(u.id) ?? 0) : 0;
+          if (depth) matrix = new Matrix4().makeTranslation(0, depth * 0.006, 0).multiply(matrix);
+          for (const gr of groups) {
+            const src = mats[gr.materialIndex ?? 0] ?? mats[0]!;
+            if (!src.visible || (src.transparent && src.opacity === 0)) continue;
+            const { key, material, color } = this.materials.get(src);
+            const part = groups.length > 1 ? subGeometry(geo, gr.start, gr.count) : geo;
+            const chunk: Chunk = { geo: part, matrix, color };
+            const f = item ? furniture.get(item) : undefined;
+            if (u.glass && u.kind === 'opening' && u.id) {
+              const m = this.mesh([chunk], material);
+              m.renderOrder = 2;
+              const g = this.panes.get(u.id) ?? new Group();
+              g.add(m);
+              this.panes.set(u.id, g);
+              this.root.add(g);
+            } else if (f && LOOSE(f.catalogId)) {
+              let l = loose.get(f.id);
+              if (!l) loose.set(f.id, (l = { origin: new Vector3(f.position[0], 0, -f.position[1]), chunks: new Map() }));
+              const c = l.chunks.get(key);
+              if (c) c.list.push(chunk);
+              else l.chunks.set(key, { material, list: [chunk] });
+            } else {
+              if (!part.boundingBox) part.computeBoundingBox();
+              part.boundingBox!.getCenter(centre).applyMatrix4(matrix);
+              const k = `${key}|${o.castShadow}|${Math.floor(centre.x / AREA)}|${Math.floor(centre.z / AREA)}`;
+              const b = buckets.get(k);
+              if (b) b.chunks.push(chunk);
+              else buckets.set(k, { material, chunks: [chunk], cast: o.castShadow, receive: o.receiveShadow });
+            }
+          }
+        }
+      }
+      for (const c of o.children) visit(c, item);
+    };
+    visit(source, null);
+    const solid: Chunk[] = [];
+    for (const b of buckets.values()) {
+      const m = this.mesh(b.chunks, b.material);
+      const cast = b.cast && !b.material.transparent;
+      // Those with holes in their texture cast their own shadow; the rest, all at once.
+      m.castShadow = cast && b.material.alphaTest > 0;
+      if (cast && !m.castShadow) solid.push({ geo: m.geometry });
+      m.receiveShadow = true;
+      if (b.material.transparent) m.renderOrder = 1;
+      this.root.add(m);
+    }
+    if (solid.length) this.root.add(this.caster(solid));
+    for (const [id, l] of loose) {
+      // Around its own centre, so it can tumble.
+      const object = new Group();
+      const box = { lo: Infinity, hi: -Infinity };
+      for (const { list } of l.chunks.values())
+        for (const c of list) {
+          c.geo.computeBoundingBox();
+          const b = c.geo.boundingBox!.clone().applyMatrix4(c.matrix!);
+          box.lo = Math.min(box.lo, b.min.y);
+          box.hi = Math.max(box.hi, b.max.y);
+        }
+      l.origin.y = (box.lo + box.hi) / 2;
+      const back = new Matrix4().makeTranslation(-l.origin.x, -l.origin.y, -l.origin.z);
+      for (const { material, list } of l.chunks.values()) {
+        const m = this.mesh(list.map((c) => ({ ...c, matrix: back.clone().multiply(c.matrix!) })), material);
+        m.castShadow = m.receiveShadow = true;
+        object.add(m);
+      }
+      object.position.copy(l.origin);
+      object.userData.half = (box.hi - box.lo) / 2;
+      this.props.push({ id, object });
+      this.root.add(object);
+    }
+  }
+
+  /** What casts the shadow of everything fixed, in one draw call. It's only there while the shadows are drawn. */
+  private caster(chunks: Chunk[]): Mesh {
+    const g = mergeChunks(chunks);
+    for (const k of ['normal', 'uv', 'color']) g.deleteAttribute(k);
+    this.geometries.push(g);
+    const m = new Mesh(g, new MeshBasicMaterial({ side: DoubleSide, shadowSide: DoubleSide, colorWrite: false, depthWrite: false }));
+    m.castShadow = true;
+    m.frustumCulled = false;
+    g.setDrawRange(0, 0);
+    m.onBeforeShadow = () => g.setDrawRange(0, Infinity);
+    m.onAfterShadow = () => g.setDrawRange(0, 0);
+    return m;
+  }
+
+  private mesh(chunks: Chunk[], material: Material): Mesh {
+    const g = mergeChunks(chunks);
+    g.computeBoundingSphere();
+    this.geometries.push(g);
+    this.stats.meshes++;
+    this.stats.triangles += g.index!.count / 3;
+    const m = new Mesh(g, material);
+    m.matrixAutoUpdate = true;
+    return m;
+  }
+
+  /** The surroundings, down to the horizon. */
+  private async addGround() {
+    const outdoor = this.map.plan.rooms.some((r) => r.kind === 'patio');
+    const tex = await new TextureLoader().loadAsync(floorThumbnail(outdoor ? 'grass' : 'gravel'));
+    tex.wrapS = tex.wrapT = RepeatWrapping;
+    tex.colorSpace = SRGBColorSpace;
+    tex.repeat.set(220, 220);
+    tex.anisotropy = 8;
+    const material = new MeshLambertMaterial({ map: tex, color: outdoor ? '#c9d0bd' : '#a8a59e' });
+    const geo = new PlaneGeometry(440, 440).rotateX(-Math.PI / 2);
+    this.geometries.push(geo);
+    const m = new Mesh(geo, material);
+    m.position.y = -0.03;
+    m.receiveShadow = true;
+    this.ground = m;
+    this.root.add(m);
+  }
+  private ground: Mesh | null = null;
+  private border: BorderView | null = null;
+
+  dispose() {
+    this.root.removeFromParent();
+    this.border?.dispose();
+    this.lifts.forEach((l) => l.dispose());
+    this.geometries.forEach((g) => g.dispose());
+    this.materials.all.forEach((m) => m.dispose());
+    const g = this.ground?.material as MeshLambertMaterial | undefined;
+    g?.map?.dispose();
+    g?.dispose();
+  }
+}
+
+/** Room id → how many rooms it's inside of. */
+function nestedRooms(plan: PlanContent): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const l of [plan, ...plan.levels]) {
+    const size = l.rooms.map((r) => Math.abs(signedArea(r.polygon)));
+    l.rooms.forEach((r, i) => {
+      const n = l.rooms.filter((s, j) => size[j]! > size[i]! && r.polygon.every((p) => pointInRing(p, s.polygon))).length;
+      if (n) out.set(r.id, n);
+    });
+  }
+  return out;
+}

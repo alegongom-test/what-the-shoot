@@ -1,0 +1,314 @@
+import { ACTS, foeById, WALL, type FoeAct, type FoeKind, type Wall } from '@wts/sim';
+import { BoxGeometry, type BufferGeometry, Color, CylinderGeometry, DodecahedronGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Quaternion, SphereGeometry, Vector3 } from 'three';
+import { RIG } from './body';
+import { Character, type Pose } from './character';
+import { type Chunk, mergeChunks } from './merge';
+import { reach } from './rig';
+import { PIECE_KINDS, PIECES, kindOf, type CharacterSkin, type Paint, type PieceKind } from './skin';
+
+/** How the undead look and move. They wear the same pieces as anybody else, in worse condition. */
+const paint = (pattern: Paint['pattern'], colors: Paint['colors'], scale = 1, finish: Paint['finish'] = 'matte'): Paint => ({ pattern, colors, scale, finish });
+const plain = (c: string, finish: Paint['finish'] = 'matte') => paint('solid', [c, c, c, c], 1, finish);
+/** Cloth with old stains. */
+const worn = (c: string, dark: string, stain = '#4a1a15') => paint('urban', [c, dark, stain, c], 1.6);
+
+interface Look {
+  tone: string;
+  top: Paint;
+  legs: Paint;
+  hair?: string;
+  feet?: string;
+  gear?: Paint;
+  models?: Partial<Record<PieceKind, string>>;
+}
+const RAGS: Partial<Record<PieceKind, string>> = { headgear: 'none', torso: 'shirt', back: 'none', hips: 'belt', arm: 'short', forearm: 'bare', hand: 'bare', thigh: 'trousers', shin: 'trousers', foot: 'trainer' };
+const LOOKS: Record<Exclude<FoeKind, 'egg'>, Look[]> = {
+  walker: [
+    { tone: '#8f9a7c', top: worn('#6d7480', '#4a505a'), legs: plain('#3d4048') },
+    { tone: '#9aa08c', top: worn('#a59a84', '#7d735f'), legs: plain('#4a3f35'), hair: '#8c8c8c', models: { torso: 'jacket', arm: 'sleeve' } },
+    { tone: '#7f8f78', top: worn('#7a4a3f', '#553029'), legs: worn('#4e5a68', '#39434e'), hair: '#1d1713', models: { shin: 'shorts' } },
+  ],
+  runner: [
+    { tone: '#a58f86', top: worn('#a83a2c', '#6e2219', '#2e0f0c'), legs: plain('#26282d'), models: { shin: 'shorts' } },
+    { tone: '#9d8a80', top: worn('#c9852e', '#8b5417', '#3c1410'), legs: plain('#2c2a33'), models: { shin: 'shorts' } },
+  ],
+  spitter: [{ tone: '#8fb04c', top: worn('#5b6b34', '#3d4a22', '#a9c94a'), legs: plain('#34392a'), hair: '#4f6424', models: { torso: 'jacket', arm: 'sleeve' } }],
+  armored: [
+    {
+      tone: '#8a9384', top: worn('#3a4048', '#2a2f36'), legs: plain('#2d3138'), gear: paint('carbon', ['#59626d', '#6d7783', '#3f464f', '#3f464f'], 1, 'metal'), feet: '#1c1e20',
+      models: { headgear: 'helmet', torso: 'armor', hips: 'plates', arm: 'pad', forearm: 'bracer', thigh: 'plate', shin: 'greave', foot: 'boot', hand: 'glove' },
+    },
+  ],
+  bloater: [{ tone: '#a877a0', top: worn('#7a6a82', '#574a5e', '#5c1d4a'), legs: plain('#3a3340'), hair: '#4a3350' }],
+  butcher: [{ tone: '#a98a7c', top: worn('#5c2a24', '#3f1b17', '#2a0e0b'), legs: plain('#2e2a2a'), hair: '#1d1713', feet: '#1c1614', models: { head: 'skull', foot: 'boot', hand: 'glove', arm: 'short' } }],
+  matron: [{ tone: '#c3bfae', top: worn('#7f6a74', '#5d4a54', '#8f3140'), legs: worn('#6a5862', '#4c3e46'), hair: '#d9d5c6', models: { torso: 'jacket', arm: 'sleeve' } }],
+  colossus: [{ tone: '#7c7f86', top: worn('#5f6369', '#474a50', '#33353a'), legs: plain('#3c3e44'), hair: '#4a4d53', gear: plain('#55585e'), models: { torso: 'armor', arm: 'pad', forearm: 'bracer', foot: 'boot' } }],
+};
+/** How wide they are, compared with their height. */
+const WIDTH: Partial<Record<FoeKind, number>> = { bloater: 1.14, butcher: 1.16, colossus: 1.22, runner: 0.94 };
+const EYES: Record<FoeKind, string> = { walker: '#ffe08a', runner: '#ff6a4a', spitter: '#c8ff4a', armored: '#ffb347', bloater: '#ff8ae0', egg: '#fff', butcher: '#ff3a2a', matron: '#e0b3ff', colossus: '#6ad6ff' };
+
+export function foeSkin(kind: Exclude<FoeKind, 'egg'>, n = 0): CharacterSkin {
+  const l = LOOKS[kind][n % LOOKS[kind].length]!;
+  const gear = l.gear ?? l.top;
+  const by: Record<PieceKind, Paint> = {
+    head: plain(l.hair ?? '#3a2a1e'), headgear: gear, torso: l.gear ?? l.top, back: gear, hips: l.gear ?? plain('#2a2622'),
+    arm: l.top, forearm: l.gear ?? l.top, hand: plain('#26211f'), thigh: l.legs, shin: l.gear ?? l.legs, foot: plain(l.feet ?? '#37322e'),
+  };
+  const models = { ...RAGS, ...l.models };
+  const pieces = Object.fromEntries(PIECES.map((p) => {
+    const k = kindOf(p);
+    return [p, { ...structuredClone(by[k]), model: models[k] ?? Object.keys(PIECE_KINDS[k].models)[0]! }];
+  })) as CharacterSkin['pieces'];
+  return { name: kind, skinTone: l.tone, pieces, weapon: null };
+}
+
+// ---------- what they carry on top ----------
+const FLESH = new MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
+const place = (x: number, y: number, z: number, r: [number, number, number] = [0, 0, 0], s: [number, number, number] = [1, 1, 1]) =>
+  new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(...r)), new Vector3(...s));
+const chunk = (geo: BufferGeometry, color: string, at: Matrix4): Chunk => ({ geo, matrix: at, color: new Color(color) });
+const ball = (r: number) => new SphereGeometry(r, 14, 10);
+const rock = (r: number) => new DodecahedronGeometry(r, 0);
+
+type On = 'head' | 'chest' | 'hips' | 'handR' | 'armL' | 'armR';
+const EXTRAS: Partial<Record<FoeKind, () => Partial<Record<On, Chunk[]>>>> = {
+  bloater: () => ({
+    chest: [
+      chunk(ball(0.25), '#a4709c', place(0, 0.1, 0.1, [0, 0, 0], [1.05, 1.1, 0.95])),
+      ...[[0.12, 0.24, 0.28, 0.06], [-0.13, 0.12, 0.3, 0.075], [0.05, -0.02, 0.32, 0.05], [-0.04, 0.27, 0.3, 0.04], [0.17, 0.06, 0.24, 0.05]].map(([x, y, z, r]) => chunk(ball(r!), '#ff9ad5', place(x!, y!, z!))),
+    ],
+  }),
+  spitter: () => ({ head: [chunk(ball(0.075), '#c4ea52', place(0, 0.02, 0.06, [0, 0, 0], [1.2, 0.8, 1]))] }),
+  butcher: () => ({
+    chest: [chunk(new BoxGeometry(0.34, 0.4, 0.02), '#c9bfae', place(0, 0.14, 0.17)), chunk(new BoxGeometry(0.16, 0.2, 0.012), '#7a1d16', place(0.05, 0.1, 0.184, [0, 0, 0.3]))],
+    hips: [chunk(new BoxGeometry(0.36, 0.42, 0.02), '#c9bfae', place(0, -0.16, 0.17)), chunk(new BoxGeometry(0.12, 0.26, 0.012), '#8a231a', place(-0.07, -0.18, 0.184, [0, 0, -0.2]))],
+    handR: [chunk(new CylinderGeometry(0.017, 0.017, 0.2, 8), '#4a3222', place(0, -0.076, 0.06, [Math.PI / 2, 0, 0])), chunk(new BoxGeometry(0.012, 0.17, 0.3), '#aab2b8', place(0, -0.11, 0.3)), chunk(new BoxGeometry(0.014, 0.05, 0.26), '#7a1d16', place(0, -0.185, 0.3))],
+  }),
+  matron: () => ({
+    chest: [[0, 0.3, 0.15], [0.14, 0.18, 0.13], [-0.14, 0.17, 0.14], [0.05, 0.03, 0.15], [-0.09, 0, 0.11], [0.15, 0.36, 0.08], [-0.13, 0.36, 0.09]].map(([x, y, r]) => chunk(ball(r!), '#d8c7a4', place(x!, y!, -0.2, [0, 0, 0], [1, 1.15, 0.9]))),
+    head: [chunk(ball(0.12), '#d9d5c6', place(0, 0.14, -0.05)), chunk(new BoxGeometry(0.2, 0.34, 0.06), '#d9d5c6', place(0, 0, -0.1, [0.12, 0, 0]))],
+  }),
+  colossus: () => ({
+    chest: [chunk(rock(0.19), '#6d7178', place(0.24, 0.42, -0.02)), chunk(rock(0.2), '#62666d', place(-0.24, 0.42, -0.02)), chunk(rock(0.21), '#5a5e65', place(0, 0.26, -0.2)), chunk(rock(0.05), '#6ad6ff', place(0, 0.24, 0.17))],
+    armL: [chunk(rock(0.1), '#62666d', place(0.03, -0.2, 0))],
+    armR: [chunk(rock(0.1), '#6d7178', place(-0.03, -0.2, 0))],
+    head: [chunk(rock(0.12), '#5a5e65', place(0, 0.17, -0.02))],
+  }),
+};
+const extras = new Map<FoeKind, Partial<Record<On, BufferGeometry>>>();
+function extrasOf(kind: FoeKind) {
+  let x = extras.get(kind);
+  if (!x) {
+    x = Object.fromEntries(Object.entries(EXTRAS[kind]?.() ?? {}).map(([k, list]) => [k, mergeChunks(list)]));
+    extras.set(kind, x);
+  }
+  return x;
+}
+
+/** They cover the ones of the face (see `eyes` in body.ts). */
+const EYE = new SphereGeometry(0.0155, 8, 6).scale(1.1, 0.8, 0.7);
+const EYE_MATERIALS = new Map<FoeKind, MeshBasicMaterial>();
+const EGG = { shell: new MeshStandardMaterial({ color: '#a8875a', roughness: 0.4, emissive: '#7a3a12', emissiveIntensity: 0.25 }), geo: new SphereGeometry(0.3, 20, 16).scale(1, 1.35, 1) };
+const VEINS = { geo: mergeChunks([0, 1, 2, 3, 4].map((i) => chunk(ball(0.1), '#9c4a3a', place(Math.cos(i * 2.5) * 0.25, 0.16 + (i % 3) * 0.17, Math.sin(i * 2.5) * 0.25, [0, i, 0], [0.7, 1, 0.7])))) };
+
+const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const hold = new Vector3();
+const pole = new Vector3();
+
+/** One of the undead on screen. */
+export class Undead extends Character {
+  private act: FoeAct = 'walk';
+  /** How far into it, 0…1. */
+  private far01 = 0;
+  private lit: Object3D[] = [];
+  private egg: Group | null = null;
+  private clock = Math.random() * 20;
+  private limp = Math.random() - 0.5;
+
+  constructor(readonly kind: FoeKind, n = 0) {
+    super(foeSkin(kind === 'egg' ? 'walker' : kind, n), { shared: `${kind === 'egg' ? 'walker' : kind}${n % (LOOKS[kind === 'egg' ? 'walker' : kind].length)}` });
+    const { size } = foeById(kind);
+    const w = size * (WIDTH[kind] ?? 1);
+    if (kind === 'egg') {
+      this.egg = new Group();
+      const shell = new Mesh(EGG.geo, EGG.shell);
+      shell.position.y = 0.4;
+      const veins = new Mesh(VEINS.geo, FLESH);
+      for (const o of [shell, veins]) {
+        o.castShadow = true;
+        this.egg.add(o);
+      }
+      this.object.add(this.egg);
+      this.rig.root.visible = false;
+      return;
+    }
+    this.object.scale.set(w, size, w);
+    let eye = EYE_MATERIALS.get(kind);
+    if (!eye) EYE_MATERIALS.set(kind, (eye = new MeshBasicMaterial({ color: EYES[kind] })));
+    for (const s of [1, -1]) {
+      const o = new Mesh(EYE, eye);
+      o.position.set(s * 0.031, 0.159, LOOKS[kind][0]!.models?.head === 'skull' ? 0.106 : 0.0925);
+      this.rig.bones.head.add(o);
+      this.lit.push(o);
+    }
+    for (const [k, geo] of Object.entries(extrasOf(kind))) {
+      const o = new Mesh(geo, FLESH);
+      o.castShadow = true;
+      this.rig.bones[k as On].add(o);
+    }
+  }
+
+  /** What it's doing and for how long, in seconds. */
+  doing(act: FoeAct, t: number) {
+    this.act = act;
+    this.far01 = clamp(t / ACTS[act]);
+  }
+  override setHidden(on: boolean) {
+    if (this.egg) this.egg.visible = !on;
+    else super.setHidden(on);
+  }
+  override setFar(on: boolean) {
+    if (this.egg) return;
+    super.setFar(on);
+  }
+  override update(dt: number, p: Pose) {
+    this.clock += dt;
+    if (this.egg) {
+      this.object.position.set(p.x, p.y, p.z);
+      // It beats; broken, it goes flat.
+      const b = 1 + Math.sin(this.clock * 5) * 0.03;
+      const k = this.dead ? 0.25 : b;
+      this.egg.scale.set(2 - k * 1.0, this.egg.scale.y + (k - this.egg.scale.y) * (1 - Math.exp(-dt * 14)), 2 - k * 1.0);
+      return;
+    }
+    super.update(dt, p);
+  }
+
+  /** Both arms at a place in front of the chest, mirrored. `apart`: how far from each other. */
+  private arms(x: number, y: number, z: number, wild = 0.05) {
+    const { bones } = this.rig;
+    for (const s of [1, -1] as const) {
+      const w = this.clock * 2.3 + s * 1.4;
+      hold.set(s * x + Math.sin(w) * wild, y + Math.sin(w * 1.3 + 1) * wild + s * this.limp * wild * 2, z + Math.cos(w * 0.9) * wild);
+      reach(s === 1 ? bones.armL : bones.armR, s === 1 ? bones.forearmL : bones.forearmR, hold, RIG.arm, RIG.forearm, pole.set(s * 0.6, -1, -0.3), -1);
+      (s === 1 ? bones.handL : bones.handR).quaternion.identity();
+    }
+  }
+  protected override aim(_p: Pose, _lean: number, run: number) {
+    const { bones } = this.rig;
+    const { chest, head } = bones;
+    const k = this.far01;
+    const sway = Math.sin(this.clock * 1.9);
+    // Hunched and lopsided.
+    chest.rotation.x += this.kind === 'runner' ? 0.28 * run : 0.14;
+    chest.rotation.z = this.limp * 0.16 + sway * 0.05;
+    head.rotation.z = this.limp * 0.5 + Math.sin(this.clock * 1.3) * 0.08;
+    head.rotation.x -= 0.08;
+    /** Up during the first part, and down at once. */
+    const raise = (top: number) => (k < top ? smooth(k / top) : 1 - smooth(clamp((k - top) / 0.16)));
+    switch (this.act) {
+      case 'hit': {
+        const r = raise(0.36);
+        chest.rotation.x += k > 0.4 && k < 0.75 ? 0.3 : -0.18 * r;
+        return this.arms(mix(0.13, 0.24, r), mix(0.12, 0.62, r), mix(0.5, 0.24, r), 0.02);
+      }
+      case 'spit': {
+        const r = raise(0.5);
+        chest.rotation.x += -0.35 * r + (k > 0.55 ? 0.25 : 0);
+        head.rotation.x += -0.5 * r;
+        return this.arms(0.36, 0.05, 0.05);
+      }
+      case 'windup':
+        chest.rotation.x += 0.35 * smooth(k);
+        head.rotation.x -= 0.4 * smooth(k);
+        return this.arms(0.44, 0.1 + Math.sin(this.clock * 40) * 0.015, -0.12, 0.01);
+      case 'charge':
+        chest.rotation.x += 0.55;
+        head.rotation.x -= 0.25;
+        return this.arms(0.36, 0.02, 0.18, 0.03);
+      case 'stunned':
+        chest.rotation.x += 0.35 + Math.sin(this.clock * 3) * 0.06;
+        chest.rotation.z += Math.sin(this.clock * 2.2) * 0.14;
+        head.rotation.x += 0.45;
+        return this.arms(0.2, -0.12, 0.12, 0.03);
+      case 'lay': {
+        const r = Math.sin(k * Math.PI);
+        chest.rotation.x += 0.6 * r;
+        return this.arms(0.16, -0.05, 0.3, 0.02);
+      }
+      case 'throw': {
+        const r = raise(0.6);
+        chest.rotation.x += -0.35 * r + (k > 0.62 ? 0.3 : 0);
+        return this.arms(0.2, mix(0.3, 0.86, r), mix(0.48, 0, r), 0.01);
+      }
+      case 'slam': {
+        const r = raise(0.62);
+        chest.rotation.x += k > 0.66 ? 0.75 * (1 - smooth(clamp((k - 0.85) / 0.15))) : -0.3 * r;
+        return this.arms(0.14, mix(-0.05, 0.86, r), mix(0.4, 0.05, r), 0.01);
+      }
+      default:
+        if (this.kind === 'runner' && run > 0.4) {
+          // Clawing at the air.
+          const s = Math.sin(this.clock * 11);
+          this.arms(0.2, 0.3 + s * 0.08, 0.4, 0.1);
+        } else if (this.kind === 'bloater' || this.kind === 'armored') this.arms(0.36, 0.02, 0.16, 0.05);
+        else this.arms(0.17 + this.limp * 0.04, 0.35, 0.49, 0.04);
+    }
+  }
+  /** Only the bodies up close show their eyes. */
+  showEyes(on: boolean) {
+    for (const o of this.lit) o.visible = on;
+  }
+}
+
+// ---------- barricades ----------
+const WOOD = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+/** The barricades: they lose planks as they're hit. */
+export class WallsView {
+  readonly root = new Group();
+  private made = new Map<number, { group: Group; planks: Mesh[] }>();
+
+  update(walls: readonly Wall[]) {
+    for (const [id, w] of this.made)
+      if (!walls.some((x) => x.id === id)) {
+        w.group.removeFromParent();
+        w.planks.forEach((p) => p.geometry.dispose());
+        this.made.delete(id);
+      }
+    for (const w of walls) {
+      let v = this.made.get(w.id);
+      if (!v) this.made.set(w.id, (v = this.build(w)));
+      const left = Math.ceil((w.health / WALL.health) * 3);
+      v.planks.forEach((p, i) => (p.visible = i <= left));
+    }
+  }
+  private build(w: Wall) {
+    const group = new Group();
+    const L = w.half * 2;
+    const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, r: number, c: string) => chunk(new BoxGeometry(sx, sy, sz), c, place(x, y, z, [0, 0, r]));
+    const leg = (x: number) => [box(x, 0.44, -0.05, 0.07, 0.88, 0.06, 0.04, '#5c4630'), box(x, 0.06, 0, 0.09, 0.08, 0.5, 0, '#4b3826')];
+    const parts = [
+      [...leg(-w.half + 0.1), ...leg(w.half - 0.1)],
+      [box(0, 0.24, 0.005, L, 0.15, 0.035, 0.02, '#8a6a45')],
+      [box(0, 0.53, 0.012, L * 0.98, 0.16, 0.035, -0.035, '#7a5c3a')],
+      [box(0, 0.8, 0.004, L, 0.14, 0.035, 0.03, '#94744d')],
+    ];
+    const planks = parts.map((list) => {
+      const o = new Mesh(mergeChunks(list), WOOD);
+      o.castShadow = o.receiveShadow = true;
+      group.add(o);
+      return o;
+    });
+    group.position.set(w.x, w.y, w.z);
+    group.rotation.y = w.yaw;
+    this.root.add(group);
+    return { group, planks };
+  }
+  dispose() {
+    this.update([]);
+    this.root.removeFromParent();
+  }
+}

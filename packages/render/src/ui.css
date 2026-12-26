@@ -1,0 +1,153 @@
+:root {
+  color-scheme: dark;
+  --bg: #12171c;
+  --panel: #1a2128;
+  --raised: #242d36;
+  --line: #313c47;
+  --text: #eef2f5;
+  --dim: #9aa8b5;
+  --accent: #ffc247;
+  --accent-ink: #2a1c00;
+  --good: #3ddc84;
+  --bad: #ff5a4d;
+  font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.4;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  overscroll-behavior: none;
+}
+#app {
+  position: relative;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h3 {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--dim);
+  margin-bottom: 8px;
+}
+button,
+.button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 12px;
+}
+button,
+.button {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+button:hover:not(:disabled),
+.button:hover {
+  border-color: #51606f;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button.on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+  font-weight: 700;
+}
+.primary:hover:not(:disabled) {
+  background: #ffd074;
+  border-color: transparent;
+}
+.ghost {
+  background: rgb(26 33 40 / 0.72);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+}
+.chip i {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: #3a444e;
+  background-size: 40px;
+}
+.check {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  font-weight: 400;
+  cursor: pointer;
+}
+input[type='checkbox'] {
+  accent-color: var(--accent);
+  width: 17px;
+  height: 17px;
+  margin: 0;
+}
+input[type='range'] {
+  accent-color: var(--accent);
+  padding: 0;
+  width: 100%;
+  border: 0;
+  background: none;
+}
+.seg {
+  display: inline-flex;
+}
+.seg button {
+  border-radius: 0;
+  margin-left: -1px;
+}
+.seg button:first-child {
+  border-radius: 8px 0 0 8px;
+  margin-left: 0;
+}
+.seg button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.seg button.on {
+  position: relative;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition: none !important;
+  }
+}

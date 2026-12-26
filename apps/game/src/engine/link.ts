@@ -1,0 +1,202 @@
+import { BUILTIN_MAPS, loadMap } from '@wts/maps';
+import { PROTOCOL, SOCKET_PATH, type ClientMessage, type MatchStart, type RoomInfo, type RoomSetup, type RosterEntry, type ServerMessage, type Snapshot, type Waiter } from '@wts/net';
+import { reactive } from 'vue';
+import { character, settings } from '../settings';
+
+/** What a match on screen does with what arrives. */
+export interface Listener {
+  snapshot(s: Snapshot): void;
+  join(p: RosterEntry): void;
+  gone(id: string): void;
+}
+
+/** Address of the server: the one the page came from, unless the build says another. */
+function address(): string {
+  const other = import.meta.env.VITE_WTS_SERVER as string | undefined;
+  const base = other || location.origin;
+  return base.replace(/\/$/, '').replace(/^http/, 'ws') + SOCKET_PATH;
+}
+
+/** The connection with the server: rooms, people and messages. One for the whole game. */
+export class Link {
+  readonly state = reactive({
+    status: 'off' as 'off' | 'connecting' | 'on',
+    error: '',
+    id: '',
+    rooms: [] as RoomInfo[],
+    /** Room: '' when in none. */
+    code: '',
+    host: '',
+    people: [] as { id: string; name: string; team: 'a' | 'b' | null }[],
+    coop: false,
+    /** When the next match starts (performance.now), once this one is over. */
+    nextAt: 0,
+    /** Before the match: who's ready, and when it starts (performance.now) once everybody is. */
+    wait: null as null | { people: Waiter[]; startAt: number },
+    min: 2,
+    open: true,
+    ping: 0,
+  });
+  /** The current match, kept up to date for whoever is still loading it. */
+  start: MatchStart | null = null;
+  listener: Listener | null = null;
+  onStart: (s: MatchStart) => void = () => {};
+  /** Out of the room without asking for it. */
+  onLost: (why: string) => void = () => {};
+  private ws: WebSocket | null = null;
+  private opening: Promise<void> | null = null;
+  private timer = 0;
+
+  connect(): Promise<void> {
+    if (this.state.status === 'on') return Promise.resolve();
+    return (this.opening ??= new Promise<void>((resolve, reject) => {
+      const s = this.state;
+      s.status = 'connecting';
+      s.error = '';
+      const ws = (this.ws = new WebSocket(address()));
+      const slow = setTimeout(() => ws.close(), 8000);
+      ws.onopen = () => this.send({ t: 'hello', v: PROTOCOL, name: settings.playerName, skin: JSON.parse(JSON.stringify(character.skin)) });
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data as string) as ServerMessage;
+        if (m.t === 'welcome') {
+          clearTimeout(slow);
+          s.id = m.id;
+          s.status = 'on';
+          this.opening = null;
+          this.beat();
+          resolve();
+        } else this.receive(m);
+      };
+      ws.onclose = () => {
+        clearTimeout(slow);
+        clearInterval(this.timer);
+        if (this.ws !== ws) return;
+        const was = s.status;
+        const playing = !!s.code;
+        this.ws = null;
+        this.opening = null;
+        this.forget();
+        s.status = 'off';
+        if (was === 'connecting') {
+          s.error ||= navigator.onLine ? 'No se puede conectar con el servidor de partidas.' : 'No tienes conexión. Contra bots puedes jugar igual.';
+          reject(new Error(s.error));
+        } else if (playing) this.onLost(s.error || 'Se ha perdido la conexión con el servidor.');
+      };
+    }));
+  }
+
+  private beat() {
+    const ping = () => this.send({ t: 'ping', c: performance.now() });
+    ping();
+    clearInterval(this.timer);
+    this.timer = window.setInterval(ping, 2000);
+  }
+
+  send(m: ClientMessage) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
+  }
+
+  private receive(m: ServerMessage) {
+    const s = this.state;
+    switch (m.t) {
+      case 's':
+        if (this.listener) this.listener.snapshot(m);
+        else if (this.start) for (const e of m.e) if (e.type === 'glass') this.start.panes.push(e.id);
+        break;
+      case 'match':
+        this.start = m;
+        this.listener = null;
+        Object.assign(s, { code: m.code, host: m.host, nextAt: 0, wait: null, error: '', coop: m.setup.coop, min: m.setup.min, open: m.setup.open });
+        this.count();
+        this.onStart(m);
+        break;
+      case 'join': {
+        const list = this.start?.players;
+        if (!list) break;
+        const i = list.findIndex((p) => p.id === m.p.id);
+        if (i >= 0) list[i] = m.p;
+        else list.push(m.p);
+        this.count();
+        this.listener?.join(m.p);
+        break;
+      }
+      case 'gone':
+        if (this.start) this.start.players = this.start.players.filter((p) => p.id !== m.id);
+        this.count();
+        this.listener?.gone(m.id);
+        break;
+      case 'wait':
+        s.wait = { people: m.people, startAt: m.left === null ? 0 : performance.now() + m.left * 1000 };
+        s.people = m.people.map(({ id, name, team }) => ({ id, name, team }));
+        break;
+      case 'go':
+        s.wait = null;
+        this.count();
+        break;
+      case 'out':
+        this.forget();
+        this.onLost(m.text);
+        break;
+      case 'host':
+        s.host = m.id;
+        break;
+      case 'over':
+        s.nextAt = performance.now() + m.next * 1000;
+        break;
+      case 'rooms':
+        s.rooms = m.list;
+        break;
+      case 'pong':
+        s.ping = Math.round(performance.now() - m.c);
+        break;
+      case 'error':
+        s.error = m.text;
+        if (m.fatal) this.ws?.close();
+        break;
+    }
+  }
+  private count() {
+    if (this.state.wait) return;
+    this.state.people = (this.start?.players ?? []).filter((p) => p.human).map(({ id, name, team }) => ({ id, name, team }));
+  }
+  private forget() {
+    this.start = null;
+    this.listener = null;
+    Object.assign(this.state, { code: '', host: '', people: [], nextAt: 0, wait: null });
+  }
+
+  /** Name and clothes may have changed since the last time. */
+  private introduce() {
+    this.send({ t: 'hello', v: PROTOCOL, name: settings.playerName, skin: JSON.parse(JSON.stringify(character.skin)) });
+  }
+  async create() {
+    await this.connect();
+    this.state.error = '';
+    this.introduce();
+    this.send({ t: 'create', ...chosen() });
+  }
+  async join(code: string) {
+    await this.connect();
+    this.state.error = '';
+    this.introduce();
+    this.send({ t: 'join', code });
+  }
+  /** Another match for the same people. */
+  next() {
+    this.state.error = '';
+    this.send({ t: 'next', ...chosen() });
+  }
+  leave() {
+    this.send({ t: 'leave' });
+    this.forget();
+  }
+}
+
+/** What's chosen in the menu, for the server. Maps made in the editor travel whole. */
+function chosen(): { setup: RoomSetup; map?: unknown } {
+  const { mode, map, level, bots, allies, enemies, coop, open, min } = settings;
+  const builtin = BUILTIN_MAPS.some((m) => m.id === map);
+  return { setup: { mode, map: builtin ? map : '', level, bots, allies, enemies, coop, open, min }, ...(builtin ? {} : { map: loadMap(map) }) };
+}
+
+export const link = new Link();

@@ -1,0 +1,1591 @@
+import type { Team } from '@wts/maps';
+import { Bot, type BotLevel } from './bot';
+import { foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
+import { Horde, POINTS, type HordeState } from './horde';
+import { deliver, noSale, priceOf } from './shop';
+import { Wall, WALL, type WallRow } from './walls';
+import { modeById, ZONE_TIME, type ModeDef, type ModeId } from './modes';
+import { Rng } from './rng';
+import { spotToWorld } from './rooms';
+import type { PreparedMap } from './setup';
+import { cleanMods, permitted, weaponWith, type Loadout, type Locked } from './mods';
+import { AMMO, DRONE, STATUS, STREAK_LEVELS, streakFor, streakById, type Ammo } from './streaks';
+import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, LADDER, THROWABLES, throwableById, weaponById, type ProjectileSpec, type WeaponDef } from './weapons';
+import type { Lift } from './lifts';
+import { BODY_RADIUS, STEP, type RayHit, type Surface, type Vec3, type World } from './world';
+
+/**
+ * A match: the whole game state and its rules, advanced in fixed steps. It knows nothing about
+ * graphics, sound or input devices: it takes one `Input` per player and step, and tells what
+ * happened through `events`. The same class can run in the browser or on a server.
+ */
+export const TICK = 1 / 60;
+
+export interface Input {
+  /** Wanted movement relative to the view, -1..1. */
+  forward: number;
+  right: number;
+  yaw: number;
+  pitch: number;
+  fire: boolean;
+  ads: boolean;
+  jump: boolean;
+  crouch: boolean;
+  sprint: boolean;
+  reload: boolean;
+  grenade: boolean;
+  knife: boolean;
+  /** Uses the last reward earned by a streak. */
+  power: boolean;
+  /** While waiting to come back: don't wait any longer. */
+  respawn: boolean;
+  /** Calls a lift or, inside, goes over its floors. */
+  use: boolean;
+  /** Weapon index to switch to. */
+  slot: number | null;
+  /** Online: order number, and the match time at which the player was seeing the others. */
+  seq?: number;
+  view?: number;
+}
+export const idleInput = (): Input => ({
+  forward: 0, right: 0, yaw: 0, pitch: 0, fire: false, ads: false, jump: false, crouch: false, sprint: false, reload: false, grenade: false, knife: false, power: false, respawn: false, use: false, slot: null,
+});
+
+export interface Carried {
+  id: string;
+  mag: number;
+  reserve: number;
+  mods?: string[];
+}
+
+export interface Player extends Vec3 {
+  id: string;
+  name: string;
+  bot: Bot | null;
+  team: Team | null;
+  loadout: Loadout;
+  alive: boolean;
+  vx: number;
+  vy: number;
+  vz: number;
+  yaw: number;
+  pitch: number;
+  /** 0 standing … 1 crouched. */
+  crouch: number;
+  grounded: boolean;
+  sprinting: boolean;
+  health: number;
+  armor: number;
+  weapons: Carried[];
+  current: number;
+  /** 0 hip … 1 aiming down sights. */
+  ads: number;
+  /** Seconds left; 0 = not doing it. */
+  cooldown: number;
+  reloading: number;
+  swapping: number;
+  throwing: number;
+  /** Until the next stab may start. */
+  knife: number;
+  /** Shots left of a burst. */
+  burst: number;
+  bloom: number;
+  grenades: number;
+  /** What the grenade button throws. */
+  throwable: string;
+  /** Seconds left of each effect, who caused the harmful ones, and time to their next bite. */
+  blind: number;
+  burn: number;
+  poison: number;
+  slow: number;
+  harmBy: string | null;
+  harm: number;
+  /** Kills towards the next reward, rewards kept, and those in use. */
+  run: number;
+  bank: string[];
+  ammo: Ammo | null;
+  ammoFor: number;
+  pulse: number;
+  /** A running copy of that player, and the seconds it has left. */
+  decoyOf: string | null;
+  lasts: number;
+  /** One of the undead, and how tall it is next to a person. */
+  foe: FoeState | null;
+  size: number;
+  /** Against them: points to spend, seconds left on the ground (0: standing), how far the help has got (0…1), and getting up alone once. */
+  points: number;
+  down: number;
+  helped: number;
+  spare: boolean;
+  /** Enemy the guided missile would follow. */
+  lock: string | null;
+  /** Seconds until coming back alone; people may do it sooner (RESPAWN). */
+  respawnIn: number;
+  protectedFor: number;
+  /** Seconds since last hurt. */
+  sinceHurt: number;
+  kills: number;
+  deaths: number;
+  assists: number;
+  score: number;
+  streak: number;
+  /** Shots fired: each one's spread comes from this number, so a client can foresee it. */
+  shots: number;
+  /** Who hurt this player during this life. */
+  hurts: Map<string, { damage: number; at: number }>;
+  /** Online: inputs received and not played yet. Null: `input` is read directly. */
+  queue: Input[] | null;
+  /** Last input played, inputs it may still play, and seconds without any. */
+  ack: number;
+  credit: number;
+  starved: number;
+  stride: number;
+  input: Input;
+  prevFire: boolean;
+  prevJump: boolean;
+  prevGrenade: boolean;
+  prevPower: boolean;
+  prevUse: boolean;
+}
+
+export interface Projectile extends Vec3 {
+  id: number;
+  owner: string;
+  weapon: string;
+  spec: ProjectileSpec;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  target: string | null;
+  /** Stuck: seconds to go off, and to whom it's stuck, if anybody. */
+  fuse?: number;
+  stuck?: { player: string; x: number; y: number; z: number };
+}
+
+/** Something that acts by itself for a player. */
+export interface Gadget extends Vec3 {
+  id: number;
+  kind: 'drone';
+  owner: string;
+  yaw: number;
+  health: number;
+  left: number;
+  wait: number;
+  think: number;
+  target: string | null;
+  path: Vec3[];
+}
+
+/** Rewards that change the match for everybody. `team`: whose they are; in chaos, who suffers it. */
+export interface Weather {
+  moon: { left: number; owner: string; team: Team | null } | null;
+  chaos: { left: number; owner: string; team: Team | null } | null;
+  storm: { left: number; owner: string; team: Team | null } | null;
+}
+
+export interface PickupState extends Vec3 {
+  id: string;
+  kind: 'weapon' | 'health' | 'armor' | 'ammo';
+  weapon?: string;
+  /** Seconds until it comes back; 0 = available. */
+  backIn: number;
+}
+
+export interface ZoneState extends Vec3 {
+  index: number;
+  r: number;
+  left: number;
+  owner: Team | null;
+  contested: boolean;
+  acc: number;
+}
+
+export type GameEvent =
+  | { type: 'shot'; player: string; weapon: string; from: Vec3; traces: { to: Vec3; n: Vec3 | null; surface: Surface | 'body' | null }[] }
+  | { type: 'launch'; player: string; weapon: string; from: Vec3 }
+  | { type: 'dry'; player: string }
+  | { type: 'reload'; player: string; weapon: string; time: number }
+  | { type: 'swap'; player: string; weapon: string }
+  | { type: 'throw' | 'stab'; player: string }
+  /** A shot at somebody who has just come back and can't be hurt yet. */
+  | { type: 'block'; attacker: string; victim: string; at: Vec3 }
+  | { type: 'bounce'; at: Vec3 }
+  | { type: 'hit'; attacker: string | null; victim: string; damage: number; head: boolean; at: Vec3; killed: boolean }
+  | { type: 'kill'; killer: string | null; victim: string; weapon: string; head: boolean; dir: Vec3; assists: string[] }
+  | { type: 'explosion'; at: Vec3; radius: number; weapon: string }
+  | { type: 'flash' | 'stick'; at: Vec3 }
+  | { type: 'earned' | 'power'; player: string; streak: string }
+  | { type: 'zap'; from: Vec3; to: Vec3 }
+  /** Somebody hits a drone, or it's over. */
+  | { type: 'gadget'; attacker: string | null; at: Vec3; gone: boolean }
+  /** A decoy vanishes. */
+  | { type: 'poof'; at: Vec3 }
+  | { type: 'glass'; id: string; at: Vec3; dir: Vec3 }
+  | { type: 'prop'; id: string; at: Vec3; dir: Vec3; force: number }
+  | { type: 'step'; player: string; at: Vec3; loud: boolean }
+  | { type: 'jump' | 'land'; player: string; at: Vec3 }
+  | { type: 'spawn'; player: string }
+  | { type: 'pickup'; player: string; id: string; kind: PickupState['kind']; weapon?: string }
+  /** The undead: a round starts or ends, somebody falls or gets up, a boss announces something or hits the ground. */
+  | { type: 'round'; round: number; boss: FoeKind | null }
+  | { type: 'cleared'; round: number }
+  | { type: 'down'; player: string; by: FoeKind | null }
+  | { type: 'up'; player: string; by: string | null }
+  | { type: 'bought'; player: string; item: string }
+  | { type: 'roar'; player: string; at: Vec3 }
+  | { type: 'slam'; at: Vec3; radius: number }
+  | { type: 'wall'; at: Vec3; gone: boolean }
+  | { type: 'zone'; index: number }
+  /** The doors of a lift open, or close to leave. */
+  | { type: 'lift'; at: Vec3; arrives: boolean }
+  | { type: 'end' };
+
+export const HEIGHT = { stand: 1.8, crouch: 1.18 };
+const EYE = { stand: 1.65, crouch: 1.03 };
+const SPEED = { run: 4.9, sprint: 6.6, crouch: 2.3, ads: 0.62, crawl: 0.9 };
+const GRAVITY = 16;
+const JUMP = 5.5;
+const REGEN = { delay: 6, rate: 14 };
+/** Seconds to come back: alone, and the least for whoever asks. Bots take something in between, or matches would be empty. */
+export const RESPAWN = { auto: 10, least: 3, bots: [3, 6], dummies: 1.5 } as const;
+/** Seconds without taking damage after coming back, unless one attacks. */
+const PROTECTED = 1.5;
+const PICKUP_BACK = { weapon: 30, health: 20, armor: 30, ammo: 20 };
+export const MAX_ARMOR = 100;
+/** An assist: at least this damage, in the last seconds of the victim. */
+const ASSIST = { damage: 20, time: 10 };
+/** Online: how far back a shot may look for its target, seconds. */
+const REWIND = 0.35;
+const MAX_QUEUE = 30;
+/** How far bots hear a shot, metres. */
+const EARSHOT = 28;
+const MOON = 0.35;
+const STORM: ProjectileSpec = { speed: 26, gravity: 0, radius: 2.4, damage: 55, life: 4 };
+const DECOYS = 3;
+/** Kills that don't count for the next reward: they come from one. */
+const BY_REWARD = new Set(['drone', 'storm', 'burn', 'poison', 'chaos']);
+
+/** How whatever flies under that name behaves. */
+export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : (throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
+
+const tall = (crouch: number) => HEIGHT.stand + (HEIGHT.crouch - HEIGHT.stand) * crouch;
+export const heightOf = (p: { crouch: number; size?: number }) => tall(p.crouch) * (p.size ?? 1);
+export const eyeOf = (p: { crouch: number; size?: number }) => (EYE.stand + (EYE.crouch - EYE.stand) * p.crouch) * (p.size ?? 1);
+export const forwardOf = (yaw: number, pitch: number): Vec3 => ({
+  x: -Math.sin(yaw) * Math.cos(pitch),
+  y: Math.sin(pitch),
+  z: -Math.cos(yaw) * Math.cos(pitch),
+});
+
+export interface MatchOptions {
+  mode: ModeId;
+  seed?: number;
+  scoreLimit?: number;
+  timeLimit?: number;
+  /** A client's copy of a match played on a server: it foresees movement and shots, but decides nothing. */
+  replica?: boolean;
+  /** What nobody may use (see Locked). */
+  locked?: Iterable<string>;
+}
+
+export class Match {
+  readonly mode: ModeDef;
+  readonly world: World;
+  readonly players: Player[] = [];
+  readonly projectiles: Projectile[] = [];
+  readonly gadgets: Gadget[] = [];
+  readonly weather: Weather = { moon: null, chaos: null, storm: null };
+  readonly locked: Locked;
+  readonly pickups: PickupState[];
+  readonly teamScore: Record<Team, number> = { a: 0, b: 0 };
+  zone: ZoneState | null = null;
+  /** Against the undead: how it's going, who runs it (not on a client's copy) and the barricades. */
+  horde: HordeState | null = null;
+  readonly brain: Horde | null = null;
+  readonly walls: Wall[] = [];
+  readonly zoneCount: number;
+  time = 0;
+  over = false;
+  readonly scoreLimit: number;
+  readonly timeLimit: number;
+  /** What happened since the last drain(). */
+  events: GameEvent[] = [];
+  readonly rng: Rng;
+  readonly seed: number;
+  readonly replica: boolean;
+  /** Where everybody was, for the shots of players with latency. */
+  private past: { time: number; at: Map<string, Vec3 & { crouch: number; size: number }> }[] = [];
+  private byId = new Map<string, Player>();
+  private nextProjectile = 1;
+  private spawns: { at: Vec3; yaw: number; team?: Team }[];
+
+  constructor(
+    readonly prepared: PreparedMap,
+    opts: MatchOptions,
+  ) {
+    const { map, world, nav } = prepared;
+    this.world = world;
+    this.mode = modeById(opts.mode);
+    this.scoreLimit = opts.scoreLimit ?? this.mode.scoreLimit;
+    this.timeLimit = opts.timeLimit ?? this.mode.timeLimit;
+    this.seed = opts.seed ?? 1;
+    this.replica = !!opts.replica;
+    this.locked = new Set(opts.locked);
+    this.rng = new Rng(this.seed);
+    const at = (s: { p: [number, number]; level: string | null }) => spotToWorld(map.plan, s);
+    const usable = map.spawns.filter((s) => nav.reachable(at(s)));
+    this.spawns = usable.map((s) => {
+      const n = nav.nodes[nav.nearest(at(s), 0.7)]!;
+      return { at: { ...n }, yaw: s.yaw, team: s.team };
+    });
+    if (!this.spawns.length) this.spawns = nav.mainNodes.filter((_, i) => i % 97 === 0).map((i) => ({ at: { ...nav.nodes[i]! }, yaw: 0 }));
+    this.pickups = this.mode.pickups ? map.pickups.filter((p) => !p.weapon || (!this.locked.has(p.weapon) && !this.mode.coop)).map((p) => ({ id: p.id, kind: p.kind, weapon: p.weapon, backIn: 0, ...at(p) })) : [];
+    this.zoneCount = map.zones.length;
+    if (this.mode.id === 'zone' && map.zones.length) this.nextZone(ZONE_TIME);
+    if (this.mode.coop) {
+      if (!this.replica) this.brain = new Horde(this);
+      this.horde = this.brain?.state ?? { round: 0, phase: 'break', left: 0, foes: 0 };
+    }
+  }
+
+  // ---------- players ----------
+  add(o: { id: string; name: string; bot?: BotLevel | 'dummy'; team?: Team; loadout: Loadout }): Player {
+    let team: Team | null = null;
+    if (this.mode.teams) {
+      const n = (t: Team) => this.players.filter((p) => p.team === t && !p.decoyOf).length;
+      team = o.team ?? (n('a') <= n('b') ? 'a' : 'b');
+    }
+    const p = this.create(o.id, o.name, team, o.loadout);
+    if (o.bot) p.bot = new Bot(this, p, o.bot);
+    if (this.horde) p.points = POINTS.start + POINTS.late * Math.max(0, this.horde.round - 1);
+    this.spawn(p);
+    return p;
+  }
+
+  private create(id: string, name: string, team: Team | null, loadout: Loadout): Player {
+    const p: Player = {
+      id, name, bot: null, team, loadout, alive: false,
+      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, grounded: true, sprinting: false,
+      health: 100, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
+      foe: null, size: 1, points: 0, down: 0, helped: 0, spare: false,
+      blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, pulse: 0, decoyOf: null, lasts: 0,
+      respawnIn: 0, protectedFor: 0, sinceHurt: 99, kills: 0, deaths: 0, assists: 0, score: 0, streak: 0, stride: 0,
+      shots: 0, hurts: new Map(), queue: null, ack: 0, credit: 0, starved: 0,
+      input: idleInput(), prevFire: false, prevJump: false, prevGrenade: false, prevPower: false, prevUse: false,
+    };
+    this.players.push(p);
+    this.byId.set(id, p);
+    return p;
+  }
+
+  /** A running copy of somebody. On a client, `id` comes from the server. */
+  addDecoy(owner: Player, id = `${owner.id}~${this.nextProjectile++}`): Player {
+    const p = this.create(id, owner.name, owner.team, owner.loadout);
+    const a = this.rng.next() * Math.PI * 2;
+    const at = this.world.resolve(owner.x + Math.cos(a) * 0.6, owner.z + Math.sin(a) * 0.6, owner.y + STEP, owner.y + HEIGHT.stand);
+    Object.assign(p, { decoyOf: owner.id, lasts: streakById('decoys')!.time, alive: true, x: at.x, y: owner.y, z: at.z, yaw: a, input: { ...idleInput(), yaw: a } });
+    p.weapons = owner.weapons.filter(Boolean).slice(0, 1).map((w) => ({ ...w }));
+    if (!this.replica) {
+      p.bot = new Bot(this, p, 'decoy');
+      p.bot.reset();
+    }
+    return p;
+  }
+  /** One of the undead, without a place yet. */
+  addFoe(id: string, kind: FoeKind): Player {
+    const d = foeById(kind);
+    const p = this.create(id, d.name, null, { primary: 'rifle', secondary: 'pistol' });
+    p.foe = {
+      kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, from: { x: 0, z: 0 },
+      best: Infinity, idle: 0, hatch: 0, killer: null,
+    };
+    Object.assign(p, { alive: true, size: d.size, health: d.health });
+    p.weapons = [fresh('pistol')];
+    return p;
+  }
+  /** Those who really play. */
+  get people(): Player[] {
+    return this.players.filter((p) => !p.decoyOf && !p.foe);
+  }
+
+  /** Takes a player out of the match. */
+  remove(id: string) {
+    const p = this.byId.get(id);
+    if (!p) return;
+    p.alive = false;
+    for (const d of this.players) if (d.decoyOf === id) d.lasts = 0;
+    this.byId.delete(id);
+    this.players.splice(this.players.indexOf(p), 1);
+  }
+
+  player(id: string | null | undefined): Player | undefined {
+    return id ? this.byId.get(id) : undefined;
+  }
+
+  enemies(a: Player, b: Player) {
+    if (a === b || (a.decoyOf ?? a.id) === (b.decoyOf ?? b.id)) return false;
+    if (this.mode.coop) return !a.foe !== !b.foe;
+    // In the chaos, one side can't tell who's who.
+    return !this.mode.teams || a.team !== b.team || (!!this.weather.chaos && this.weather.chaos.team === a.team);
+  }
+
+  spawn(p: Player) {
+    const own = this.spawns.filter((s) => this.mode.teams && s.team === p.team);
+    // Team spawns count while the match starts; later the safest point anywhere wins.
+    const list = this.time < 1 && own.length ? own : this.spawns;
+    let best = list[0]!;
+    let bestScore = -Infinity;
+    for (const s of list) {
+      let score = this.rng.next() * 2;
+      for (const q of this.players) {
+        if (q === p || !q.alive) continue;
+        const d = Math.hypot(q.x - s.at.x, q.z - s.at.z) + Math.abs(q.y - s.at.y) * 2;
+        if (d < 1) score -= 60;
+        if (!this.enemies(p, q)) score += this.mode.coop ? -d * 0.5 : Math.max(0, 8 - d) * 0.2;
+        else {
+          score -= Math.max(0, 12 - d) * 2;
+          if (d < 30 && this.world.sees(eyeAt(q), { x: s.at.x, y: s.at.y + 1.4, z: s.at.z })) score -= 12;
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = s;
+      }
+    }
+    Object.assign(p, {
+      alive: true, ...best.at, vx: 0, vy: 0, vz: 0, yaw: best.yaw, pitch: 0, crouch: 0, grounded: true,
+      health: 100, armor: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, lock: null,
+      blind: 0, burn: 0, poison: 0, slow: 0, harm: 0, run: 0, ammo: null, ammoFor: 0, pulse: 0, down: 0, helped: 0, protectedFor: PROTECTED, sinceHurt: 99, streak: 0,
+    });
+    p.hurts.clear();
+    p.input = { ...idleInput(), yaw: best.yaw };
+    const l = p.loadout;
+    if (this.mode.loadout === 'ladder') this.give(p, [LADDER[Math.min(LADDER.length - 1, Math.max(0, p.score))]!]);
+    else if (this.mode.loadout === 'shop') {
+      // One starts with little and keeps what one has bought.
+      if (!p.weapons.length) this.give(p, [permitted(l.secondary, this.locked)]);
+    } else this.give(p, [l.primary, l.secondary].map((id) => permitted(id, this.locked)), l.mods);
+    const allowed = THROWABLES.filter((t) => !this.locked.has(t.id));
+    p.throwable = (allowed.find((t) => t.id === l.throwable) ?? allowed[0])?.id ?? GRENADE;
+    p.grenades = this.mode.loadout !== 'ladder' && allowed.length ? 2 : 0;
+    p.bot?.reset();
+    this.events.push({ type: 'spawn', player: p.id });
+  }
+
+  /** Replaces what a player carries. */
+  give(p: Player, ids: string[], mods: Loadout['mods'] = {}) {
+    p.weapons = ids.map((id) => fresh(id, cleanMods(id, mods[id], this.locked)));
+    p.current = 0;
+    p.reloading = 0;
+    p.swapping = 0.35;
+  }
+
+  weapon(p: Player): { def: WeaponDef; state: Carried } {
+    const state = p.weapons[p.current]!;
+    return { def: weaponWith(state.id, state.mods), state };
+  }
+
+  /** Takes and clears the pending events. */
+  drain(): GameEvent[] {
+    const e = this.events;
+    this.events = [];
+    return e;
+  }
+
+  // ---------- step ----------
+  step(dt = TICK) {
+    if (this.over) return;
+    this.time += dt;
+    this.runLifts();
+    for (const p of this.players) {
+      if (p.decoyOf && (!p.alive || (p.lasts -= dt) <= 0)) {
+        this.vanish(p);
+        continue;
+      }
+      if (p.foe) {
+        if (!p.alive) {
+          if (!this.brain || this.brain.remains(p, dt)) this.gone.push(p.id);
+          continue;
+        }
+        this.suffer(p, dt);
+        if (!p.alive || !this.brain) continue;
+        this.brain.heal(p, dt);
+        this.brain.think(p, dt);
+        if (p.alive && p.foe.kind !== 'egg') this.move(p, dt);
+        continue;
+      }
+      if (!p.alive) {
+        if (p.queue?.length) {
+          p.ack = p.queue[p.queue.length - 1]!.seq ?? p.ack;
+          p.input.respawn ||= p.queue.some((i) => i.respawn);
+          p.queue.length = 0;
+        }
+        p.respawnIn -= dt;
+        if (p.respawnIn <= 0 || (p.input.respawn && p.respawnIn <= RESPAWN.auto - RESPAWN.least)) this.spawn(p);
+        continue;
+      }
+      if (p.bot) p.input = p.bot.think(dt);
+      p.sinceHurt += dt;
+      p.protectedFor = Math.max(0, p.protectedFor - dt);
+      this.suffer(p, dt);
+      if (!p.alive) continue;
+      if (p.sinceHurt > REGEN.delay && p.health < 100 && p.poison <= 0 && p.down <= 0) p.health = Math.min(100, p.health + REGEN.rate * dt);
+      if (!p.queue) this.act(p, dt);
+      else
+        for (const i of this.takeInputs(p, p.queue, dt)) {
+          p.input = i;
+          this.act(p, dt);
+        }
+      if (p.alive && !p.decoyOf && p.down <= 0) this.collect(p);
+    }
+    for (const id of this.gone.splice(0)) this.remove(id);
+    for (const p of this.players.filter((q) => q.decoyOf && !q.alive)) this.remove(p.id);
+    this.remember();
+    for (const u of this.pickups) if (u.backIn > 0) u.backIn = Math.max(0, u.backIn - dt);
+    this.stepProjectiles(dt);
+    this.stepGadgets(dt);
+    this.stepWeather(dt);
+    this.mode.tick?.(this, dt);
+    this.brain?.tick(dt);
+    this.checkEnd();
+  }
+
+  /** Foes to be taken away at the end of the step. */
+  private gone: string[] = [];
+
+  /** Lifts decide and move, with everything that's in them. */
+  private runLifts() {
+    const { lifts } = this.world;
+    if (!lifts.length) return;
+    const bodies = this.players.filter((p) => p.alive);
+    for (const l of lifts) {
+      const what = l.run(this.time, bodies);
+      if (what) this.events.push({ type: 'lift', at: { x: l.x, y: l.y + 1.5, z: l.z }, arrives: what === 'arrives' });
+    }
+    this.moveLifts(this.time, bodies);
+  }
+  /** Puts the lifts where they are at a moment, taking those bodies along. */
+  moveLifts(time: number, riders: readonly Player[] = []) {
+    for (const l of this.world.lifts) {
+      const inside = [...riders, ...(riders.length && !this.replica ? this.projectiles : [])].filter((p) => l.holds(p));
+      l.place(time);
+      const dy = l.y - l.last;
+      if (dy) for (const p of inside) p.y += dy;
+    }
+  }
+  /** The lift a player can use from where it is. */
+  liftBy(p: Vec3): { lift: Lift; inside: boolean; floor: number } | null {
+    for (const lift of this.world.lifts) {
+      if (lift.holds(p)) return { lift, inside: true, floor: lift.state.at };
+      const floor = lift.callableFrom(p);
+      if (floor !== null) return { lift, inside: false, floor };
+    }
+    return null;
+  }
+
+  /** What a player does by itself in one step. */
+  private act(p: Player, dt: number) {
+    // On the ground one crawls and shoots, and that's all.
+    if (p.down > 0) p.input = { ...p.input, crouch: true, jump: false, sprint: false, ads: false, grenade: false, knife: false, power: false, use: false };
+    if (p.input.use && !p.prevUse && !this.replica) this.liftBy(p)?.lift.press(p, this.time);
+    p.prevUse = p.input.use;
+    if (p.alive) this.move(p, dt);
+    if (p.alive) this.arm(p, dt);
+  }
+
+  /**
+   * Inputs of an online player to play in this step: usually one; two to catch up after a hiccup of
+   * the network; none while they don't arrive. Never more than time has gone by.
+   */
+  private takeInputs(p: Player, q: Input[], dt: number): Input[] {
+    p.credit = Math.min(MAX_QUEUE, p.credit + 1);
+    if (!q.length) {
+      p.starved += dt;
+      if (p.starved < 0.25) return [];
+      p.credit = Math.max(0, p.credit - 1);
+      return [{ ...idleInput(), yaw: p.yaw, pitch: p.pitch, crouch: p.input.crouch }];
+    }
+    p.starved = 0;
+    if (q.length > MAX_QUEUE) q.splice(0, q.length - MAX_QUEUE);
+    const out = q.splice(0, Math.min(q.length > 4 ? 2 : 1, p.credit));
+    p.credit -= out.length;
+    if (out.length) p.ack = out[out.length - 1]!.seq ?? p.ack;
+    return out;
+  }
+
+  /** On a replica: plays an input of the own player ahead of the server. Returns what it would cause. */
+  predict(p: Player, input: Input): GameEvent[] {
+    const pending = this.events;
+    this.events = [];
+    p.input = input;
+    this.act(p, TICK);
+    const out = this.events;
+    this.events = pending;
+    return out;
+  }
+
+  private remember() {
+    if (!this.players.some((p) => p.queue)) return;
+    this.past.push({ time: this.time, at: new Map(this.players.filter((p) => p.alive).map((p) => [p.id, { x: p.x, y: p.y, z: p.z, crouch: p.crouch, size: p.size }])) });
+    while (this.past[0]!.time < this.time - REWIND - 0.1) this.past.shift();
+  }
+
+  /** Body of a player as somebody saw it at `view`. */
+  private seenAt(q: Player, view: number): Vec3 & { crouch: number; size: number } {
+    // Whoever rides a lift is drawn on its floor, which every client knows for the present moment.
+    if (this.world.lifts.some((l) => l.y !== l.last && l.holds(q))) return q;
+    const t = Math.max(view, this.time - REWIND);
+    for (let i = this.past.length - 1; i > 0; i--) {
+      const [a, b] = [this.past[i - 1]!, this.past[i]!];
+      if (a.time > t) continue;
+      const p = a.at.get(q.id);
+      const n = b.at.get(q.id);
+      // Just come back to life, or beyond what's known.
+      if (!p || !n || t > b.time || Math.hypot(p.x - n.x, p.z - n.z) > 1) break;
+      const k = (t - a.time) / Math.max(1e-6, b.time - a.time);
+      return { x: p.x + (n.x - p.x) * k, y: p.y + (n.y - p.y) * k, z: p.z + (n.z - p.z) * k, crouch: p.crouch + (n.crouch - p.crouch) * k, size: q.size };
+    }
+    return q;
+  }
+
+  private checkEnd() {
+    const top = this.mode.teams ? Math.max(this.teamScore.a, this.teamScore.b) : Math.max(...this.players.map((p) => p.score), 0);
+    if ((this.scoreLimit && top >= this.scoreLimit) || (this.timeLimit && this.time >= this.timeLimit)) this.finish();
+  }
+  finish() {
+    if (this.over) return;
+    this.over = true;
+    this.events.push({ type: 'end' });
+  }
+
+  /** Players from first to last. */
+  ranking(): Player[] {
+    return this.people.sort((a, b) => b.score - a.score || b.kills - a.kills || b.assists - a.assists || a.deaths - b.deaths);
+  }
+
+  /** Winning team or player ids; empty on a draw. */
+  winners(): string[] {
+    if (this.mode.coop) return [];
+    if (this.mode.teams) {
+      const { a, b } = this.teamScore;
+      if (a === b) return [];
+      return this.players.filter((p) => p.team === (a > b ? 'a' : 'b')).map((p) => p.id);
+    }
+    const [first, second] = this.ranking();
+    if (!first || (second && second.score === first.score)) return [];
+    return [first.id];
+  }
+
+  nextZone(seconds: number) {
+    const zones = this.prepared.map.zones;
+    if (!zones.length) return;
+    const index = this.zone ? (this.zone.index + 1) % zones.length : 0;
+    const z = zones[index]!;
+    this.zone = { index, ...spotToWorld(this.prepared.map.plan, z), r: z.r, left: seconds, owner: null, contested: false, acc: 0 };
+    this.events.push({ type: 'zone', index });
+  }
+
+  // ---------- movement ----------
+  private move(p: Player, dt: number) {
+    const i = p.input;
+    const w = this.world;
+    p.yaw = i.yaw;
+    p.pitch = Math.max(-1.5, Math.min(1.5, i.pitch));
+    const { def } = this.weapon(p);
+
+    // Stand up only where there's room.
+    let want = i.crouch ? 1 : 0;
+    if (!want && p.crouch > 0 && w.ceilingHeight(p.x, p.z, p.y + 0.9) < p.y + HEIGHT.stand) want = 1;
+    p.crouch += Math.max(-dt * 7, Math.min(dt * 7, want - p.crouch));
+
+    let f = i.forward;
+    let r = i.right;
+    const mag = Math.hypot(f, r);
+    if (mag > 1) {
+      f /= mag;
+      r /= mag;
+    }
+    p.sprinting = i.sprint && f > 0.4 && p.crouch < 0.5 && !i.ads && !i.fire && p.throwing <= 0;
+    let speed = p.sprinting ? SPEED.sprint : SPEED.run + (SPEED.crouch - SPEED.run) * p.crouch;
+    if (p.down > 0) speed = SPEED.crawl;
+    if (p.foe) speed = p.foe.speed;
+    else speed *= def.mobility * (1 + (SPEED.ads - 1) * p.ads);
+    if (p.slow > 0 && !(p.foe && foeById(p.foe.kind).boss)) speed *= STATUS.slow;
+    const sin = Math.sin(p.yaw);
+    const cos = Math.cos(p.yaw);
+    const tx = (-sin * f + cos * r) * speed;
+    const tz = (-cos * f - sin * r) * speed;
+    const k = 1 - Math.exp(-dt * (p.grounded ? 14 : 3));
+    p.vx += (tx - p.vx) * k;
+    p.vz += (tz - p.vz) * k;
+
+    if (i.jump && !p.prevJump && p.grounded && p.crouch < 0.7) {
+      p.vy = JUMP;
+      p.grounded = false;
+      this.events.push({ type: 'jump', player: p.id, at: pos(p) });
+    }
+    p.prevJump = i.jump;
+
+    // Horizontal, in short steps so nothing thin is skipped.
+    // (The tall ones stoop to go through the doors.)
+    const height = tall(p.crouch);
+    const n = Math.max(1, Math.ceil((Math.hypot(p.vx, p.vz) * dt) / 0.1));
+    const step = p.grounded ? STEP : 0.25;
+    for (let s = 0; s < n; s++) {
+      const x0 = p.x;
+      const z0 = p.z;
+      const q = w.resolve(x0 + (p.vx * dt) / n, z0 + (p.vz * dt) / n, p.y + step, p.y + height - 0.02);
+      p.x = q.x;
+      p.z = q.z;
+      if (p.grounded) {
+        // Follow steps and slopes, up or down.
+        const g = w.groundHeight(p.x, p.z, p.y + STEP);
+        if (g > p.y - STEP) p.y = g > p.y + 0.02 && w.ceilingHeight(p.x, p.z, p.y + 0.9) < g + height ? ((p.x = x0), (p.z = z0), p.y) : g;
+        else p.grounded = false;
+      }
+    }
+
+    if (!p.grounded) {
+      p.vy -= GRAVITY * (this.weather.moon ? MOON : 1) * dt;
+      let y = p.y + p.vy * dt;
+      if (p.vy > 0) {
+        const c = w.ceilingHeight(p.x, p.z, p.y + height - 0.3);
+        // Under a low ceiling the legs tuck in, so a jump still reaches the top of a crate.
+        if (y + height > c) p.crouch = Math.min(1, Math.max(p.crouch, (HEIGHT.stand - (c - y)) / (HEIGHT.stand - HEIGHT.crouch)));
+        const tucked = tall(p.crouch);
+        if (y + tucked > c + 1e-6) {
+          y = Math.max(p.y - 0.05, c - tucked);
+          p.vy = 0;
+        }
+      } else {
+        const g = w.groundHeight(p.x, p.z, p.y + 0.25);
+        if (y <= g) {
+          y = g;
+          p.grounded = true;
+          if (p.vy < -4 && !p.foe) this.events.push({ type: 'land', player: p.id, at: pos(p) });
+          const fall = -p.vy - 9.5;
+          p.vy = 0;
+          if (fall > 0 && !p.foe) {
+            p.y = y;
+            this.damage(null, p, fall * 14, 'fall', false, pos(p), { x: 0, y: -1, z: 0 });
+          }
+        }
+      }
+      p.y = y;
+    } else {
+      p.vy = 0;
+      const v = Math.hypot(p.vx, p.vz);
+      p.stride += v * dt;
+      if (p.stride > (p.sprinting ? 2.3 : 1.75)) {
+        p.stride = 0;
+        if (v > 1 && !p.foe) this.events.push({ type: 'step', player: p.id, at: pos(p), loud: v > 3.2 });
+      }
+    }
+    // Bodies don't overlap.
+    for (const q of this.players) {
+      if (q === p || !q.alive || Math.abs(q.y - p.y) > 1.5) continue;
+      const dx = p.x - q.x;
+      const dz = p.z - q.z;
+      const d = Math.hypot(dx, dz);
+      const min = BODY_RADIUS * 2;
+      if (d >= min) continue;
+      const push = Math.min(min - d, dt * 3);
+      const [ux, uz] = d > 1e-4 ? [dx / d, dz / d] : [1, 0];
+      const r2 = w.resolve(p.x + ux * push, p.z + uz * push, p.y + STEP, p.y + height - 0.02);
+      p.x = r2.x;
+      p.z = r2.z;
+    }
+  }
+
+  // ---------- weapons ----------
+  private arm(p: Player, dt: number) {
+    const i = p.input;
+    // What's left over of a step counts for the next shot, so that fast weapons keep their rate.
+    p.cooldown = Math.max(-dt, p.cooldown - dt);
+    p.swapping = Math.max(0, p.swapping - dt);
+    const [soon, free] = [KNIFE_SPEC.every - KNIFE_SPEC.strike, KNIFE_SPEC.every - KNIFE_SPEC.busy];
+    const blade = p.knife;
+    p.knife = Math.max(0, p.knife - dt);
+    if (blade > soon && p.knife <= soon) this.stab(p);
+    else if (i.knife && p.knife <= 0 && p.throwing <= 0) {
+      p.knife = KNIFE_SPEC.every;
+      p.reloading = 0;
+      p.protectedFor = 0;
+      this.events.push({ type: 'stab', player: p.id });
+    }
+    p.bloom *= Math.exp(-dt * 5);
+
+    if (i.slot !== null && i.slot !== p.current && p.weapons[i.slot] && p.throwing <= 0) {
+      p.current = i.slot;
+      p.reloading = 0;
+      p.swapping = 0.45;
+      p.cooldown = p.burst = 0;
+      p.bloom = 0;
+      this.events.push({ type: 'swap', player: p.id, weapon: p.weapons[p.current]!.id });
+    }
+    const { def, state } = this.weapon(p);
+    const stabbing = p.knife > free;
+    const busy = p.swapping > 0 || p.throwing > 0 || stabbing;
+    const aiming = i.ads && !busy && (p.reloading <= 0 || !!def.shellByShell);
+    p.ads += Math.max(-dt / def.adsTime, Math.min(dt / def.adsTime, (aiming ? 1 : 0) - p.ads));
+    p.lock = def.projectile?.homing && p.ads > 0.6 ? this.findLock(p) : null;
+
+    // Hand grenade.
+    if (p.throwing > 0) {
+      const before = p.throwing;
+      p.throwing = Math.max(0, p.throwing - dt);
+      if (before > 0.3 && p.throwing <= 0.3) this.throwGrenade(p);
+    } else if (i.grenade && !p.prevGrenade && p.grenades > 0 && p.swapping <= 0 && !stabbing) {
+      p.throwing = 0.6;
+      p.reloading = 0;
+      if (!this.mode.infiniteAmmo) p.grenades--;
+      this.events.push({ type: 'throw', player: p.id });
+    }
+    p.prevGrenade = i.grenade;
+    if (i.power && !p.prevPower && !this.replica) this.usePower(p);
+    p.prevPower = i.power;
+
+    // Reload.
+    const wantsFire = i.fire && (def.auto || !p.prevFire);
+    if (p.reloading > 0) {
+      p.reloading -= dt;
+      if (def.shellByShell && wantsFire && state.mag > 0) p.reloading = 0;
+      else if (p.reloading <= 0) {
+        p.reloading = 0;
+        const n = Math.min(def.shellByShell ? 1 : def.mag - state.mag, this.mode.infiniteAmmo ? Infinity : state.reserve);
+        state.mag += n;
+        if (!this.mode.infiniteAmmo) state.reserve -= n;
+        if (def.shellByShell && state.mag < def.mag && (this.mode.infiniteAmmo || state.reserve > 0)) this.startReload(p, def);
+      }
+    } else if (!busy && p.cooldown <= 0 && state.mag < def.mag && (i.reload || state.mag === 0) && (state.reserve > 0 || this.mode.infiniteAmmo)) {
+      this.startReload(p, def);
+    }
+
+    if (busy || p.reloading > 0 || state.mag <= 0) p.burst = 0;
+    if ((wantsFire || p.burst > 0) && !busy && p.reloading <= 0 && p.cooldown <= 0) {
+      if (state.mag > 0) {
+        this.fire(p, def, state);
+        if (def.burst) {
+          p.burst = p.burst > 0 ? p.burst - 1 : def.burst.shots - 1;
+          if (!p.burst) p.cooldown = def.burst.pause;
+        }
+      } else if (!p.prevFire) this.events.push({ type: 'dry', player: p.id });
+    }
+    p.prevFire = i.fire;
+  }
+
+  private startReload(p: Player, def: WeaponDef) {
+    p.reloading = def.reload;
+    this.events.push({ type: 'reload', player: p.id, weapon: def.id, time: def.reload });
+  }
+
+  /** Current half angle of the shot cone. */
+  spreadOf(p: Player): number {
+    const { def } = this.weapon(p);
+    const v = Math.hypot(p.vx, p.vz) / SPEED.run;
+    const { moon } = this.weather;
+    // In low gravity only whoever caused it, and their team, shoot well in the air.
+    const air = p.grounded ? 0 : !moon ? 1 : moon.owner === p.id || (moon.team && moon.team === p.team) ? 0 : 1.6;
+    const hip = def.spread * (1 + v * 0.7 + air * 1.4 - p.crouch * 0.3);
+    const aim = def.adsSpread * (1 + v * 1.2 + air * 4 - p.crouch * 0.25);
+    return hip + (aim - hip) * p.ads + p.bloom * (1 - p.ads * 0.55);
+  }
+
+  private aimRay(p: Player, spread: number, rng: Rng): Vec3 {
+    const a = rng.next() * Math.PI * 2;
+    // Denser towards the centre.
+    const r = spread * Math.sqrt(rng.next()) * (0.5 + 0.5 * rng.next());
+    return forwardOf(p.yaw + (Math.cos(a) * r) / Math.max(0.2, Math.cos(p.pitch)), p.pitch + Math.sin(a) * r);
+  }
+
+  private fire(p: Player, def: WeaponDef, state: Carried) {
+    state.mag--;
+    p.cooldown += 1 / def.rate;
+    p.protectedFor = 0;
+    if (!def.silenced) for (const q of this.players) if (q.bot && q.alive && this.enemies(q, p) && Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < EARSHOT) q.bot.hears(p);
+    const from = eyeAt(p);
+    const rng = new Rng(textHash(p.id) ^ Math.imul(this.seed + ++p.shots, 0x9e3779b1));
+    if (def.projectile) {
+      this.launch(p, def.id, def.projectile, this.aimRay(p, this.spreadOf(p), rng), 0.5, p.lock);
+      this.events.push({ type: 'launch', player: p.id, weapon: def.id, from });
+    } else {
+      const traces: Extract<GameEvent, { type: 'shot' }>['traces'] = [];
+      const spread = this.spreadOf(p);
+      const hurt = new Map<Player, { dmg: number; head: boolean; at: Vec3; dir: Vec3 }>();
+      for (let n = 0; n < def.pellets; n++) {
+        const d = this.aimRay(p, spread, rng);
+        const t = this.trace(p, from, d, 200, 1);
+        if (t.victim) {
+          const base = damageAt(def, t.t) * (t.part === 'head' ? def.headshot : t.part === 'legs' ? 0.8 : 1);
+          const h = hurt.get(t.victim);
+          if (h) {
+            h.dmg += base;
+            h.head ||= t.part === 'head';
+          } else hurt.set(t.victim, { dmg: base, head: t.part === 'head', at: t.to, dir: d });
+        } else if (t.gadget) this.hitGadget(p, t.gadget, damageAt(def, t.t), t.to);
+        traces.push({ to: t.to, n: t.hit?.n ?? null, surface: t.victim ? 'body' : (t.hit?.surface ?? null) });
+      }
+      this.events.push({ type: 'shot', player: p.id, weapon: def.id, from, traces });
+      for (const [v, h] of hurt) {
+        this.damage(p, v, h.dmg, def.id, h.head, h.at, h.dir);
+        this.taint(p, v);
+      }
+    }
+    p.bloom = Math.min(0.12, p.bloom + def.bloom);
+  }
+
+  /** The blow of the knife: whoever is closest in front, unless there's something solid in between. */
+  private stab(p: Player) {
+    if (this.replica) return;
+    const from = eyeAt(p);
+    const view = p.queue ? p.input.view : undefined;
+    let best: { t: number; player: Player; d: Vec3 } | null = null;
+    for (const yaw of [0, 0.16, -0.16, 0.32, -0.32])
+      for (const pitch of [0, -0.25, -0.5, 0.2]) {
+        const d = forwardOf(p.yaw + yaw, Math.max(-1.5, Math.min(1.5, p.pitch + pitch)));
+        const h = this.hitBody(p, from, d, best?.t ?? KNIFE_SPEC.reach, view);
+        if (h && !this.world.raycast(from, d, h.t, 'shot', (b) => !!b.loose)) best = { t: h.t, player: h.player, d };
+      }
+    if (best) this.damage(p, best.player, KNIFE_SPEC.damage, KNIFE, false, along(from, best.d, best.t), best.d);
+    // Nobody there: it still breaks a window.
+    else this.trace(p, from, forwardOf(p.yaw, p.pitch), KNIFE_SPEC.reach, 1);
+  }
+
+  /** A bullet's way: knocks loose objects, breaks panes and stops at a body or something solid. */
+  private trace(shooter: Player, o: Vec3, d: Vec3, max: number, force: number) {
+    const through = new Set<object>();
+    let hit: RayHit | null = null;
+    const body = this.hitBody(shooter, o, d, max, shooter.queue ? shooter.input.view : undefined);
+    const drone = this.gadgetAhead(shooter, o, d, body?.t ?? max);
+    const limit = drone?.t ?? body?.t ?? max;
+    for (let guard = 0; guard < 12; guard++) {
+      hit = this.world.raycast(o, d, limit, 'shot', (b) => through.has(b));
+      if (!hit?.box) break;
+      const at = along(o, d, hit.t);
+      if (this.replica && (hit.box.loose || hit.box.pane)) {
+        // The server will tell.
+      } else if (hit.box.loose) this.events.push({ type: 'prop', id: hit.box.loose, at, dir: d, force });
+      else if (hit.box.pane) {
+        if (this.world.breakPane(hit.box.pane)) this.events.push({ type: 'glass', id: hit.box.pane, at, dir: d });
+      } else break;
+      through.add(hit.box);
+      hit = null;
+    }
+    if (hit) return { t: hit.t, to: along(o, d, hit.t), hit, victim: null, part: null, gadget: null };
+    if (drone) return { t: limit, to: along(o, d, limit), hit: null, victim: null, part: null, gadget: drone.gadget };
+    return { t: limit, to: along(o, d, limit), hit: null, victim: body?.player ?? null, part: body?.part ?? null, gadget: null };
+  }
+
+  private hitBody(shooter: Player | null, o: Vec3, d: Vec3, max: number, view?: number) {
+    let best: { t: number; player: Player; part: BodyPart } | null = null;
+    for (const q of this.players) {
+      if (!q.alive || q === shooter || (shooter && !this.enemies(shooter, q))) continue;
+      const h = rayBody(o, d, view === undefined ? q : this.seenAt(q, view), best?.t ?? max);
+      if (h) best = { ...h, player: q };
+    }
+    return best;
+  }
+
+  /** Visible enemy closest to the crosshair, for the guided missile. */
+  private findLock(p: Player): string | null {
+    const eye = eyeAt(p);
+    const f = forwardOf(p.yaw, p.pitch);
+    let best: string | null = null;
+    let bestC = Math.cos(0.2);
+    for (const q of this.players) {
+      if (!q.alive || !this.enemies(p, q)) continue;
+      const c = chestAt(q);
+      const d = { x: c.x - eye.x, y: c.y - eye.y, z: c.z - eye.z };
+      const l = Math.hypot(d.x, d.y, d.z);
+      const cos = (d.x * f.x + d.y * f.y + d.z * f.z) / Math.max(l, 1e-6);
+      if (cos > bestC && this.world.sees(eye, c)) {
+        bestC = cos;
+        best = q.id;
+      }
+    }
+    return best;
+  }
+
+  private throwGrenade(p: Player) {
+    const d = forwardOf(p.yaw, Math.min(1.4, p.pitch + 0.14));
+    p.protectedFor = 0;
+    this.launch(p, p.throwable, projectileSpec(p.throwable), d, 0.35, null);
+  }
+
+  launch(p: Player, weapon: string, spec: ProjectileSpec, d: Vec3, ahead: number, target: string | null) {
+    if (this.replica) return;
+    const o = eyeAt(p);
+    // Never born on the far side of a wall.
+    const wall = this.world.raycast(o, d, ahead + 0.1, 'shot', (b) => !!b.loose);
+    const at = along(o, d, wall ? Math.max(0, wall.t - 0.1) : ahead);
+    this.projectiles.push({
+      id: this.nextProjectile++, owner: p.id, weapon, spec, ...at, age: 0, target,
+      vx: d.x * spec.speed + (spec.bounce || spec.sticks ? p.vx * 0.5 : 0),
+      vy: d.y * spec.speed,
+      vz: d.z * spec.speed + (spec.bounce || spec.sticks ? p.vz * 0.5 : 0),
+    });
+  }
+
+  private stepProjectiles(dt: number) {
+    for (let k = this.projectiles.length - 1; k >= 0; k--) {
+      const r = this.projectiles[k]!;
+      const owner = this.player(r.owner) ?? null;
+      r.age += dt;
+      if (r.fuse !== undefined) {
+        const on = this.player(r.stuck?.player);
+        if (on?.alive) Object.assign(r, { x: on.x + r.stuck!.x, y: on.y + r.stuck!.y, z: on.z + r.stuck!.z });
+        else r.stuck = undefined;
+        if ((r.fuse -= dt) > 0) continue;
+        this.projectiles.splice(k, 1);
+        this.explode(r, owner);
+        continue;
+      }
+      r.vy -= r.spec.gravity * dt;
+      const target = this.player(r.target);
+      if (r.spec.homing && target?.alive && r.age > 0.15) {
+        const c = chestAt(target);
+        const v = Math.hypot(r.vx, r.vy, r.vz);
+        const l = Math.hypot(c.x - r.x, c.y - r.y, c.z - r.z) || 1;
+        // Turn the velocity towards the target, at most homing·dt radians.
+        const a = { x: r.vx / v, y: r.vy / v, z: r.vz / v };
+        const b = { x: (c.x - r.x) / l, y: (c.y - r.y) / l, z: (c.z - r.z) / l };
+        const ang = Math.acos(Math.max(-1, Math.min(1, a.x * b.x + a.y * b.y + a.z * b.z)));
+        const t = ang < 1e-4 ? 1 : Math.min(1, (r.spec.homing * dt) / ang);
+        const m = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+        const ml = Math.hypot(m.x, m.y, m.z) || 1;
+        const v2 = Math.min(26, v + dt * 7);
+        r.vx = (m.x / ml) * v2;
+        r.vy = (m.y / ml) * v2;
+        r.vz = (m.z / ml) * v2;
+      }
+      let left = dt;
+      let done = r.age >= r.spec.life;
+      for (let guard = 0; guard < 4 && left > 1e-5 && !done; guard++) {
+        const v = Math.hypot(r.vx, r.vy, r.vz);
+        if (v < 1e-3) break;
+        const d = { x: r.vx / v, y: r.vy / v, z: r.vz / v };
+        const reach = v * left;
+        const body = r.spec.bounce ? null : this.hitBody(r.age > 0.4 ? null : owner, r, d, reach + 0.05);
+        const hit = this.world.raycast(r, d, reach + 0.05, r.spec.bounce ? 'throw' : 'shot', (b) => {
+          if (b.loose) return true;
+          if (b.pane && !r.spec.bounce) return false;
+          return false;
+        });
+        if (body && (!hit || body.t < hit.t) && (body.player === owner || !owner || this.enemies(owner, body.player))) {
+          Object.assign(r, along(r, d, Math.max(0, body.t - 0.05)));
+          const b = body.player;
+          if (r.spec.sticks) r.stuck = { player: b.id, x: r.x - b.x, y: r.y - b.y, z: r.z - b.z };
+          done = true;
+        } else if (hit) {
+          if (hit.box?.pane && this.world.breakPane(hit.box.pane)) {
+            this.events.push({ type: 'glass', id: hit.box.pane, at: along(r, d, hit.t), dir: d });
+            continue;
+          }
+          Object.assign(r, along(r, d, Math.max(0, hit.t - 0.05)));
+          if (!r.spec.bounce) done = true;
+          else {
+            const vn = r.vx * hit.n.x + r.vy * hit.n.y + r.vz * hit.n.z;
+            const e = 1 + r.spec.bounce;
+            r.vx = (r.vx - e * vn * hit.n.x) * 0.78;
+            r.vy = (r.vy - e * vn * hit.n.y) * (hit.n.y ? 1 : 0.78);
+            r.vz = (r.vz - e * vn * hit.n.z) * 0.78;
+            if (hit.n.y > 0 && Math.abs(r.vy) < 0.6) r.vy = 0;
+            if (Math.abs(vn) > 1.2) this.events.push({ type: 'bounce', at: pos(r) });
+            left -= left * Math.min(1, hit.t / Math.max(reach, 1e-6)) + 1e-4;
+          }
+        } else {
+          Object.assign(r, along(r, d, reach));
+          left = 0;
+        }
+      }
+      if (r.y < 0.02) r.y = 0.02;
+      if (done && r.spec.sticks && r.age < r.spec.life) {
+        r.fuse = r.spec.sticks;
+        r.vx = r.vy = r.vz = 0;
+        this.events.push({ type: 'stick', at: pos(r) });
+      } else if (done) {
+        this.projectiles.splice(k, 1);
+        this.explode(r, owner);
+      }
+    }
+  }
+
+  private explode(r: Projectile, owner: Player | null) {
+    const at = { x: r.x, y: r.y + 0.05, z: r.z };
+    const R = r.spec.radius;
+    if (r.spec.flash) return this.dazzle(at, R, owner);
+    const foes = r.weapon === 'spit' || r.weapon === 'rock';
+    this.events.push({ type: 'explosion', at, radius: R, weapon: r.weapon });
+    for (const b of this.world.boxes) {
+      if (b.gone || (!b.pane && !b.loose)) continue;
+      const c = { x: b.cx, y: (b.y0 + b.y1) / 2, z: b.cz };
+      const d = Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z);
+      if (d > R) continue;
+      const dir = d > 1e-3 ? { x: (c.x - at.x) / d, y: (c.y - at.y) / d, z: (c.z - at.z) / d } : { x: 0, y: 1, z: 0 };
+      if (b.loose) this.events.push({ type: 'prop', id: b.loose, at: c, dir, force: 3 * (1 - d / R) + 1 });
+      else if (this.world.breakPane(b.pane!)) this.events.push({ type: 'glass', id: b.pane!, at: c, dir });
+    }
+    for (const g of [...this.gadgets]) if (Math.hypot(g.x - at.x, g.y - at.y, g.z - at.z) < R && (!owner || this.against(owner, g))) this.hitGadget(owner, g, r.spec.damage * 0.6, pos(g));
+    for (const q of [...this.players]) {
+      if (!q.alive || (owner && q !== owner && !this.enemies(owner, q)) || (q === owner && r.weapon === 'storm') || (foes && q.foe)) continue;
+      const c = chestAt(q);
+      const d = Math.max(0, Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z) - 0.35);
+      if (d >= R) continue;
+      const clear = [c, eyeAt(q), { x: q.x, y: q.y + 0.3, z: q.z }].some((t) => this.blastReaches(at, t));
+      if (!clear) continue;
+      const k = 1 - d / R;
+      const l = Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z) || 1;
+      const dir = { x: (c.x - at.x) / l, y: (c.y - at.y) / l, z: (c.z - at.z) / l };
+      const heavy = !!q.foe && (q.foe.kind === 'egg' || !!foeById(q.foe.kind).boss);
+      const push = heavy || r.weapon === 'spit' ? 0 : 9 * k;
+      q.vx += dir.x * push;
+      q.vz += dir.z * push;
+      if (k > 0.25 && push) {
+        q.vy = Math.max(q.vy, 5 * k);
+        q.grounded = false;
+      }
+      this.damage(owner, q, r.spec.damage * (0.25 + 0.75 * k) * (q === owner ? 0.55 : 1), r.weapon, false, c, dir, true);
+      if (r.weapon === 'spit' && q.alive && q.down <= 0 && !q.decoyOf) Object.assign(q, { poison: Math.max(q.poison, 3), harmBy: r.owner });
+      if (owner && r.weapon !== 'storm') this.taint(owner, q);
+    }
+  }
+
+  /** Everybody who sees it is left blind: for longer the closer it is and the more they look at it. */
+  private dazzle(at: Vec3, radius: number, owner: Player | null) {
+    this.events.push({ type: 'flash', at });
+    for (const q of this.players) {
+      if (!q.alive || q.protectedFor > 0 || (owner && q !== owner && !this.enemies(owner, q))) continue;
+      const eye = eyeAt(q);
+      const d = { x: at.x - eye.x, y: at.y - eye.y, z: at.z - eye.z };
+      const l = Math.hypot(d.x, d.y, d.z);
+      if (l >= radius || !this.blastReaches(at, eye)) continue;
+      const f = forwardOf(q.yaw, q.pitch);
+      const cos = (d.x * f.x + d.y * f.y + d.z * f.z) / Math.max(l, 1e-6);
+      q.blind = Math.max(q.blind, 3 * Math.sqrt(1 - l / radius) * (cos > 0.4 ? 1 : cos > -0.1 ? 0.6 : 0.2));
+    }
+  }
+
+  // ---------- effects and rewards ----------
+  /** Special ammunition leaves its effect on whoever it hits. */
+  private taint(by: Player, victim: Player) {
+    if (this.replica || !by.ammo || by.ammoFor <= 0 || by === victim || !victim.alive || victim.protectedFor > 0) return;
+    const { status, time } = AMMO[by.ammo];
+    victim[status] = Math.max(victim[status], time);
+    if (status !== 'slow') victim.harmBy = by.id;
+  }
+
+  private suffer(p: Player, dt: number) {
+    if (p.burn > 0 || p.poison > 0) {
+      p.harm += dt;
+      if (p.harm >= 0.5) {
+        p.harm -= 0.5;
+        const by = this.player(p.harmBy) ?? null;
+        for (const k of ['burn', 'poison'] as const) if (p[k] > 0) this.damage(by, p, STATUS[k] / 2, k, false, chestAt(p), { x: 0, y: 1, z: 0 });
+      }
+    } else p.harm = 0;
+    for (const k of ['blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse'] as const) p[k] = Math.max(0, p[k] - dt);
+  }
+
+  /** One more kill in a row: maybe a reward. */
+  private reward(p: Player) {
+    if (this.mode.loadout === 'ladder' || (p.bot && ['easy', 'dummy'].includes(p.bot.level))) return;
+    p.run++;
+    const each = this.mode.perReward ?? 1;
+    const level = STREAK_LEVELS.find((l) => l * each === p.run);
+    if (p.run >= STREAK_LEVELS[2] * each) p.run = 0;
+    const s = level && streakFor(level, p.loadout.streaks, this.mode.teams, this.locked);
+    if (!s) return;
+    p.bank.push(s.id);
+    if (p.bank.length > 3) p.bank.shift();
+    this.events.push({ type: 'earned', player: p.id, streak: s.id });
+  }
+
+  private usePower(p: Player) {
+    const s = streakById(p.bank.pop() ?? '');
+    if (!s) return;
+    this.events.push({ type: 'power', player: p.id, streak: s.id });
+    const all = { left: s.time, owner: p.id, team: p.team };
+    switch (s.id) {
+      case 'fire':
+      case 'poison':
+      case 'stun':
+        p.ammo = s.id;
+        p.ammoFor = s.time;
+        break;
+      case 'pulse':
+        p.pulse = s.time;
+        break;
+      case 'drone':
+        this.gadgets.push({ id: this.nextProjectile++, kind: 'drone', owner: p.id, x: p.x, y: p.y + 1.2, z: p.z, yaw: p.yaw, health: DRONE.health, left: s.time, wait: 0.8, think: 0, target: null, path: [] });
+        break;
+      case 'decoys':
+        for (const d of this.players) if (d.decoyOf === p.id) d.lasts = 0;
+        for (let i = 0; i < DECOYS; i++) this.addDecoy(p);
+        break;
+      case 'chaos':
+        this.weather.chaos = { ...all, team: p.team === 'a' ? 'b' : 'a' };
+        break;
+      case 'moon':
+      case 'storm':
+        this.weather[s.id] = all;
+    }
+  }
+
+  private vanish(p: Player) {
+    p.alive = false;
+    this.events.push({ type: 'poof', at: chestAt(p) });
+  }
+
+  private fallAt = 0;
+  private closed: boolean | null = null;
+  private stepWeather(dt: number) {
+    const w = this.weather;
+    for (const k of ['moon', 'chaos', 'storm'] as const) if (w[k] && (w[k].left -= dt) <= 0) w[k] = null;
+    if (!w.storm) return;
+    this.fallAt -= dt;
+    if (this.fallAt > 0) return;
+    this.fallAt = 0.1;
+    const { nav } = this.prepared;
+    const node = () => nav.nodes[nav.mainNodes[Math.floor(this.rng.next() * nav.mainNodes.length)]!]!;
+    const sky = (p: Vec3) => this.world.ceilingHeight(p.x, p.z, p.y + 1);
+    // Under a single roof there's no sky to fall from: it comes from the ceiling.
+    this.closed ??= Array.from({ length: 60 }, node).filter((p) => sky(p) === Infinity).length < 5;
+    const owner = this.player(w.storm.owner);
+    const foes = owner ? this.players.filter((q) => q.alive && this.enemies(owner, q)) : [];
+    const foe = foes.length && this.rng.next() < 0.4 ? foes[Math.floor(this.rng.next() * foes.length)]! : null;
+    const spread = () => (this.rng.next() - 0.5) * 7;
+    const at = foe ? { x: foe.x + spread(), y: foe.y, z: foe.z + spread() } : node();
+    const top = this.closed ? Math.min(at.y + 6, sky(at)) - 0.15 : at.y + 24;
+    this.projectiles.push({ id: this.nextProjectile++, owner: w.storm.owner, weapon: 'storm', spec: STORM, x: at.x, y: top, z: at.z, vx: 0, vy: this.closed ? -5 : -STORM.speed, vz: 0, age: 0, target: null });
+  }
+
+  /** Whether a gadget is on the other side. */
+  private against(p: Player, g: Gadget): boolean {
+    const o = this.player(g.owner);
+    return !!o && this.enemies(p, o);
+  }
+  private gadgetAhead(p: Player, o: Vec3, d: Vec3, max: number): { t: number; gadget: Gadget } | null {
+    let best: { t: number; gadget: Gadget } | null = null;
+    for (const g of this.gadgets) {
+      const t = raySphere(o, d, g, DRONE.radius);
+      if (t !== null && t < (best?.t ?? max) && this.against(p, g)) best = { t, gadget: g };
+    }
+    return best;
+  }
+  private hitGadget(by: Player | null, g: Gadget, damage: number, at: Vec3) {
+    if (this.replica) return;
+    g.health -= damage;
+    this.events.push({ type: 'gadget', attacker: by?.id ?? null, at, gone: g.health <= 0 });
+  }
+
+  /** Drones: towards the closest rival by the same paths people take, and shooting once it's in sight. */
+  private stepGadgets(dt: number) {
+    const w = this.world;
+    for (let k = this.gadgets.length - 1; k >= 0; k--) {
+      const g = this.gadgets[k]!;
+      const owner = this.player(g.owner);
+      g.left -= dt;
+      if (g.left <= 0 || g.health <= 0 || !owner) {
+        this.gadgets.splice(k, 1);
+        if (g.health > 0) this.events.push({ type: 'gadget', attacker: null, at: pos(g), gone: true });
+        continue;
+      }
+      let t = this.player(g.target);
+      const seen = (q: Player) => Math.hypot(q.x - g.x, q.y - g.y, q.z - g.z) < DRONE.range && w.sees(g, chestAt(q));
+      g.think -= dt;
+      if (g.think <= 0) {
+        g.think = 0.5;
+        const foes = this.players.filter((q) => q.alive && q.protectedFor <= 0 && this.enemies(owner, q)).sort((a, b) => far(a, g) - far(b, g));
+        t = foes.find(seen) ?? foes[0];
+        g.target = t?.id ?? null;
+        g.path = t && !seen(t) ? (this.prepared.nav.path({ x: g.x, y: w.groundHeight(g.x, g.z, g.y), z: g.z }, t) ?? []) : [];
+      }
+      g.wait -= dt;
+      let to: Vec3 | undefined = g.path[0];
+      if (t?.alive && !g.path.length) {
+        const c = chestAt(t);
+        const d = Math.hypot(c.x - g.x, c.y - g.y, c.z - g.z);
+        g.yaw = Math.atan2(-(c.x - g.x), -(c.z - g.z));
+        if (d > 7) to = t;
+        if (g.wait <= 0 && seen(t)) {
+          g.wait = DRONE.every;
+          const hit = this.rng.next() < Math.max(0.35, 0.85 - d / 30);
+          const off = () => (hit ? 0 : (this.rng.next() - 0.5) * 1.4);
+          this.events.push({ type: 'zap', from: pos(g), to: { x: c.x + off(), y: c.y + off(), z: c.z + off() } });
+          if (hit) this.damage(owner, t, DRONE.damage, 'drone', false, c, { x: (c.x - g.x) / d, y: (c.y - g.y) / d, z: (c.z - g.z) / d });
+        }
+      }
+      if (to) {
+        const [dx, dz] = [to.x - g.x, to.z - g.z];
+        const l = Math.hypot(dx, dz);
+        if (l < 0.25) g.path.shift();
+        else {
+          const s = Math.min(l, DRONE.speed * dt);
+          if (g.path.length) g.yaw = Math.atan2(-dx, -dz);
+          const r = w.resolve(g.x + (dx / l) * s, g.z + (dz / l) * s, g.y - 0.15, g.y + 0.15, 0.2);
+          g.x = r.x;
+          g.z = r.z;
+        }
+      }
+      const floor = to && g.path.length ? to.y : w.groundHeight(g.x, g.z, g.y);
+      const want = Math.min(floor + DRONE.height, w.ceilingHeight(g.x, g.z, floor + 1) - 0.35);
+      g.y += (want - g.y) * (1 - Math.exp(-dt * 5));
+    }
+  }
+
+  blastReaches(a: Vec3, b: Vec3): boolean {
+    const d = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+    const l = Math.hypot(d.x, d.y, d.z);
+    if (l < 1e-3) return true;
+    return !this.world.raycast(a, { x: d.x / l, y: d.y / l, z: d.z / l }, l, 'shot', (x) => !!x.loose || !!x.pane);
+  }
+
+  damage(attacker: Player | null, victim: Player, amount: number, weapon: string, head: boolean, at: Vec3, dir: Vec3, blast = false) {
+    if (this.replica || !victim.alive || victim.down > 0 || this.over) return;
+    if (victim.protectedFor > 0 && attacker !== victim) {
+      if (attacker) this.events.push({ type: 'block', attacker: attacker.id, victim: victim.id, at });
+      return;
+    }
+    if (victim.decoyOf) {
+      if (attacker) this.events.push({ type: 'hit', attacker: attacker.id, victim: victim.id, damage: amount, head, at, killed: false });
+      victim.alive = false;
+      return;
+    }
+    let dmg = victim.foe && this.brain ? this.brain.soften(victim, amount, weapon, head, dir, blast) : amount;
+    if (victim.armor > 0 && weapon !== 'fall') {
+      const soak = Math.min(victim.armor, dmg * 0.5);
+      victim.armor -= soak;
+      dmg -= soak;
+    }
+    if (victim.foe && attacker && !attacker.foe) this.brain?.earn(attacker, Math.min(dmg, victim.health) * POINTS.damage);
+    victim.health -= dmg;
+    victim.sinceHurt = 0;
+    if (attacker && attacker !== victim) {
+      const h = victim.hurts.get(attacker.id);
+      victim.hurts.set(attacker.id, { damage: (h?.damage ?? 0) + dmg, at: this.time });
+    }
+    // Against the undead one falls first, and may get up again.
+    const falls = victim.health <= 0 && !!this.brain && !victim.foe;
+    const killed = victim.health <= 0 && !falls;
+    this.events.push({ type: 'hit', attacker: attacker?.id ?? null, victim: victim.id, damage: dmg, head, at, killed });
+    if (attacker) victim.bot?.hurtBy(attacker);
+    if (falls) this.brain!.fall(victim, attacker);
+    if (!killed) return;
+    victim.health = 0;
+    victim.alive = false;
+    victim.deaths++;
+    victim.streak = 0;
+    const [soon, late] = RESPAWN.bots;
+    victim.respawnIn = !victim.bot ? RESPAWN.auto : victim.bot.level === 'dummy' ? RESPAWN.dummies : soon + this.rng.next() * (late - soon);
+    // Friends killed in the chaos go to whoever caused it.
+    const { chaos } = this.weather;
+    if (attacker && attacker !== victim && attacker.team && attacker.team === victim.team) {
+      attacker = this.player(chaos?.owner) ?? null;
+      weapon = 'chaos';
+    }
+    if (attacker && attacker !== victim) {
+      attacker.kills++;
+      attacker.streak++;
+      if (!BY_REWARD.has(weapon)) this.reward(attacker);
+    }
+    const assists: string[] = [];
+    for (const [id, h] of victim.hurts) {
+      const p = this.player(id);
+      if (!p || p === attacker || h.damage < ASSIST.damage || this.time - h.at > ASSIST.time) continue;
+      p.assists++;
+      assists.push(id);
+    }
+    this.events.push({ type: 'kill', killer: attacker?.id ?? null, victim: victim.id, weapon, head, dir, assists });
+    if (victim.foe) this.brain?.killed(victim, attacker, head);
+    this.mode.onKill?.(this, attacker, victim, weapon);
+  }
+
+  // ---------- against the undead ----------
+  /** Nobody came in time: out until the next round. */
+  lose(p: Player) {
+    Object.assign(p, { alive: false, down: 0, helped: 0, health: 0, respawnIn: 9999 });
+    p.deaths++;
+    this.events.push({ type: 'kill', killer: null, victim: p.id, weapon: 'bled', head: false, dir: { x: 0, y: -1, z: 0 }, assists: [] });
+  }
+
+  /** Spends points. False if it can't be. */
+  buy(p: Player, item: string): boolean {
+    const price = priceOf(item);
+    if (this.replica || this.over || !this.brain || !p.alive || p.down > 0 || price === null || p.points < price || noSale(this, p, item)) return false;
+    p.points -= price;
+    deliver(this, p, item);
+    this.events.push({ type: 'bought', player: p.id, item });
+    return true;
+  }
+
+  /** Where a barricade would go: right in front, from wall to wall if they're close. */
+  wallSpot(p: Player): Omit<WallRow, 'id' | 'health'> | null {
+    if (!p.grounded) return null;
+    const f = forwardOf(p.yaw, 0);
+    const c = { x: p.x + f.x * WALL.ahead, y: p.y, z: p.z + f.z * WALL.ahead };
+    const mid = (q: Vec3) => ({ x: q.x, y: p.y + 0.55, z: q.z });
+    if (this.world.raycast(mid(p), f, WALL.ahead + 0.1, 'shot') || Math.abs(this.world.groundHeight(c.x, c.z, p.y + STEP) - p.y) > 0.1) return null;
+    const side = { x: Math.cos(p.yaw), y: 0, z: -Math.sin(p.yaw) };
+    const reach = (k: 1 | -1) => this.world.raycast(mid(c), { x: side.x * k, y: 0, z: side.z * k }, WALL.max, 'shot')?.t ?? WALL.max * 0.85;
+    const [r, l] = [reach(1), reach(-1)];
+    const half = (r + l) / 2;
+    if (half < 0.35) return null;
+    const at = { x: c.x + (side.x * (r - l)) / 2, y: p.y, z: c.z + (side.z * (r - l)) / 2, yaw: p.yaw, half };
+    if (this.walls.some((w) => far(w, at) < 0.8) || this.players.some((q) => q.alive && q !== p && new Wall({ ...at, id: 0, health: 1 }).gap(q) < BODY_RADIUS)) return null;
+    return at;
+  }
+  raiseWall(p: Player) {
+    const at = this.wallSpot(p);
+    if (at) this.putWall({ ...at, id: this.nextProjectile++, health: WALL.health });
+  }
+  private putWall(row: WallRow) {
+    const w = new Wall(row);
+    w.box = this.world.putUp(w.shape());
+    this.walls.push(w);
+    if (!this.replica) this.events.push({ type: 'wall', at: { x: w.x, y: w.y + 0.5, z: w.z }, gone: false });
+    this.brain?.wallsChanged();
+  }
+  hitWall(w: Wall, damage: number) {
+    w.health -= damage;
+    if (w.health <= 0) this.dropWall(w);
+    this.events.push({ type: 'wall', at: { x: w.x, y: w.y + 0.5, z: w.z }, gone: w.health <= 0 });
+  }
+  private dropWall(w: Wall) {
+    if (w.box) this.world.takeDown(w.box);
+    this.walls.splice(this.walls.indexOf(w), 1);
+    this.brain?.wallsChanged();
+  }
+  /** On a replica: the barricades there are. */
+  setWalls(rows: readonly WallRow[]) {
+    for (const w of [...this.walls]) if (!rows.some((r) => r.id === w.id)) this.dropWall(w);
+    for (const r of rows) {
+      const w = this.walls.find((x) => x.id === r.id);
+      if (w) w.health = r.health;
+      else this.putWall(r);
+    }
+  }
+
+  // ---------- pickups ----------
+  private collect(p: Player) {
+    for (const u of this.pickups) {
+      if (u.backIn > 0 || Math.abs(u.y - p.y) > 1.2 || Math.hypot(u.x - p.x, u.z - p.z) > 0.75) continue;
+      if (!this.take(p, u)) continue;
+      u.backIn = PICKUP_BACK[u.kind];
+      this.events.push({ type: 'pickup', player: p.id, id: u.id, kind: u.kind, weapon: u.weapon });
+    }
+  }
+
+  private take(p: Player, u: PickupState): boolean {
+    switch (u.kind) {
+      case 'health':
+        if (p.health >= 100) return false;
+        p.health = Math.min(100, p.health + 50);
+        return true;
+      case 'armor':
+        if (p.armor >= MAX_ARMOR) return false;
+        p.armor = Math.min(MAX_ARMOR, p.armor + 50);
+        return true;
+      case 'ammo': {
+        let used = false;
+        for (const c of p.weapons) {
+          const d = weaponWith(c.id, c.mods);
+          if (c.reserve < d.reserve) {
+            c.reserve = Math.min(d.reserve, c.reserve + Math.max(1, Math.ceil(d.reserve / 2)));
+            used = true;
+          }
+        }
+        if (p.grenades < 2) {
+          p.grenades = 2;
+          used = true;
+        }
+        return used;
+      }
+      case 'weapon': {
+        if (!u.weapon) return false;
+        const have = p.weapons.find((c) => c?.id === u.weapon);
+        if (have) {
+          const { reserve } = weaponWith(have.id, have.mods);
+          if (have.reserve >= reserve) return false;
+          have.reserve = reserve;
+          return true;
+        }
+        // Third slot: found weapons don't replace the loadout, only each other.
+        p.weapons[2] = fresh(u.weapon);
+        if (p.bot || p.current === 2) {
+          p.current = 2;
+          p.reloading = 0;
+          p.swapping = 0.45;
+        }
+        return true;
+      }
+    }
+  }
+}
+
+const fresh = (id: string, mods: string[] = []): Carried => {
+  const d = weaponWith(id, mods);
+  return { id, mag: d.mag, reserve: d.reserve, ...(mods.length ? { mods } : {}) };
+};
+const textHash = (s: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h;
+};
+const far = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const pos = (p: Vec3): Vec3 => ({ x: p.x, y: p.y, z: p.z });
+const along = (o: Vec3, d: Vec3, t: number): Vec3 => ({ x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t });
+export const eyeAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + eyeOf(p), z: p.z });
+export const chestAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + heightOf(p) * 0.68, z: p.z });
+
+// ---------- body hits ----------
+export type BodyPart = 'head' | 'torso' | 'legs';
+
+/** Ray against a body: a sphere for the head and two upright capsules. */
+export function rayBody(o: Vec3, d: Vec3, p: { x: number; y: number; z: number; crouch: number; size?: number }, max: number): { t: number; part: BodyPart } | null {
+  const h = heightOf(p);
+  const s = p.size ?? 1;
+  // Quick reject by the vertical cylinder around the body.
+  const wx = p.x - o.x;
+  const wz = p.z - o.z;
+  const dl2 = d.x * d.x + d.z * d.z;
+  const a = wx * d.x + wz * d.z;
+  if (wx * wx + wz * wz - (dl2 > 1e-9 ? (a * a) / dl2 : 0) > 0.16 * s * s) return null;
+  let best: { t: number; part: BodyPart } | null = null;
+  const take = (t: number | null, part: BodyPart) => {
+    if (t !== null && t < (best?.t ?? max)) best = { t, part };
+  };
+  take(raySphere(o, d, { x: p.x, y: p.y + h - 0.13 * s, z: p.z }, 0.14 * s), 'head');
+  take(rayCapsule(o, d, p.x, p.z, p.y + h * 0.5, p.y + h - 0.45 * s, 0.23 * s), 'torso');
+  take(rayCapsule(o, d, p.x, p.z, p.y + 0.16 * s, p.y + h * 0.46, 0.17 * s), 'legs');
+  return best;
+}
+
+function raySphere(o: Vec3, d: Vec3, c: Vec3, r: number): number | null {
+  const x = o.x - c.x;
+  const y = o.y - c.y;
+  const z = o.z - c.z;
+  const b = x * d.x + y * d.y + z * d.z;
+  const q = b * b - (x * x + y * y + z * z - r * r);
+  if (q < 0) return null;
+  const t = -b - Math.sqrt(q);
+  return t > 1e-6 ? t : null;
+}
+
+function rayCapsule(o: Vec3, d: Vec3, cx: number, cz: number, y0: number, y1: number, r: number): number | null {
+  const x = o.x - cx;
+  const z = o.z - cz;
+  const a = d.x * d.x + d.z * d.z;
+  if (a > 1e-9) {
+    const b = x * d.x + z * d.z;
+    const q = b * b - a * (x * x + z * z - r * r);
+    if (q >= 0) {
+      const t = (-b - Math.sqrt(q)) / a;
+      const y = o.y + d.y * t;
+      if (t > 1e-6 && y >= y0 && y <= y1) return t;
+    }
+  }
+  const s0 = raySphere(o, d, { x: cx, y: y0, z: cz }, r);
+  const s1 = raySphere(o, d, { x: cx, y: y1, z: cz }, r);
+  return s0 === null ? s1 : s1 === null ? s0 : Math.min(s0, s1);
+}

@@ -1,0 +1,1338 @@
+import { listLevels } from '@wts/core';
+import type { GameMap, Team } from '@wts/maps';
+import { botProfiles, OnlineMatch, type MatchStart, type RosterEntry } from '@wts/net';
+import {
+  autoQuality, Character, drawnAt, Effects, fallRoom, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
+} from '@wts/render';
+import {
+  AMMO, BURST, chestAt, foeById, type FoeKind, eyeOf, forwardOf, heightOf, idleInput, Match, prepareMap, rayBody, RESPAWN, streakById, TICK, weaponById, weaponName, FOES, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type Vec3,
+} from '@wts/sim';
+import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { reactive } from 'vue';
+import { settings, verticalFov } from '../settings';
+import { Sound } from './audio';
+import { keysOf } from './bindings';
+import { Controls, DesktopInput } from './controls';
+import type { Link } from './link';
+
+export interface GameOptions {
+  map: GameMap;
+  mode: ModeId;
+  bots: number;
+  /** Bots at each side in team modes. */
+  allies: number;
+  enemies: number;
+  level: BotLevel;
+  loadout: Loadout;
+  skin: CharacterSkin;
+  name: string;
+  /** A match played on the server. */
+  online?: { link: Link; start: MatchStart };
+}
+
+export interface FeedLine {
+  id: number;
+  killer: string;
+  /** Names of those who helped. */
+  assists: string;
+  victim: string;
+  weapon: string;
+  head: boolean;
+  mine: boolean;
+  colors: [string, string];
+}
+/** Something pointed at on screen: the zone, or a teammate. */
+export interface Marker {
+  key: string;
+  kind: 'zone' | 'mate';
+  label: string;
+  x: number;
+  y: number;
+  color: string;
+}
+export interface Row {
+  id: string;
+  name: string;
+  team: Team | null;
+  score: number;
+  kills: number;
+  deaths: number;
+  assists: number;
+  me: boolean;
+}
+
+const newHud = () => ({
+  ready: false,
+  paused: true,
+  over: false,
+  won: null as boolean | null,
+  health: 100,
+  armor: 0,
+  alive: true,
+  /** Seconds until coming back alone, and until it can be asked for. */
+  respawnIn: 0,
+  backIn: 0,
+  /** Can't be hurt yet. */
+  shielded: false,
+  killedBy: '',
+  mag: 0,
+  reserve: 0 as number | null,
+  weapon: '',
+  /** Size of its magazine, with the attachments. */
+  magSize: 1,
+  weapons: [] as { id: string; name: string; active: boolean }[],
+  grenades: 0,
+  throwable: 'grenade',
+  /** Rewards kept; the first one is the next to be used. */
+  bank: [] as { id: string; name: string }[],
+  /** Special ammunition in use, and what's going on for everybody. */
+  boosts: [] as { id: string; text: string; left: number; bad: boolean }[],
+  /** A lift within reach: whether it's inside it, and its floors. */
+  lift: null as null | { inside: boolean; moving: boolean; here: boolean; called: boolean; at: number; pick: number; floors: string[] },
+  /** Against the undead: the round, the boss there is, and how the player is. `helping`: a mate it's lifting, and how far it's got. */
+  horde: null as null | { round: number; phase: 'break' | 'fight'; left: number; foes: number; points: number; boss: { name: string; health: number } | null; down: number; helped: number; alone: boolean; spare: boolean; helping: { name: string; done: number } | null },
+  /** Points just earned. */
+  gains: [] as { id: number; n: number }[],
+  shop: false,
+  /** Effects on the own player. */
+  ills: [] as string[],
+  /** 0…1: how blind a flashbang has left the player. */
+  blind: 0,
+  reloading: false,
+  ads: 0,
+  scoped: false,
+  /** Radius of the crosshair in CSS pixels. */
+  spread: 10,
+  onEnemy: false,
+  lock: false,
+  /** Counters: the HUD replays an animation each time they change. */
+  hits: 0,
+  blocks: 0,
+  hitHead: false,
+  hitKill: false,
+  hurts: [] as { id: number; angle: number }[],
+  time: 0,
+  score: 0,
+  best: 0,
+  scoreLimit: 0,
+  teams: null as null | { a: number; b: number; mine: Team },
+  feed: [] as FeedLine[],
+  notice: null as null | { id: number; text: string; sub: string },
+  markers: [] as Marker[],
+  zone: null as null | { owner: Team | null; contested: boolean; left: number },
+  table: [] as Row[],
+  fps: 0,
+  /** Copies of the controls the interface shows. */
+  board: false,
+  aiming: false,
+  crouching: false,
+});
+export type Hud = ReturnType<typeof newHud>;
+
+/** What to know about each boss, and about those that appear for the first time. */
+const BOSS_TIPS: Partial<Record<FoeKind, string>> = {
+  butcher: 'esquiva su embestida; si choca, queda aturdido',
+  matron: 'rompe sus huevos o se curará',
+  colossus: 'salta cuando golpee el suelo',
+};
+const NEWS: Record<number, string> = {
+  3: 'Llegan los corredores: rápidos y frágiles',
+  6: 'Llegan los escupidores: envenenan desde lejos',
+  8: 'Llegan los blindados: a la cabeza o por la espalda',
+  11: 'Llegan los reventones: explotan al morir',
+};
+
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const tmp = new Vector3();
+const tmp2 = new Vector3();
+
+interface Actor {
+  p: Player;
+  body: Character;
+  /** Seconds lying there: the undead sink. */
+  gone: number;
+  prev: { x: number; y: number; z: number; crouch: number };
+  /** The weapon in its hands and the attachments, joined. */
+  weapon: string;
+  /** How far from its place it's drawn, not to touch the walls, and the free distance around. */
+  off: { x: number; z: number };
+  room: { ahead: number; behind: number };
+  /** Online: seconds the body has been saying something else than the player. */
+  odd: number;
+  /** Drawn in its light version. */
+  far: boolean;
+  /** Behind the walls: not drawn. */
+  hidden: boolean;
+}
+
+/** One match on screen: runs the simulation, draws it, plays it and feeds the HUD. */
+export class Game {
+  readonly hud: Hud = reactive(newHud());
+  readonly controls = new Controls();
+  readonly sound = new Sound();
+  readonly match: Match;
+  readonly me: Player;
+  readonly quality: Quality;
+  readonly touch = isTouch();
+  private input: DesktopInput | null = null;
+  private renderer: WebGLRenderer;
+  private scene = new Scene();
+  private camera = new PerspectiveCamera(68, 1, 0.05, 420);
+  private view: MapView;
+  private light: Lighting;
+  private effects: Effects;
+  private pickups: Pickups;
+  private zone = new ZoneMarker();
+  private walls = new WallsView();
+  private hands: ViewModel;
+  private actors: Actor[] = [];
+  private mine: Actor;
+  readonly online: OnlineMatch | null = null;
+  /** What's left to hide of the server's corrections. */
+  private slip = { x: 0, y: 0, z: 0 };
+  private frameNo = 0;
+  private skins = new Map<string, CharacterSkin>();
+  /** Where the player looks; the simulation gets it through the input. */
+  private look = { yaw: 0, pitch: 0 };
+  private recoil = { pitch: 0, yaw: 0 };
+  private shake = 0;
+  private bob = 0;
+  private step = { y: 0 };
+  private raf = 0;
+  private last = 0;
+  private acc = 0;
+  private clock = 0;
+  /** 0…1, eases the wider view of sprinting. */
+  private rush = 0;
+  private frames = { n: 0, t: 0, bad: 0 };
+  private ratio = 1;
+  private sunlit = 1;
+  private death = { at: new Vector3(), yaw: 0, t: 0, killer: null as Player | null };
+  private deaf = false;
+  private readonly floors: string[];
+  private puffs = 0;
+  private hums = 0;
+  private nextId = 1;
+  private observer: ResizeObserver;
+  private stopped = false;
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private opts: GameOptions,
+  ) {
+    this.quality = QUALITY[settings.quality === 'auto' ? autoQuality() : settings.quality];
+    const { online } = opts;
+    if (online) this.online = new OnlineMatch(online.start, online.link.state.id, opts.name, (i) => online.link.send({ t: 'i', i }));
+    const prepared = this.online?.prepared ?? prepareMap(opts.map);
+    this.floors = listLevels(prepared.map.plan).map((l) => l.name);
+    this.match = this.online?.match ?? new Match(prepared, { mode: opts.mode, seed: (Math.random() * 2 ** 31) | 0 });
+
+    // Players.
+    const { teams } = this.match.mode;
+    const me = (this.me = this.online?.me ?? this.match.add({ id: 'me', name: opts.name || 'Yo', loadout: opts.loadout, team: teams ? 'a' : undefined }));
+    Object.assign(me.loadout, opts.loadout);
+    this.skins.set(me.id, opts.skin);
+    if (online) for (const p of online.start.players) this.skins.set(p.id, p.skin);
+    else {
+      const profile = botProfiles();
+      const dummies = opts.mode === 'practice';
+      const count = Math.min(prepared.map.max - 1, teams ? opts.allies + opts.enemies : this.match.mode.coop ? Math.min(9, opts.allies) : opts.bots);
+      for (let i = 0; i < count; i++) {
+        const { name, skin, loadout } = profile(dummies);
+        const id = `bot-${i}`;
+        this.match.add({ id, name, bot: dummies ? 'dummy' : opts.level, loadout, team: teams ? (i < opts.allies ? 'a' : 'b') : undefined });
+        this.skins.set(id, skin);
+      }
+    }
+
+    // Graphics.
+    const r = (this.renderer = new WebGLRenderer({ canvas, antialias: this.quality.antialias, powerPreference: 'high-performance' }));
+    r.toneMapping = ACESFilmicToneMapping;
+    r.shadowMap.type = PCFShadowMap;
+    r.autoClear = false;
+    this.ratio = Math.min(devicePixelRatio, this.quality.pixelRatio);
+    this.view = new MapView(prepared.map, this.quality);
+    this.scene.add(this.view.root);
+    this.light = new Lighting(r, this.scene, prepared.map.sky, this.quality, this.view.lamps, prepared.world.bounds);
+    this.effects = new Effects(prepared.world, this.view, this.light, this.quality);
+    this.pickups = new Pickups(this.match.pickups);
+    this.scene.add(this.effects.root, this.pickups.root, this.zone.root, this.walls.root);
+    for (const p of this.match.players) this.addActor(p);
+    this.mine = this.actor(me.id)!;
+    this.mine.body.object.visible = false;
+    this.hands = new ViewModel(this.mine.body.skin);
+    this.hands.setLight(this.light.sunDir, this.light.look.sun, this.light.look.sunPower * 0.8, this.light.look.hemi, this.scene.environment);
+    this.look.yaw = me.yaw;
+    this.step.y = me.y;
+
+    if (!this.touch) this.input = new DesktopInput(canvas, this.controls, () => this.pause());
+    this.sound.setVolume(settings.volume);
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(canvas);
+    this.resize();
+    document.addEventListener('visibilitychange', this.onHide);
+    this.match.drain();
+    this.refreshHud();
+  }
+
+  private addActor(p: Player): Actor {
+    const skin = this.skins.get(p.decoyOf ?? p.id)!;
+    const a: Actor = {
+      p, gone: 0, body: p.foe ? new Undead(p.foe.kind, Number(p.id.slice(1)) || 0) : new Character(p.team ? teamSkin(skin, p.team) : skin), prev: { x: p.x, y: p.y, z: p.z, crouch: 0 }, weapon: '', off: { x: 0, z: 0 }, room: { ahead: REACH, behind: REACH }, odd: 0, far: false, hidden: false,
+    };
+    this.actors.push(a);
+    this.scene.add(a.body.object);
+    return a;
+  }
+  private removeActor(id: string) {
+    const a = this.actor(id);
+    if (!a) return;
+    a.body.dispose();
+    this.actors.splice(this.actors.indexOf(a), 1);
+  }
+
+  /** Decoys and undead come and go in the middle of the match. */
+  private syncDecoys() {
+    for (const a of [...this.actors]) if ((a.p.decoyOf || a.p.foe) && this.match.player(a.p.id) !== a.p) this.removeActor(a.p.id);
+    for (const p of this.match.players) if ((p.decoyOf || p.foe) && !this.actor(p.id)) this.addActor(p);
+  }
+
+  // ---------- online ----------
+  /** Somebody comes into the match, or changes team. */
+  private join(e: RosterEntry) {
+    const own = e.id === this.me.id;
+    this.skins.set(e.id, own ? this.opts.skin : e.skin);
+    this.online!.join(e);
+    this.removeActor(e.id);
+    const a = this.addActor(this.match.player(e.id)!);
+    if (!own) {
+      a.body.object.visible = a.p.alive;
+      return;
+    }
+    this.mine = a;
+    a.body.object.visible = false;
+    this.hands.setSkin(a.body.skin);
+  }
+  /** From now on, whatever arrives goes to the screen. What came while loading is caught up with. */
+  private listen({ link, start }: { link: Link; start: MatchStart }) {
+    const online = this.online!;
+    const now = link.start ?? start;
+    const gone = (id: string) => {
+      online.leave(id);
+      if (id !== this.me.id) this.removeActor(id);
+    };
+    for (const p of [...this.match.players]) if (p !== this.me && !now.players.some((q) => q.id === p.id)) gone(p.id);
+    for (const p of now.players) if (!this.actor(p.id) || p.id === this.me.id) this.join(p);
+    for (const id of now.panes) {
+      this.match.world.breakPane(id);
+      const pane = this.view.panes.get(id);
+      if (pane) pane.visible = false;
+    }
+    link.listener = { snapshot: (s) => this.handle(online.receive(s, performance.now() / 1000)), join: (p) => this.join(p), gone };
+  }
+
+  /** Resolves when the first frame can be shown. */
+  async load() {
+    await this.view.ready;
+    if (this.stopped) return;
+    this.holdNow();
+    this.warmUp();
+    if (this.opts.online) this.listen(this.opts.online);
+    this.hud.ready = true;
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  /**
+   * Draws one frame with everything in it, hidden or out of sight included. Compiling isn't enough:
+   * graphics drivers finish the job on the first real use, and the first explosion would stutter.
+   */
+  private warmUp() {
+    const undo: (() => void)[] = [];
+    // One of each of the undead: from then on, more of them cost next to nothing.
+    const horde = this.match.horde ? FOES.flatMap((f) => [0, 1, 2].slice(0, f.id === 'walker' ? 3 : f.id === 'runner' ? 2 : 1).map((n) => new Undead(f.id, n))) : [];
+    for (const u of horde) this.scene.add(u.object);
+    for (const a of this.actors) {
+      this.arm(a);
+      a.body.setShield(true);
+      if (a !== this.mine) a.body.setGhost(true);
+    }
+    this.scene.traverse((o) => {
+      const { visible, frustumCulled } = o;
+      undo.push(() => Object.assign(o, { visible, frustumCulled }));
+      o.visible = true;
+      o.frustumCulled = false;
+    });
+    this.draw(0);
+    undo.forEach((f) => f());
+    for (const u of horde) u.dispose();
+    for (const a of this.actors) a.body.setGhost(false);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** The weapon a character has in its hands. */
+  private arm(a: Actor) {
+    const { id, mods } = this.match.weapon(a.p).state;
+    const key = [id, ...(mods ?? [])].join('+');
+    if (key !== a.weapon) a.body.setWeapon(id, mods);
+    a.weapon = key;
+  }
+  private holdNow() {
+    const { id, mods } = this.match.weapon(this.me).state;
+    this.hands.setWeapon(id, true, mods);
+  }
+
+  // ---------- flow ----------
+  private onHide = () => {
+    if (document.hidden) this.pause();
+  };
+
+  /** Starts or resumes. Call it from a click or a touch. */
+  async play() {
+    this.sound.unlock();
+    if (this.hud.over) return;
+    // Waiting to come back, the mouse is for choosing weapons.
+    if (this.input && (this.me.alive || this.match.horde)) await this.input.lock();
+    this.hud.paused = false;
+    const { online } = this.opts;
+    if (online && !this.online!.joined) online.link.send({ t: 'ready', loadout: { ...this.me.loadout } });
+  }
+  pause() {
+    if (this.hud.over) return;
+    this.hud.paused = true;
+    this.controls.release();
+    this.input?.unlock();
+  }
+  /** Back to the match without waiting any longer. From a click or a key, so that the mouse can be captured. */
+  comeBack() {
+    if (this.me.alive || this.hud.backIn > 0) return;
+    this.capture();
+    this.controls.press('respawn', true);
+    this.controls.press('respawn', false);
+  }
+  private capture() {
+    this.input?.lock().catch(() => this.pause());
+  }
+  /** What points buy: the mouse is needed there, and the match goes on. */
+  openShop() {
+    const { hud, me } = this;
+    if (!this.match.horde || hud.paused || hud.over || !me.alive || me.down > 0) return;
+    this.controls.release();
+    this.input?.free();
+    hud.shop = true;
+  }
+  closeShop() {
+    if (!this.hud.shop) return;
+    this.hud.shop = false;
+    this.controls.release();
+    if (!this.hud.paused && !this.hud.over) this.capture();
+  }
+  buy(item: string) {
+    if (this.online) this.opts.online!.link.send({ t: 'buy', item });
+    else this.match.buy(this.me, item);
+  }
+  /** Weapons for the next life. */
+  setLoadout(l: Loadout) {
+    Object.assign(this.me.loadout, l);
+    if (this.online) this.opts.online!.link.send({ t: 'loadout', loadout: { ...l } });
+  }
+
+  dispose() {
+    this.stopped = true;
+    this.walls.dispose();
+    if (this.opts.online) this.opts.online.link.listener = null;
+    cancelAnimationFrame(this.raf);
+    document.removeEventListener('visibilitychange', this.onHide);
+    this.observer.disconnect();
+    this.input?.dispose();
+    this.sound.close();
+    this.actors.forEach((a) => a.body.dispose());
+    this.hands.dispose();
+    this.pickups.dispose();
+    this.zone.dispose();
+    this.effects.dispose();
+    this.light.dispose();
+    this.view.dispose();
+    this.renderer.dispose();
+  }
+
+  private resize() {
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    this.renderer.setPixelRatio(this.ratio);
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // ---------- frame ----------
+  private frame = (now: number) => {
+    if (this.stopped) return;
+    this.raf = requestAnimationFrame(this.frame);
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    this.measure(dt);
+    this.advance(dt);
+    this.draw(dt);
+  };
+
+  /** Runs the simulation for `dt` seconds. */
+  advance(dt: number) {
+    const { hud, match } = this;
+    if (this.online) return this.advanceOnline(dt, this.online);
+    if (hud.paused || hud.over) return;
+    this.turn(dt);
+    this.acc += dt;
+    let n = 0;
+    while (this.acc >= TICK && n++ < 8) {
+      this.acc -= TICK;
+      for (const a of this.actors) Object.assign(a.prev, { x: a.p.x, y: a.p.y, z: a.p.z, crouch: a.p.crouch });
+      this.me.input = this.readInput();
+      match.step(TICK);
+      this.controls.slot = null;
+      this.controls.cycle = 0;
+      this.handle(match.drain());
+      if (match.over) break;
+    }
+    if (n >= 8) this.acc = 0;
+  }
+
+  /** The own player ahead of the server, and everybody else as they were a moment ago. It never stops. */
+  private advanceOnline(dt: number, online: OnlineMatch) {
+    const { hud, mine, me, slip } = this;
+    // A correction moves the player, but the camera gets there little by little.
+    const s = online.takeShift();
+    for (const k of ['x', 'y', 'z'] as const) {
+      mine.prev[k] += s[k];
+      slip[k] = (slip[k] - s[k]) * Math.exp(-dt * 12);
+    }
+    if (Math.hypot(slip.x, slip.y, slip.z) > 1.5) Object.assign(slip, { x: 0, y: 0, z: 0 });
+    if (!hud.paused) this.turn(dt);
+    this.acc = Math.min(0.15, this.acc + dt);
+    while (this.acc >= TICK) {
+      this.acc -= TICK;
+      Object.assign(mine.prev, { x: me.x, y: me.y, z: me.z, crouch: me.crouch });
+      const input = hud.paused || hud.over ? { ...idleInput(), yaw: this.look.yaw, pitch: this.look.pitch } : this.readInput();
+      this.handle(online.tick(input));
+      this.controls.slot = null;
+      this.controls.cycle = 0;
+    }
+    this.handle(online.frame(performance.now() / 1000));
+  }
+
+  /** Mouse or finger movement, recoil and its recovery. */
+  private turn(dt: number) {
+    const { me, look } = this;
+    const t = this.controls.takeTurn();
+    if (!me.alive) return;
+    let k = this.touch ? settings.touchSensitivity : settings.sensitivity;
+    // Same feel at any zoom.
+    if (me.ads > 0) k *= 1 + ((this.zoomed() / verticalFov(settings.fov)) * settings.aimSensitivity - 1) * me.ads;
+    if (this.touch && settings.aimAssist && this.hud.onEnemy) k *= 0.5;
+    if (me.slow > 0) {
+      // Stunned: the view drifts by itself.
+      look.yaw += Math.cos(this.clock * 2.1) * dt * 0.32;
+      look.pitch += Math.sin(this.clock * 3.3) * dt * 0.2;
+    }
+    look.yaw = wrap(look.yaw - t.x * k);
+    look.pitch = clamp(look.pitch - t.y * k * (settings.invertY ? -1 : 1), -1.5, 1.5);
+    // The view comes back most of the way when the shooting stops.
+    const back = 1 - Math.exp(-dt * (me.cooldown > 0 ? 1.5 : 8));
+    look.pitch = clamp(look.pitch - this.recoil.pitch * back, -1.5, 1.5);
+    look.yaw -= this.recoil.yaw * back;
+    this.recoil.pitch *= 1 - back;
+    this.recoil.yaw *= 1 - back;
+  }
+
+  private readInput(): Input {
+    const c = this.controls;
+    const b = c.takeButtons();
+    const i: Input = {
+      ...idleInput(), ...b, forward: c.forward, right: c.right, yaw: this.look.yaw, pitch: this.look.pitch, crouch: c.crouch, sprint: c.sprint, slot: c.slot,
+      fire: b.fire || (this.touch && settings.autoFire && this.hud.onEnemy), ads: c.ads,
+    };
+    if (c.cycle) {
+      const n = this.me.weapons.length;
+      let k = this.me.current;
+      do k = (k + c.cycle + n) % n;
+      while (!this.me.weapons[k]);
+      i.slot = k;
+    }
+    return i;
+  }
+
+  // ---------- events ----------
+  private actor(id: string | null | undefined) {
+    return this.actors.find((a) => a.p.id === id);
+  }
+  private muffled(at: Vec3) {
+    return !this.match.world.sees(this.camera.position, { x: at.x, y: at.y + 0.3, z: at.z });
+  }
+
+  /** Muzzle of a weapon, on this side of the wall it may be touching. */
+  private muzzleOf(a: Actor): Vector3 {
+    const own = a === this.mine;
+    const at = own ? this.hands.muzzle(this.camera, tmp) : a.body.muzzle(tmp);
+    const o = own ? this.camera.position : tmp2.set(a.p.x, a.p.y + heightOf(a.p) * 0.75, a.p.z);
+    const d = at.distanceTo(o);
+    if (d < 0.01) return at;
+    const hit = this.match.world.raycast(o, { x: (at.x - o.x) / d, y: (at.y - o.y) / d, z: (at.z - o.z) / d }, d, 'shot', (b) => !!b.loose);
+    return hit ? at.lerp(o, 1 - Math.max(0, hit.t - 0.06) / d) : at;
+  }
+
+  private handle(events: GameEvent[]) {
+    const { hud, effects, sound, me } = this;
+    for (const e of events) {
+      switch (e.type) {
+        case 'shot': {
+          const own = e.player === me.id;
+          const a = this.actor(e.player);
+          if (!a) break;
+          const held = this.match.weapon(a.p).def;
+          const def = held.id === e.weapon ? held : weaponById(e.weapon);
+          const from = this.muzzleOf(a);
+          const size = def.silenced ? 0.3 : def.class === 'shotgun' || def.class === 'sniper' ? 1.5 : def.class === 'smg' ? 0.8 : 1;
+          if (!own || !hud.scoped) effects.muzzle(from, forwardOf(a.p.yaw, a.p.pitch), size, own);
+          e.traces.forEach((t, i) => {
+            if (def.pellets === 1 || i % 3 === 0) effects.tracer(from, t.to);
+            effects.impact(t.to, t.n, t.surface);
+          });
+          const hit = e.traces[0];
+          if (hit && hit.surface && hit.surface !== 'body') sound.impact(hit.to, hit.surface === 'metal');
+          sound.shot(def.class, { silenced: def.silenced, ...(own ? { gain: 0.8 } : { at: e.from, muffled: this.muffled(e.from) }) });
+          if (own) {
+            this.kick(def.recoil);
+            tmp2.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+            if (!['revolver', 'tordo', 'bisagra'].includes(def.id)) effects.casing(tmp.lerp(this.camera.position, 0.55), tmp2, def.class === 'shotgun');
+          } else a.body.fire(size);
+          break;
+        }
+        case 'launch': {
+          const own = e.player === me.id;
+          const a = this.actor(e.player);
+          if (!a) break;
+          const def = weaponById(e.weapon);
+          const from = this.muzzleOf(a);
+          effects.muzzle(from, forwardOf(a.p.yaw, a.p.pitch), 1.8, own);
+          sound.shot('launcher', own ? { gain: 0.9 } : { at: e.from, muffled: this.muffled(e.from) });
+          if (own) this.kick(def.recoil);
+          else a.body.fire(1.3);
+          break;
+        }
+        case 'dry':
+          if (e.player === me.id) sound.dry();
+          break;
+        case 'reload': {
+          const p = this.match.player(e.player);
+          if (p) sound.reload(e.time, p === me ? undefined : p);
+          break;
+        }
+        case 'swap':
+          if (e.player === me.id) sound.swap();
+          break;
+        case 'stab':
+          if (e.player === me.id) {
+            this.hands.stab();
+            sound.stab();
+          } else {
+            const a = this.actor(e.player);
+            a?.body.stab();
+            if (a) sound.stab(a.p);
+          }
+          break;
+        case 'block':
+          if (e.attacker === me.id) {
+            sound.block();
+            hud.blocks++;
+          }
+          break;
+        case 'bounce':
+          sound.bounce(e.at);
+          break;
+        case 'hit':
+          this.onHit(e);
+          break;
+        case 'kill':
+          this.onKill(e);
+          break;
+        case 'explosion': {
+          if (e.weapon === 'spit') {
+            effects.splat(e.at, 0.8);
+            sound.splat(e.at, this.muffled(e.at));
+            break;
+          }
+          if (e.weapon === 'rock') effects.quake(e.at, 2);
+          else if (e.weapon === 'burst') effects.splat(e.at, BURST.radius, '#d76bb0');
+          else effects.explosion(e.at, e.radius);
+          sound.explosion(e.at, this.muffled(e.at));
+          if (e.weapon === 'burst') sound.splat(e.at, false);
+          const d = this.camera.position.distanceTo(tmp.set(e.at.x, e.at.y, e.at.z));
+          this.shake = Math.min(1, this.shake + Math.max(0, 1 - d / 16) * 0.9);
+          break;
+        }
+        case 'flash':
+          effects.dazzle(e.at);
+          sound.dazzle(e.at, this.muffled(e.at));
+          break;
+        case 'lift':
+          sound.lift(e.at, e.arrives);
+          break;
+        case 'stick':
+          sound.stick(e.at);
+          break;
+        case 'zap':
+          effects.sparks(e.from, 3);
+          effects.tracer(tmp.set(e.from.x, e.from.y, e.from.z), e.to);
+          sound.zap(e.from);
+          break;
+        case 'gadget':
+          effects.sparks(e.at, e.gone ? 40 : 8);
+          if (e.gone) sound.explosion(e.at, true);
+          else if (e.attacker === me.id) {
+            sound.hit(false);
+            hud.hits++;
+            hud.hitHead = hud.hitKill = false;
+          }
+          break;
+        case 'poof':
+          effects.poof(e.at);
+          sound.poof(e.at);
+          break;
+        case 'earned': {
+          const s = streakById(e.streak);
+          if (e.player !== me.id || !s) break;
+          sound.earned();
+          this.notice(s.name, `Recompensa por ${s.level} bajas seguidas`, 2600);
+          break;
+        }
+        case 'power':
+          this.onPower(e);
+          break;
+        case 'glass':
+          effects.glass(e.id, e.at, e.dir);
+          sound.glass(e.at);
+          break;
+        case 'prop':
+          effects.prop(e.id, e.at, e.dir, e.force);
+          break;
+        case 'step':
+          if (e.player === me.id) sound.step(undefined, e.loud);
+          else sound.step(e.at, e.loud, this.muffled(e.at));
+          break;
+        case 'jump':
+          sound.jump(e.player === me.id ? undefined : e.at);
+          break;
+        case 'land':
+          sound.land(e.player === me.id ? undefined : e.at);
+          if (e.player === me.id) this.hands.land(6);
+          break;
+        case 'spawn':
+          this.onSpawn(e.player);
+          break;
+        case 'pickup':
+          if (e.player === me.id) {
+            sound.pickup();
+            this.notice(e.kind === 'weapon' ? weaponName(e.weapon!) : { health: 'Botiquín', armor: 'Blindaje', ammo: 'Munición' }[e.kind], e.kind === 'weapon' ? 'Arma recogida' : '');
+          }
+          break;
+        case 'round': {
+          const boss = e.boss && foeById(e.boss);
+          sound.horn(!!boss);
+          this.notice(boss ? boss.name : `Ronda ${e.round}`, boss ? `Ronda ${e.round}: ${BOSS_TIPS[boss.id]}` : NEWS[e.round] ?? '', boss || NEWS[e.round] ? 5200 : 2200);
+          break;
+        }
+        case 'cleared':
+          sound.fanfare(true);
+          this.notice('Ronda superada', this.touch ? 'Gasta tus puntos en la tienda' : `Tienda: ${keysOf(settings.keys, 'shop').split(' o ')[0]}`, 4000);
+          break;
+        case 'down': {
+          const p = this.match.player(e.player);
+          sound.power(false);
+          if (e.player === me.id) this.closeShop();
+          else if (p) this.notice(`${p.name} necesita ayuda`, 'Quédate a su lado unos segundos', 3200);
+          break;
+        }
+        case 'up':
+          if (e.player === me.id || e.by === me.id) {
+            sound.earned();
+            this.notice(e.player === me.id ? 'De nuevo en pie' : `Has levantado a ${this.match.player(e.player)?.name ?? ''}`, e.player === me.id && e.by ? `Gracias a ${this.match.player(e.by)?.name ?? ''}` : '');
+          }
+          break;
+        case 'bought':
+          if (e.player === me.id) sound.pickup();
+          break;
+        case 'roar': {
+          const p = this.match.player(e.player);
+          if (p?.foe) sound.groan(e.at, foeById(p.foe.kind).boss ? 1 : 0.3, this.muffled(e.at), true);
+          break;
+        }
+        case 'slam': {
+          effects.quake(e.at, e.radius);
+          sound.explosion(e.at, e.radius < 2 || this.muffled(e.at));
+          const d = this.camera.position.distanceTo(tmp.set(e.at.x, e.at.y, e.at.z));
+          this.shake = Math.min(1, this.shake + Math.max(0, 1 - d / 14) * 0.8);
+          break;
+        }
+        case 'wall':
+          sound.impact(e.at, false);
+          effects.splat(e.at, e.gone ? 1.4 : 0.35, '#8a6a45');
+          break;
+        case 'zone':
+          this.notice('Nueva zona', 'Ve hacia la señal');
+          break;
+        case 'end': {
+          const w = this.match.winners();
+          hud.won = w.length ? w.includes(me.id) : null;
+          hud.over = true;
+          hud.shop = false;
+          sound.fanfare(hud.won !== false && !hud.horde);
+          this.controls.release();
+          this.input?.unlock();
+          break;
+        }
+      }
+    }
+  }
+
+  /** Somebody uses a reward. Everybody hears about those that change the match. */
+  private onPower(e: { player: string; streak: string }) {
+    const s = streakById(e.streak);
+    const by = this.match.player(e.player);
+    if (!s || !by) return;
+    const own = by === this.me;
+    if (!own && !['storm', 'chaos', 'moon', 'drone'].includes(s.id)) return;
+    const friend = own || (!!by.team && by.team === this.me.team);
+    this.sound.power(friend);
+    this.notice(s.name, own ? s.description : s.id === 'storm' && !friend ? `De ${by.name}: ¡ponte a cubierto!` : `De ${by.name}`, 2600);
+  }
+
+  private kick([up, side]: [number, number]) {
+    const { me } = this;
+    const k = (1 - me.ads * 0.2) * (1 - me.crouch * 0.18);
+    const dp = up * k * (0.85 + Math.random() * 0.3);
+    const dy = (Math.random() - 0.5) * 2 * side * k;
+    this.look.pitch = clamp(this.look.pitch + dp, -1.5, 1.5);
+    this.look.yaw += dy;
+    this.recoil.pitch += dp * 0.75;
+    this.recoil.yaw += dy * 0.5;
+    this.hands.fire(clamp(up / 0.018, 0.45, 1.5));
+  }
+
+  private onHit(e: Extract<GameEvent, { type: 'hit' }>) {
+    const { hud, me } = this;
+    if (e.attacker === me.id && e.victim !== me.id) {
+      hud.hits++;
+      hud.hitHead = e.head;
+      hud.hitKill = e.killed;
+      if (!e.killed) this.sound.hit(e.head);
+    }
+    if (e.victim === me.id) {
+      this.sound.hurt();
+      this.shake = Math.min(1, this.shake + e.damage / 160);
+      const from = e.attacker && e.attacker !== me.id ? this.match.player(e.attacker) : null;
+      const at = from ?? e.at;
+      const angle = wrap(Math.atan2(-(at.x - me.x), -(at.z - me.z)) - this.look.yaw);
+      const id = this.nextId++;
+      hud.hurts.push({ id, angle: (-angle * 180) / Math.PI });
+      setTimeout(() => (hud.hurts = hud.hurts.filter((h) => h.id !== id)), 1100);
+    } else this.actor(e.victim)?.body.hurt();
+  }
+
+  private color(p: Player) {
+    return p.team ? TEAM_COLORS[p.team] : p === this.me ? '#ffc247' : '#ffffff';
+  }
+
+  private onKill(e: Extract<GameEvent, { type: 'kill' }>) {
+    const { hud, me, match } = this;
+    const victim = match.player(e.victim);
+    const a = this.actor(e.victim);
+    if (!victim || !a) return;
+    const helpers = e.assists.map((x) => match.player(x)).filter((x) => !!x);
+    const killer = match.player(e.killer) ?? null;
+    const id = this.nextId++;
+    const own = !killer || killer === victim;
+    // One line for each of the undead would be too many.
+    if (!victim.foe || foeById(victim.foe.kind).boss) hud.feed.push({ id, killer: own ? '' : killer.name, assists: helpers.map((x) => x.name).join(' + '), victim: victim.name, weapon: e.weapon, head: e.head, mine: killer === me || victim === me || helpers.includes(me), colors: [killer ? this.color(killer) : '#fff', this.color(victim)] });
+    if (hud.feed.length > 5) hud.feed.shift();
+    setTimeout(() => (hud.feed = hud.feed.filter((f) => f.id !== id)), 6000);
+    a.body.object.visible = true;
+    const at = { x: victim.x + a.off.x, y: victim.y, z: victim.z + a.off.z };
+    a.body.die(e.dir, victim.yaw, (dx, dz) => fallRoom(match.world, at, dx, dz));
+    if (killer === me && victim.foe) this.sound.kill();
+    else if (killer === me && !own) {
+      this.sound.kill();
+      const streak = ({ 3: 'Triple', 5: 'Imparable', 8: 'Leyenda' } as Record<number, string>)[me.streak];
+      // With a reward, its own notice comes right after.
+      this.notice(streak ?? `Has eliminado a ${victim.name}`, streak ? `${me.streak} bajas seguidas` : e.head ? 'Tiro a la cabeza' : '');
+    }
+    if (helpers.includes(me) && !victim.foe) this.notice('Asistencia', `En la baja de ${victim.name}`);
+    if (victim === me) {
+      this.death = { at: new Vector3(me.x, me.y, me.z), yaw: this.look.yaw, t: 0, killer: own ? null : killer };
+      hud.killedBy = own ? '' : `${killer.name} · ${weaponName(e.weapon)}`;
+      this.recoil = { pitch: 0, yaw: 0 };
+      hud.shop = false;
+      // Against the undead there's nothing to choose while waiting.
+      if (match.horde) this.capture();
+      else this.input?.free();
+    }
+  }
+
+  private onSpawn(id: string) {
+    const a = this.actor(id);
+    if (!a) return;
+    a.body.revive();
+    Object.assign(a.prev, { x: a.p.x, y: a.p.y, z: a.p.z, crouch: 0 });
+    if (a !== this.mine) return;
+    a.body.object.visible = false;
+    this.look = { yaw: a.p.yaw, pitch: 0 };
+    Object.assign(this.slip, { x: 0, y: 0, z: 0 });
+    this.step.y = a.p.y;
+    this.controls.release();
+    if (!this.hud.paused && !this.hud.over) this.capture();
+    this.holdNow();
+  }
+
+  private notice(text: string, sub: string, time = 1900) {
+    const id = this.nextId++;
+    this.hud.notice = { id, text, sub };
+    setTimeout(() => this.hud.notice?.id === id && (this.hud.notice = null), time);
+  }
+
+  // ---------- drawing ----------
+  private zoomed() {
+    const base = verticalFov(settings.fov);
+    const { def } = this.match.weapon(this.me);
+    return (Math.atan(Math.tan((base * Math.PI) / 360) / def.zoom) * 360) / Math.PI;
+  }
+
+  /** Real speed: against a wall one may want to run and not move. */
+  private speedOf({ p, prev }: Actor) {
+    if (this.online && p !== this.me) return { vx: p.vx, vz: p.vz };
+    const [vx, vz] = [(p.x - prev.x) / TICK, (p.z - prev.z) / TICK];
+    return Math.hypot(vx, vz) > 15 ? { vx: 0, vz: 0 } : { vx, vz };
+  }
+
+  private pose(a: Actor): Pose {
+    const { p } = a;
+    const { def } = this.match.weapon(p);
+    const { vx, vz } = this.speedOf(a);
+    return {
+      x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, vx, vz, crouch: p.crouch, grounded: p.grounded, sprinting: p.sprinting && Math.hypot(vx, vz) > 2.5, room: a.room, ads: Math.max(p.ads, p.cooldown > 0 ? 0.6 : 0),
+      reload: p.reloading > 0 ? 1 - p.reloading / def.reload : null, throwing: p.throwing > 0 ? 1 - p.throwing / 0.6 : null,
+    };
+  }
+
+  draw(dt: number) {
+    const { me, hud, camera, match } = this;
+    const frozen = !this.online && (hud.paused || hud.over);
+    this.frameNo++;
+    const step = frozen ? 0 : dt;
+    const k = frozen ? 1 : this.acc / TICK;
+    this.clock += step;
+    this.syncDecoys();
+    const { chaos } = match.weather;
+    // In the chaos, those who suffer it can't tell friends from enemies.
+    const confused = !!chaos && !!me.team && chaos.team === me.team;
+    this.puffs += step;
+    const puff = this.puffs > 0.07;
+    if (puff) this.puffs = 0;
+
+    this.walls.update(match.walls);
+    this.moans(step);
+    for (const [i, a] of this.actors.entries()) {
+      const { p, prev, body } = a;
+      const foe = p.foe && body instanceof Undead ? body : null;
+      a.gone = p.alive ? 0 : a.gone + step;
+      if (this.online && a !== this.mine) this.checkBody(a, step);
+      if (foe) foe.doing(p.foe!.act, p.foe!.t);
+      else if (p.alive) this.arm(a);
+      if (a !== this.mine) {
+        body.setSame(confused);
+        body.setGhost(p.alive && me.alive && me.pulse > 0 && match.enemies(me, p));
+        if (puff && p.alive) for (const k of ['burn', 'poison', 'slow'] as const) if (p[k] > 0) this.effects.ailing(chestAt(p), k);
+      }
+      if (!body.object.visible && a !== this.mine && (p.alive || body.dead)) body.object.visible = true;
+      body.setShield(p.alive && p.protectedFor > 0);
+      if (a === this.mine && p.alive) continue;
+      const s = this.pose(a);
+      // Between the last two steps of the simulation, for a smooth picture at any frame rate.
+      if ((!this.online || a === this.mine) && Math.hypot(p.x - prev.x, p.z - prev.z) < 1) {
+        s.x = prev.x + (p.x - prev.x) * k;
+        s.y = prev.y + (p.y - prev.y) * k;
+        s.z = prev.z + (p.z - prev.z) * k;
+      }
+      if (foe && a.gone > 1.8) s.y -= (a.gone - 1.8) * 0.7;
+      if (p.alive && !(foe && a.far)) {
+        // Elbows, backpacks and weapons need more room than the simulation knows about.
+        const d = drawnAt(match.world, s);
+        const e = 1 - Math.exp(-step * 18);
+        a.off.x += (d.x - s.x - a.off.x) * e;
+        a.off.z += (d.z - s.z - a.off.z) * e;
+        if ((this.frameNo + i) % 3 === 0) a.room = roomFor(match.world, { ...s, x: s.x + a.off.x, z: s.z + a.off.z });
+      }
+      s.x += a.off.x;
+      s.z += a.off.z;
+      body.update(step, s);
+      // The simple version from some distance on; a sight brings it closer.
+      const away = Math.hypot(s.x - camera.position.x, s.y - camera.position.y, s.z - camera.position.z) * Math.tan((camera.fov * Math.PI) / 360);
+      a.far = away > (this.quality.id === 'high' ? 14 : this.quality.id === 'medium' ? 8 : 5) * (foe ? 0.5 : 1) * (a.far ? 0.92 : 1);
+      body.setFar(a.far);
+      foe?.showEyes(away < 22);
+      if ((this.frameNo + i) % 5 === 0) a.hidden = away > 8 && !this.inSight(s, p.alive);
+      body.setHidden(a.hidden);
+    }
+
+    this.placeCamera(step, k);
+    this.effects.setScale(this.canvas.height, camera.fov);
+    this.effects.update(step, match.projectiles);
+    this.effects.gadgets(match.gadgets, step, (id) => {
+      const o = match.player(id);
+      return !o || match.enemies(me, o) ? '#ff4a3a' : '#4ade80';
+    });
+    this.hums += step;
+    if (this.hums > 0.28) {
+      this.hums = 0;
+      for (const g of match.gadgets) this.sound.hum(g);
+    }
+    match.world.lifts.forEach((l, i) => this.view.lifts[i]?.update(l, k));
+    this.lasers();
+    this.pickups.update(step);
+    this.zone.update(step, match.zone);
+    this.light.update(dt, camera.position);
+    this.sound.listen(camera.position, this.look.yaw);
+
+    const r = this.renderer;
+    r.clear();
+    r.render(this.scene, camera);
+    if (me.alive) {
+      const { def } = match.weapon(me);
+      if (Math.floor(this.clock * 8) !== Math.floor((this.clock - step) * 8)) {
+        const o = camera.position;
+        const s = this.light.sunDir;
+        this.sunlit = +!match.world.raycast(o, { x: s.x, y: s.y, z: s.z }, 60, 'see');
+      }
+      this.hands.setExposure(this.sunlit, step);
+      const { id, mods } = match.weapon(me).state;
+      this.hands.setWeapon(id, false, mods);
+      const { vx, vz } = this.speedOf(this.mine);
+      const speed = Math.hypot(vx, vz);
+      this.hands.update(step, {
+        yaw: this.look.yaw, pitch: this.look.pitch, speed, grounded: me.grounded, sprinting: me.sprinting && speed > 2.5, ads: me.ads, scoped: !!def.scope && me.ads > 0.92,
+        room: match.world.raycast(camera.position, forwardOf(this.look.yaw, this.look.pitch), 2, 'shot', (b) => !!b.loose)?.t ?? 2,
+        reload: me.reloading > 0 ? 1 - me.reloading / def.reload : null, throwing: me.throwing > 0 ? 1 - me.throwing / 0.6 : null,
+      });
+      this.hands.render(r, camera);
+    }
+    this.refreshHud();
+  }
+
+  /** Every so often one of those around makes itself heard. */
+  private moans(dt: number) {
+    if (!this.match.horde || (this.nextMoan -= dt) > 0) return;
+    const near = this.actors.filter((a) => a.p.foe && a.p.alive && a.p.foe.kind !== 'egg' && this.camera.position.distanceTo(tmp.set(a.p.x, a.p.y + 1.5, a.p.z)) < 22);
+    const a = near[Math.floor(Math.random() * near.length)];
+    this.nextMoan = a ? 0.35 + Math.random() * 1.6 / Math.sqrt(near.length) : 0.5;
+    if (a) this.sound.groan({ x: a.p.x, y: a.p.y + 1.5, z: a.p.z }, foeById(a.p.foe!.kind).boss ? 1 : a.p.foe!.kind === 'runner' ? 0 : 0.35 + Math.random() * 0.3, this.muffled(a.p));
+  }
+  private nextMoan = 1;
+
+  /** Whether any of a body can be seen, or will be in a moment: with a margin at its sides. */
+  private inSight(s: { x: number; y: number; z: number }, standing: boolean) {
+    const eye = this.camera.position;
+    const [dx, dz] = [s.x - eye.x, s.z - eye.z];
+    const l = Math.hypot(dx, dz) || 1;
+    const [rx, rz] = [-dz / l, dx / l];
+    for (const [side, y] of standing ? [[0, 1.75], [0, 1], [0.9, 1.4], [-0.9, 1.4], [0, 0.15]] as const : [[0, 0.4], [1.2, 0.4], [-1.2, 0.4]] as const)
+      if (this.match.world.sees(eye, { x: s.x + rx * side, y: s.y + y, z: s.z + rz * side })) return true;
+    return false;
+  }
+
+  /** The beams of the weapons that have one: from its lens to the first thing they meet. */
+  private lasers() {
+    const { match, effects, me } = this;
+    for (const a of this.actors) {
+      const { p } = a;
+      if (!p.alive || p.reloading > 0 || p.swapping > 0 || p.sprinting || !match.weapon(p).def.laser) continue;
+      const own = a === this.mine;
+      if (own && this.hud.scoped) continue;
+      const from = (own ? this.hands.muzzle(this.camera, tmp2, true) : a.body.muzzle(tmp2, true)).clone();
+      const o = own ? this.camera.position : tmp.set(p.x, p.y + eyeOf(p), p.z);
+      const d = own ? forwardOf(this.look.yaw, this.look.pitch) : forwardOf(p.yaw, p.pitch);
+      let t = match.world.raycast(o, d, 60, 'shot')?.t ?? 60;
+      for (const q of match.players) if (q !== p && q.alive) t = Math.min(t, rayBody(o, d, q, t)?.t ?? t);
+      // Up close and against a wall it would come out through the other side.
+      if (t < 0.7 || (p !== me && from.distanceTo(this.camera.position) > 70)) continue;
+      effects.laser(from, { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t });
+    }
+    effects.endLasers();
+  }
+
+  /** After joining late, or a while in the background, a body may have missed its death or its return. */
+  private checkBody(a: Actor, dt: number) {
+    const { p, body } = a;
+    a.odd = p.alive === body.dead ? a.odd + dt : 0;
+    if (a.odd < 0.6) return;
+    if (p.alive) body.revive();
+    else body.object.visible = false;
+  }
+
+  /** How much closer to the ground the eyes are after falling. */
+  private low = 0;
+  private placeCamera(dt: number, k: number) {
+    const { me, camera, match } = this;
+    const { prev } = this.mine;
+    this.shake *= Math.exp(-dt * 5);
+    let fov = verticalFov(settings.fov);
+    if (me.alive) {
+      const jump = Math.hypot(me.x - prev.x, me.z - prev.z) > 1;
+      const x = this.slip.x + (jump ? me.x : prev.x + (me.x - prev.x) * k);
+      const z = this.slip.z + (jump ? me.z : prev.z + (me.z - prev.z) * k);
+      const y = this.slip.y + (jump ? me.y : prev.y + (me.y - prev.y) * k);
+      // Steps and kerbs are smoothed; falls aren't.
+      const d = y - this.step.y;
+      this.step.y = !me.grounded || Math.abs(d) > 0.6 ? y : this.step.y + d * (1 - Math.exp(-dt * 18));
+      const real = this.speedOf(this.mine);
+      const speed = me.grounded ? Math.hypot(real.vx, real.vz) : 0;
+      this.bob += dt * (3.2 + speed * 1.35) * Math.min(1, speed);
+      const b = settings.headBob * Math.min(1, speed / 5) * (1 - me.ads * 0.8);
+      this.low += ((me.down > 0 ? 0.5 : 0) - this.low) * (1 - Math.exp(-dt * 6));
+      const eye = eyeOf({ crouch: prev.crouch + (me.crouch - prev.crouch) * k }) - this.low;
+      const n = this.clock * 37;
+      const sh = this.shake * this.shake * 0.05;
+      camera.position.set(x + Math.cos(this.look.yaw) * Math.sin(this.bob) * 0.018 * b, this.step.y + eye - Math.abs(Math.cos(this.bob)) * 0.03 * b, z - Math.sin(this.look.yaw) * Math.sin(this.bob) * 0.018 * b);
+      camera.rotation.set(this.look.pitch + Math.sin(n) * sh, this.look.yaw + Math.sin(n * 1.3 + 1) * sh, Math.sin(n * 0.9 + 2) * sh * 0.8, 'YXZ');
+      fov += (this.zoomed() - fov) * me.ads;
+      this.rush += (+me.sprinting - this.rush) * (1 - Math.exp(-dt * 8));
+      fov += this.rush * 4;
+    } else {
+      // From behind and above the body, turning towards whoever did it.
+      const g = this.death;
+      g.t += dt;
+      // Out until the next round: with whoever is still there.
+      const mate = match.horde && g.t > 2.5 ? match.people.find((p) => p !== me && p.alive && p.down <= 0) : undefined;
+      if (mate) {
+        g.at.lerp(tmp.set(mate.x, mate.y, mate.z), g.at.distanceTo(tmp) > 6 ? 1 : 1 - Math.exp(-dt * 10));
+        g.yaw += wrap(mate.yaw - g.yaw) * (1 - Math.exp(-dt * 4));
+      }
+      const t = Math.min(1, g.t / 0.9);
+      const e = t * t * (3 - 2 * t);
+      if (g.killer?.alive) {
+        const want = Math.atan2(-(g.killer.x - g.at.x), -(g.killer.z - g.at.z));
+        g.yaw += wrap(want - g.yaw) * (1 - Math.exp(-dt * 2.5));
+      }
+      const back = { x: Math.sin(g.yaw), y: 0.55, z: Math.cos(g.yaw) };
+      const l = Math.hypot(back.x, back.y, back.z);
+      const dir = { x: back.x / l, y: back.y / l, z: back.z / l };
+      const o = { x: g.at.x, y: g.at.y + 1.1, z: g.at.z };
+      const free = this.match.world.raycast(o, dir, 2.8, 'shot', (q) => !!q.loose || !!q.pane)?.t ?? 2.8;
+      const far = Math.max(0.1, free - 0.2) * e;
+      camera.position.set(o.x + dir.x * far, o.y + dir.y * far, o.z + dir.z * far);
+      camera.rotation.set(-0.35 * e, g.yaw, 0, 'YXZ');
+    }
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    camera.updateMatrixWorld();
+  }
+
+  // ---------- HUD ----------
+  private refreshHud() {
+    const { hud, me, match, camera } = this;
+    const { def, state } = match.weapon(me);
+    hud.health = Math.ceil(me.health);
+    hud.armor = Math.ceil(me.armor);
+    hud.alive = me.alive;
+    hud.respawnIn = Math.max(0, Math.ceil(me.respawnIn));
+    hud.backIn = me.alive ? 0 : Math.max(0, Math.ceil(me.respawnIn - (RESPAWN.auto - RESPAWN.least)));
+    hud.shielded = me.alive && me.protectedFor > 0;
+    hud.mag = state.mag;
+    hud.reserve = match.mode.infiniteAmmo ? null : state.reserve;
+    hud.weapon = def.id;
+    hud.magSize = def.mag;
+    hud.grenades = me.grenades;
+    hud.throwable = me.throwable;
+    this.refreshLift();
+    this.refreshRewards();
+    this.refreshHorde();
+    hud.reloading = me.reloading > 0;
+    hud.ads = Math.round(me.ads * 20) / 20;
+    hud.scoped = me.alive && !!def.scope && me.ads > 0.92;
+    hud.lock = !!me.lock;
+    hud.board = this.controls.scoreboard;
+    hud.aiming = this.controls.ads;
+    hud.crouching = this.controls.crouch;
+    const key = me.weapons.map((w, i) => `${w?.id}${i === me.current}`).join();
+    if (key !== this.weaponsKey) {
+      this.weaponsKey = key;
+      hud.weapons = me.weapons.map((w, i) => ({ id: w.id, name: weaponById(w.id).name, active: i === me.current }));
+    }
+    const px = this.canvas.clientHeight / 2 / Math.tan((camera.fov * Math.PI) / 360);
+    hud.spread = Math.round(Math.max(3, Math.tan(match.spreadOf(me)) * px));
+    hud.time = match.timeLimit ? Math.max(0, Math.ceil(match.timeLimit - match.time)) : Math.floor(match.time);
+    hud.score = me.score;
+    hud.scoreLimit = match.scoreLimit;
+    let best = 0;
+    for (const p of match.people) if (p !== me) best = Math.max(best, p.score);
+    hud.best = best;
+    if (me.team) {
+      const { a, b } = match.teamScore;
+      if (!hud.teams || hud.teams.a !== a || hud.teams.b !== b) hud.teams = { a, b, mine: me.team };
+    }
+    const z = match.zone;
+    if (z) {
+      const left = Math.ceil(z.left);
+      if (!hud.zone || hud.zone.left !== left || hud.zone.owner !== z.owner || hud.zone.contested !== z.contested) hud.zone = { owner: z.owner, contested: z.contested, left };
+    }
+    // The crosshair doesn't give anybody away in the chaos, nor while blind.
+    const { chaos } = match.weather;
+    hud.onEnemy = me.alive && !(chaos && chaos.team === me.team) && me.blind <= 0 && this.enemyAhead(px);
+    if (hud.over || this.controls.scoreboard || !hud.table.length || Math.floor(this.clock * 2) !== this.tableAt) {
+      this.tableAt = Math.floor(this.clock * 2);
+      hud.table = match.ranking().map((p) => ({ id: p.id, name: p.name, team: p.team, score: p.score, kills: p.kills, deaths: p.deaths, assists: p.assists, me: p === me }));
+    }
+    this.mark();
+  }
+  private weaponsKey = '';
+  private bankKey = '';
+  private boostKey = '';
+
+  private hordeKey = '';
+  private earned: number | null = null;
+  private refreshHorde() {
+    const { hud, me, match } = this;
+    const h = match.horde;
+    if (!h) return;
+    if (this.controls.shop) {
+      this.controls.shop = false;
+      this.openShop();
+    }
+    if (this.earned !== null && me.score > this.earned) {
+      const id = this.nextId++;
+      hud.gains = [...hud.gains.slice(-2), { id, n: Math.round(me.score - this.earned) }];
+      setTimeout(() => (hud.gains = hud.gains.filter((g) => g.id !== id)), 900);
+    }
+    this.earned = me.score;
+    const boss = match.players.find((p) => p.foe && p.alive && foeById(p.foe.kind).boss);
+    const near = (p: Player) => Math.hypot(p.x - me.x, p.z - me.z) < 2.2 && Math.abs(p.y - me.y) < 1.3;
+    const mate = me.alive && me.down <= 0 ? match.people.find((p) => p !== me && p.alive && p.down > 0 && p.helped > 0 && near(p)) : undefined;
+    const next: Hud['horde'] = {
+      round: h.round, phase: h.phase, left: Math.ceil(h.left), foes: h.foes, points: me.points, spare: me.spare, down: Math.ceil(me.down), helped: Math.round(me.helped * 100),
+      alone: me.spare && !match.people.some((p) => p !== me && p.alive && p.down <= 0 && near(p)),
+      boss: boss ? { name: boss.name, health: Math.ceil((boss.health / boss.foe!.max) * 100) } : null, helping: mate ? { name: mate.name, done: Math.round(mate.helped * 100) } : null,
+    };
+    const key = JSON.stringify(next);
+    if (key === this.hordeKey) return;
+    this.hordeKey = key;
+    hud.horde = next;
+  }
+
+  private liftKey = '';
+  private refreshLift() {
+    const by = this.me.alive ? this.match.liftBy(this.me) : null;
+    const s = by?.lift.state;
+    const next: Hud['lift'] = by && s ? {
+      inside: by.inside, moving: s.shut !== null, here: by.lift.openAt === by.floor, called: s.calls.includes(by.floor) || (s.shut !== null && s.to === by.floor),
+      at: s.shut === null ? s.at : -1, pick: s.shut === null ? (s.pick ?? -1) : s.to, floors: this.floors,
+    } : null;
+    const key = JSON.stringify(next);
+    if (key === this.liftKey) return;
+    this.liftKey = key;
+    this.hud.lift = next;
+  }
+
+  private refreshRewards() {
+    const { hud, me, match } = this;
+    // The last one earned is the first one used.
+    const bank = me.bank.join();
+    if (bank !== this.bankKey) {
+      this.bankKey = bank;
+      hud.bank = [...me.bank].reverse().map((id) => ({ id, name: streakById(id)?.name ?? id }));
+    }
+    const list: Hud['boosts'] = [];
+    const add = (id: string, left: number, bad = false, text = streakById(id)?.name ?? id) => left > 0 && list.push({ id, text, left: Math.ceil(left), bad });
+    if (me.ammo) add(me.ammo, me.ammoFor);
+    add('pulse', me.pulse);
+    for (const g of match.gadgets) if (g.owner === me.id && !this.online) add('drone', g.left);
+    for (const k of ['storm', 'chaos', 'moon'] as const) {
+      const w = match.weather[k];
+      const friend = !!w && (w.owner === me.id || (!!w.team && (k === 'chaos' ? w.team !== me.team : w.team === me.team)));
+      if (w) add(k, w.left, !friend);
+    }
+    const ills = me.alive ? (['burn', 'poison', 'slow'] as const).filter((k) => me[k] > 0).map((k) => ({ burn: 'Ardiendo', poison: 'Envenenado', slow: 'Aturdido' })[k]) : [];
+    const key = JSON.stringify([list, ills]);
+    if (key !== this.boostKey) {
+      this.boostKey = key;
+      hud.boosts = list;
+      hud.ills = ills;
+    }
+    hud.blind = me.alive ? Math.round(Math.min(1, me.blind / 1.1) * 50) / 50 : 0;
+    if (me.blind > 0.4 && !this.deaf) this.sound.ringing(Math.min(1, me.blind / 2));
+    this.deaf = me.blind > 0;
+  }
+  private tableAt = -1;
+
+  private enemyAhead(px: number): boolean {
+    const { me, match, camera } = this;
+    const d = forwardOf(this.look.yaw, this.look.pitch);
+    const o = camera.position;
+    for (const q of match.players) {
+      if (!q.alive || !match.enemies(me, q)) continue;
+      const h = rayBody(o, d, q, 80);
+      if (h && match.world.sees(o, { x: o.x + d.x * h.t, y: o.y + d.y * h.t, z: o.z + d.z * h.t })) return true;
+      if (!this.touch) continue;
+      // Fingers are less precise: a bit around the body counts too.
+      const c = chestAt(q);
+      tmp.set(c.x, c.y, c.z);
+      const dist = tmp.distanceTo(o);
+      tmp.project(camera);
+      if (tmp.z < 1 && Math.hypot(tmp.x * camera.aspect, tmp.y) * (this.canvas.clientHeight / 2) < (heightOf(q) * 0.42 * px) / dist && match.world.sees(o, c)) return true;
+    }
+    return false;
+  }
+
+  /** Projects the zone and the teammates to the screen, kept inside its edges. */
+  private mark() {
+    const { me, match, camera, hud } = this;
+    const list: Marker[] = [];
+    const add = (key: string, kind: Marker['kind'], label: string, color: string, x: number, y: number, z: number, edge: boolean) => {
+      tmp.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+      const behind = tmp.z > 0;
+      if (behind && !edge) return;
+      tmp.applyMatrix4(camera.projectionMatrix);
+      let [sx, sy] = [tmp.x, tmp.y];
+      if (behind) [sx, sy] = [-sx * 10, -0.9];
+      if (!edge && (Math.abs(sx) > 1 || Math.abs(sy) > 1)) return;
+      list.push({ key, kind, label, color, x: Math.round((clamp(sx, -0.92, 0.92) + 1) * 5000) / 100, y: Math.round((1 - clamp(sy, -0.8, 0.8)) * 5000) / 100 });
+    };
+    const z = match.zone;
+    if (z && me.alive) add('zone', 'zone', `${Math.round(Math.hypot(z.x - me.x, z.z - me.z))} m`, z.contested ? '#ffd23e' : z.owner ? TEAM_COLORS[z.owner] : '#ffffff', z.x, z.y + 1.7, z.z, true);
+    if (me.team && match.weather.chaos?.team !== me.team) for (const p of match.people) if (p !== me && p.alive && p.team === me.team) add(p.id, 'mate', p.name, TEAM_COLORS[me.team], p.x, p.y + heightOf(p) + 0.25, p.z, false);
+    if (match.horde && !hud.over)
+      for (const p of match.people) {
+        if (p === me || !p.alive) continue;
+        const far = `${Math.round(Math.hypot(p.x - me.x, p.z - me.z))} m`;
+        if (p.down > 0) add(p.id, 'zone', `${p.name} · ${Math.ceil(p.down)} s · ${far}`, p.helped > 0 ? '#3ddc84' : '#ff5a4d', p.x, p.y + 1.3, p.z, true);
+        else add(p.id, 'mate', p.name, '#9fe0b4', p.x, p.y + heightOf(p) + 0.25, p.z, false);
+      }
+    hud.markers = list;
+  }
+
+  private measure(dt: number) {
+    const f = this.frames;
+    f.n++;
+    f.t += dt;
+    if (f.t < 1) return;
+    const fps = f.n / f.t;
+    this.hud.fps = Math.round(fps);
+    f.n = f.t = 0;
+    // Too slow for two seconds in a row: draw fewer pixels.
+    f.bad = fps < 45 && !document.hidden ? f.bad + 1 : 0;
+    if (f.bad >= 2 && this.ratio > 0.6) {
+      this.ratio = Math.max(0.6, this.ratio * 0.85);
+      f.bad = 0;
+      this.resize();
+    }
+  }
+}

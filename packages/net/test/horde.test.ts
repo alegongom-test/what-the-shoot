@@ -1,0 +1,193 @@
+import { PRESETS } from '@wts/render/skin';
+import { chestAt, idleInput, TICK, type GameEvent, type Input } from '@wts/sim';
+import { describe, expect, it } from 'vitest';
+import { OnlineMatch, PROTOCOL, type ClientMessage, type MatchStart, type RoomSetup, type ServerMessage } from '../src';
+import { Lobby, type Peer } from '../src/server';
+
+const setup: RoomSetup = { mode: 'horde', map: 'warehouse', level: 'hard', bots: 9, allies: 1, enemies: 2, coop: false, open: true, min: 1 };
+const loadout = { primary: 'rifle', secondary: 'pistol' };
+const LATENCY = 0.05;
+
+function net() {
+  const lobby = new Lobby();
+  let now = 0;
+  let wire: { at: number; run: () => void }[] = [];
+  const later = (run: () => void) => wire.push({ at: now + LATENCY, run });
+  const list: Browser[] = [];
+  interface Browser {
+    id: string;
+    online: OnlineMatch;
+    start: MatchStart;
+    events: GameEvent[];
+    errors: string[];
+    input: Input;
+    bytes: number[];
+    send(m: ClientMessage): void;
+  }
+  const browser = (name: string) => {
+    const c = { id: '', events: [], errors: [], input: idleInput(), bytes: [] } as unknown as Browser;
+    c.send = (m) => later(() => peer.receive(JSON.stringify(m)));
+    const peer: Peer = lobby.connect((text) => later(() => {
+      const m = JSON.parse(text) as ServerMessage;
+      if (m.t === 'welcome') c.id = m.id;
+      if (m.t === 'error') c.errors.push(m.text);
+      if (m.t === 'match') {
+        c.start = m;
+        c.online = new OnlineMatch(m, c.id, name, (i) => c.send({ t: 'i', i }));
+      }
+      if (m.t === 'join') c.online?.join(m.p);
+      if (m.t === 'gone') c.online?.leave(m.id);
+      if (m.t !== 's') return;
+      c.bytes.push(text.length);
+      c.events.push(...c.online.receive(m, now));
+    }), () => {});
+    c.send({ t: 'hello', v: PROTOCOL, name, skin: PRESETS[0]! });
+    list.push(c);
+    return c;
+  };
+  const run = (seconds: number, each?: () => void) => {
+    for (let t = 0; t < seconds; t += TICK) {
+      now += TICK;
+      const due = wire.filter((w) => w.at <= now);
+      wire = wire.filter((w) => w.at > now);
+      for (const w of due) w.run();
+      each?.();
+      lobby.step();
+      for (const c of list) if (c.online) c.events.push(...c.online.tick({ ...c.input }), ...c.online.frame(now));
+    }
+  };
+  /** A match of these people, already going. */
+  const play = (names: string[], over: Partial<RoomSetup> = {}) => {
+    const people = names.map(browser);
+    people[0]!.send({ t: 'create', setup: { ...setup, ...over } });
+    run(0.3);
+    const room = [...lobby.rooms.values()][0]!;
+    for (const p of people.slice(1)) p.send({ t: 'join', code: room.code });
+    run(0.3);
+    for (const p of people) p.send({ t: 'ready', loadout });
+    run(0.3);
+    room.left = TICK;
+    run(0.9);
+    return { people, room, match: room.match };
+  };
+  return { lobby, browser, run, play };
+}
+
+describe('contra los no muertos, en línea', () => {
+  it('cada persona ve a los mismos, en su sitio, y desaparecen al acabar', () => {
+    const { play, run } = net();
+    const { people: [a, b], match } = play(['Ana', 'Leo']);
+    expect(match.people).toHaveLength(2);
+    match.brain!.begin(6);
+    const keep = () => match.people.forEach((p) => (p.health = 100));
+    run(12, keep);
+    const foes = match.players.filter((p) => p.foe && p.alive);
+    expect(foes.length).toBeGreaterThan(5);
+    for (const c of [a!, b!]) {
+      const seen = c.online.match.players.filter((p) => p.foe);
+      expect(Math.abs(seen.length - match.players.filter((p) => p.foe).length)).toBeLessThanOrEqual(2);
+      for (const f of foes) {
+        const s = c.online.match.player(f.id);
+        if (!s) continue;
+        expect(s.foe!.kind).toBe(f.foe!.kind);
+        expect(Math.hypot(s.x - f.x, s.z - f.z)).toBeLessThan(1.6);
+      }
+      expect(c.online.match.horde).toMatchObject({ round: 6, phase: 'fight' });
+      // Nothing piles up in the copy.
+      expect(c.online.match.events).toHaveLength(0);
+    }
+    for (const f of match.players) if (f.foe) match.damage(null, f, 1e5, 'fall', false, chestAt(f), { x: 0, y: 0, z: 0 });
+    run(3.4, keep);
+    expect(a!.online.match.players.some((p) => p.id === foes[0]!.id)).toBe(false);
+  });
+
+  it('un disparo cuenta contra lo que se ve, y los puntos llegan', () => {
+    const { play, run } = net();
+    const { people: [a], match } = play(['Ana'], { map: 'range', allies: 0 });
+    const p = match.player(a!.id)!;
+    const f = { x: -Math.sin(p.yaw), z: -Math.cos(p.yaw) };
+    const foe = match.brain!.bring('walker', { x: p.x + f.x * 4, y: p.y, z: p.z + f.z * 4 });
+    a!.input = { ...idleInput(), yaw: p.yaw };
+    run(0.4, () => (p.health = 100));
+    for (let i = 0; i < 60 && foe.alive; i++) {
+      const s = a!.online.match.player(foe.id)!;
+      const me = a!.online.me;
+      a!.input = { ...idleInput(), yaw: Math.atan2(-(s.x - me.x), -(s.z - me.z)), pitch: -0.12, fire: i % 2 === 0 };
+      run(0.1, () => (p.health = 100));
+    }
+    expect(foe.alive).toBe(false);
+    run(0.3);
+    expect(a!.online.me.points).toBe(p.points);
+    expect(p.points).toBeGreaterThan(580);
+  });
+
+  it('la tienda, las barricadas y las caídas llegan a todos', () => {
+    const { play, run } = net();
+    const { people: [a, b], match } = play(['Ana', 'Leo']);
+    const [p, q] = [match.player(a!.id)!, match.player(b!.id)!];
+    a!.send({ t: 'buy', item: 'w:rifle' });
+    a!.send({ t: 'buy', item: 'w:<script>' });
+    run(0.3);
+    expect(p.weapons).toHaveLength(1);
+    p.points = 5000;
+    a!.send({ t: 'buy', item: 'w:rifle' });
+    a!.send({ t: 'buy', item: 'm:reddot' });
+    run(0.4);
+    expect(a!.online.me.weapons.map((w) => w.id)).toEqual(['pistol', 'rifle']);
+    expect(a!.online.me.weapons[1]!.mods).toEqual(['reddot']);
+    expect(a!.online.me.points).toBe(p.points);
+    // The barricade is there for both, also to bump into it.
+    for (let k = 0; k < 16 && !match.wallSpot(p); k++) {
+      a!.input = { ...idleInput(), yaw: k * 0.4 };
+      run(0.15);
+    }
+    a!.send({ t: 'buy', item: 'wall' });
+    run(0.3);
+    expect(match.walls).toHaveLength(1);
+    for (const c of [a!, b!]) expect(c.online.match.walls.map((w) => w.id)).toEqual(match.walls.map((w) => w.id));
+    match.hitWall(match.walls[0]!, 1e4);
+    run(0.3);
+    expect(b!.online.match.walls).toHaveLength(0);
+    // One falls, and the other one gets them up.
+    q.protectedFor = 0;
+    match.damage(null, q, 500, 'fall', false, q, { x: 0, y: 0, z: 0 });
+    run(0.4);
+    expect(b!.online.me.down).toBeGreaterThan(18);
+    expect(a!.online.match.player(b!.id)!.down).toBeGreaterThan(18);
+    Object.assign(p, { x: q.x + 0.7, y: q.y, z: q.z });
+    a!.input = idleInput();
+    run(4.2);
+    expect(q.down).toBe(0);
+    expect(b!.online.me.down).toBe(0);
+    expect(a!.events.some((e) => e.type === 'up' && e.by === a!.id)).toBe(true);
+  });
+
+  it('caben diez, y los bots dejan sitio', () => {
+    const { lobby, browser, run } = net();
+    const people = Array.from({ length: 11 }, (_, i) => browser(`P${i}`));
+    people[0]!.send({ t: 'create', setup: { ...setup, allies: 11 } });
+    run(0.3);
+    const room = [...lobby.rooms.values()][0]!;
+    expect(room.max).toBe(10);
+    for (const p of people.slice(1)) p.send({ t: 'join', code: room.code });
+    run(0.4);
+    expect(room.members.size).toBe(10);
+    expect(people[10]!.errors).toEqual(['Esa partida está completa.']);
+    expect(room.match.people.length).toBeLessThanOrEqual(10);
+  });
+
+  it('con treinta a la vez, lo que se envía sigue siendo poco', () => {
+    const { play, run } = net();
+    const { people: [a], match } = play(['Ana'], { allies: 9 });
+    for (const p of match.people) p.bot = null;
+    match.brain!.begin(20);
+    const keep = () => match.people.forEach((p) => (p.health = 100));
+    run(14, keep);
+    expect(match.players.filter((p) => p.foe).length).toBeGreaterThan(24);
+    a!.bytes.length = 0;
+    run(2, keep);
+    const mean = a!.bytes.reduce((x, y) => x + y, 0) / a!.bytes.length;
+    console.log(`${Math.round(mean)} bytes por envío, ${Math.round((mean * 30) / 1024)} KB/s`);
+    expect(mean).toBeLessThan(4500);
+  });
+});

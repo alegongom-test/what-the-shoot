@@ -1,0 +1,457 @@
+import { BUILTIN_MAPS, GameMap, type Team } from '@wts/maps';
+import type { CharacterSkin } from '@wts/render/skin';
+import { checkMap, Match, modeById, packLift, prepareMap, TICK, type Loadout } from '@wts/sim';
+import { botProfiles } from './profiles';
+import {
+  ClientMessage, packFoe, packGadget, packOwn, packPlayer, packProjectile, PROTOCOL, readInput, SNAPSHOT_EVERY, tidy, type MatchStart, type RoomSetup, type RosterEntry, type ServerMessage,
+} from './protocol';
+
+/** Seconds between the end of a match and the waiting room of the next one. */
+const BREAK = 15;
+/** Seconds from everybody being ready to the start. */
+export const COUNTDOWN = 10;
+const MAX_ROOMS = 40;
+/** Seconds a room waits for somebody to come back: reloading the page leaves it empty for a moment. */
+const WAIT = 20;
+/** Biggest side of a map sent by a player, and how much it may contain. */
+const LIMITS = { side: 120, items: 1500 };
+
+interface Member {
+  id: string;
+  name: string;
+  skin: CharacterSkin;
+  joined: boolean;
+  /** Before the match: only waiting for the others. */
+  ready: boolean;
+  team: Team | null;
+  loadout: Loadout;
+  send: (text: string) => void;
+  /** Takes this browser out of the room. */
+  expel: (why: string) => void;
+}
+
+/** A group of people playing one match after another. */
+export class Room {
+  readonly members = new Map<string, Member>();
+  host = '';
+  match!: Match;
+  private seed = 0;
+  private bots = new Map<string, RosterEntry>();
+  private nextBot = 1;
+  private profile = botProfiles();
+  private ticks = 0;
+  private panes = new Set<string>();
+  private restartIn = 0;
+  /** The match is set up but still: nobody plays, bots included, until enough people are ready. */
+  waiting = true;
+  /** Seconds to the start, while it's counting. */
+  left: number | null = null;
+  /** Seconds with nobody in. */
+  empty = 0;
+  private map!: GameMap;
+
+  /** The most who may play at once, bots included: as many as the map holds. */
+  get max() {
+    return Room.fits(this.setup, this.map);
+  }
+
+  static fits(setup: RoomSetup, map: GameMap) {
+    return Math.min(map.max, modeById(setup.mode).max ?? map.max);
+  }
+
+  constructor(
+    readonly code: string,
+    public setup: RoomSetup,
+    private source: GameMap,
+    private locked: readonly string[] = [],
+  ) {
+    this.begin();
+  }
+
+  private begin() {
+    const prepared = prepareMap(this.source);
+    this.map = prepared.map;
+    this.seed = Math.floor(Math.random() * 2 ** 31);
+    this.match = new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked });
+    this.bots.clear();
+    this.panes.clear();
+    this.profile = botProfiles();
+    this.restartIn = 0;
+    this.waiting = true;
+    this.left = null;
+    for (const m of this.members.values()) {
+      m.joined = m.ready = false;
+      this.assign(m);
+    }
+    this.fill(false);
+    this.match.drain();
+    for (const m of this.members.values()) this.sendStart(m);
+    this.gather();
+  }
+
+  // ---------- before the match ----------
+  /** The team of somebody new: the one with fewer people. Who has one already keeps it. */
+  private assign(m: Member) {
+    if (!this.match.mode.teams) m.team = null;
+    else if (this.setup.coop) m.team = 'a';
+    else m.team ??= this.people('a') <= this.people('b') ? 'a' : 'b';
+  }
+  /** After any change: starts or stops the countdown, and tells everybody. */
+  private gather() {
+    if (!this.waiting) return;
+    const all = [...this.members.values()];
+    const can = all.length >= this.setup.min && all.every((m) => m.ready);
+    this.left = can ? (this.left ?? COUNTDOWN) : null;
+    this.tell({ t: 'wait', people: all.map(({ id, name, team, ready }) => ({ id, name, team, ready })), left: this.left });
+  }
+  private start() {
+    this.waiting = false;
+    this.left = null;
+    this.tell({ t: 'go' });
+    for (const m of this.members.values()) this.play(m);
+    this.fill();
+  }
+  unready(m: Member) {
+    m.ready = false;
+    this.gather();
+  }
+
+  /** Another match, maybe with another map and mode. */
+  restart(setup: RoomSetup, map: GameMap | null) {
+    this.setup = setup;
+    if (map) this.source = map;
+    this.begin();
+  }
+
+  private roster(): RosterEntry[] {
+    return this.match.people.map((p) => this.bots.get(p.id) ?? this.entry(this.members.get(p.id)!));
+  }
+  private entry(m: Member): RosterEntry {
+    return { id: m.id, name: m.name, team: this.match.player(m.id)?.team ?? null, human: true, skin: m.skin };
+  }
+  private sendStart(m: Member) {
+    const msg: MatchStart = { t: 'match', code: this.code, host: this.host, setup: this.setup, map: this.map, seed: this.seed, players: this.roster(), panes: [...this.panes], locked: [...this.locked] };
+    m.send(JSON.stringify(msg));
+  }
+  private tell(msg: ServerMessage) {
+    const text = JSON.stringify(msg);
+    for (const m of this.members.values()) m.send(text);
+  }
+
+  // ---------- people ----------
+  enter(m: Member) {
+    this.members.set(m.id, m);
+    m.joined = m.ready = false;
+    m.team = null;
+    if (!this.host) this.host = m.id;
+    if (this.waiting) {
+      this.assign(m);
+      this.fill();
+    }
+    this.sendStart(m);
+    this.gather();
+  }
+  exit(id: string) {
+    const m = this.members.get(id);
+    if (!m) return;
+    this.members.delete(id);
+    if (m.joined) this.drop(id, m.name, true);
+    if (this.host === id) {
+      this.host = this.members.keys().next().value ?? '';
+      if (this.host) this.tell({ t: 'host', id: this.host });
+    }
+    this.fill();
+    this.gather();
+  }
+  private people(team: Team | null) {
+    return [...this.members.values()].filter((m) => (m.joined || this.waiting) && m.team === team).length;
+  }
+
+  /** Ready for the match to start or, if it has already, straight into it. */
+  ready(m: Member, loadout: Loadout) {
+    m.loadout = loadout;
+    if (this.waiting) {
+      m.ready = true;
+      return this.gather();
+    }
+    if (m.joined || this.match.over) return;
+    this.assign(m);
+    this.play(m);
+    this.fill();
+  }
+  private play(m: Member) {
+    // Room for one more, before it comes in.
+    if (this.match.people.length >= this.max) {
+      const b = [...this.bots.keys()].pop();
+      if (b) this.drop(b, '', false);
+    }
+    m.joined = true;
+    const p = this.match.add({ id: m.id, name: m.name, team: m.team ?? undefined, loadout: m.loadout });
+    p.queue = [];
+    this.tell({ t: 'join', p: this.entry(m) });
+  }
+  switchTeam(m: Member) {
+    if (this.waiting && m.team && !this.setup.coop) {
+      m.team = m.team === 'a' ? 'b' : 'a';
+      this.fill();
+      return this.gather();
+    }
+    if (!m.joined || !m.team || this.setup.coop || this.match.over) return;
+    const old = this.match.player(m.id)!;
+    const keep = { kills: old.kills, deaths: old.deaths, assists: old.assists, score: old.score, ack: old.ack };
+    this.match.remove(m.id);
+    m.team = m.team === 'a' ? 'b' : 'a';
+    this.play(m);
+    Object.assign(this.match.player(m.id)!, keep);
+    this.fill();
+  }
+  input(m: Member, list: readonly (readonly (number | null)[])[]) {
+    const p = this.match.player(m.id);
+    if (!p?.queue) return;
+    for (const raw of list) {
+      const i = readInput(raw);
+      const last = p.queue[p.queue.length - 1]?.seq ?? p.ack;
+      if (i && i.seq! > last) p.queue.push(i);
+    }
+  }
+  buy(m: Member, item: string) {
+    const p = this.match.player(m.id);
+    if (p && !this.waiting) this.match.buy(p, item);
+  }
+  setLoadout(m: Member, l: Loadout) {
+    m.loadout = l;
+    const p = this.match.player(m.id);
+    if (p) p.loadout = l;
+  }
+
+  private drop(id: string, name: string, human: boolean) {
+    this.match.remove(id);
+    this.bots.delete(id);
+    this.tell({ t: 'gone', id, name, human });
+  }
+
+  /** Bots take the places people leave free. */
+  private fill(tell = true) {
+    const { setup, match } = this;
+    const teams = match.mode.teams;
+    for (const team of teams ? (['a', 'b'] as const) : [null]) {
+      const size = match.mode.coop ? setup.allies + 1 : team === null ? setup.bots + 1 : Math.min(this.max / 2, team === 'a' ? setup.allies + 1 : setup.enemies);
+      const mine = [...this.bots.values()].filter((b) => b.team === team);
+      // A place is kept for whoever is on the way.
+      const kept = team !== 'b' && ![...this.members.values()].some((m) => m.joined || this.waiting) ? 1 : 0;
+      let want = Math.max(0, size - Math.max(this.people(team), kept));
+      want = Math.min(want, this.max - match.people.length + mine.length);
+      while (mine.length > want) this.drop(mine.pop()!.id, '', false);
+      for (let k = mine.length; k < want; k++) {
+        const dummy = setup.mode === 'practice';
+        const { name, skin, loadout } = this.profile(dummy);
+        const e: RosterEntry = { id: `b${this.nextBot++}`, name, team, human: false, skin };
+        this.bots.set(e.id, e);
+        match.add({ id: e.id, name, bot: dummy ? 'dummy' : setup.level, team: team ?? undefined, loadout });
+        if (tell) this.tell({ t: 'join', p: e });
+      }
+    }
+  }
+
+  // ---------- time ----------
+  step() {
+    const { match } = this;
+    // With nobody in, the match waits.
+    if (!this.members.size) {
+      this.empty += TICK;
+      return;
+    }
+    this.empty = 0;
+    if (this.waiting) {
+      if (this.left !== null && (this.left -= TICK) <= 0) this.start();
+      return;
+    }
+    if (match.over) {
+      if (this.restartIn > 0 && (this.restartIn -= TICK) <= 0) this.begin();
+      return;
+    }
+    match.step();
+    if (++this.ticks % SNAPSHOT_EVERY === 0 || match.over) this.snapshot();
+    if (match.over) {
+      this.restartIn = BREAK;
+      this.tell({ t: 'over', next: BREAK });
+    }
+  }
+
+  private snapshot() {
+    const { match } = this;
+    const events = match.drain();
+    for (const e of events) if (e.type === 'glass') this.panes.add(e.id);
+    if (!this.members.size) return;
+    const off: number[] = [];
+    match.pickups.forEach((u, i) => u.backIn > 0 && off.push(i));
+    const common =
+      `"n":${match.time.toFixed(4)},"p":${JSON.stringify(match.players.filter((p) => !p.foe).map((p) => packPlayer(match, p)))},"e":${tidy(events)},"u":${JSON.stringify(off)},` +
+      `"r":${JSON.stringify(match.projectiles.map(packProjectile))},"s":[${match.teamScore.a},${match.teamScore.b}],"z":${tidy(match.zone)},"g":${JSON.stringify(match.gadgets.map(packGadget))},"w":${tidy(match.weather)},"l":${JSON.stringify(match.world.lifts.map(packLift))}` +
+      (match.horde ? `,"h":${tidy(match.horde)},"f":${JSON.stringify(match.players.filter((p) => p.foe).map(packFoe))},"b":${tidy(match.walls.map(({ id, x, y, z, yaw, half, health }) => ({ id, x, y, z, yaw, half, health })))}` : '');
+    for (const m of this.members.values()) {
+      const p = m.joined ? match.player(m.id) : undefined;
+      m.send(`{"t":"s",${common},"a":${p?.ack ?? 0},"me":${p ? JSON.stringify(packOwn(p)) : 'null'}}`);
+    }
+  }
+}
+
+/** One connected browser. */
+export interface Peer {
+  receive(text: string): void;
+  close(): void;
+}
+
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+/** Every room of a server, and the conversation with each browser. Without sockets, to be tested. */
+export class Lobby {
+  readonly rooms = new Map<string, Room>();
+  private nextId = 1;
+
+  constructor(private opts: { locked?: readonly string[] } = {}) {}
+
+  private code(): string {
+    for (;;) {
+      const c = Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
+      if (!this.rooms.has(c)) return c;
+    }
+  }
+
+  /** The chosen map, or an explanation of why it can't be played. */
+  private mapFor(setup: RoomSetup, sent: unknown): GameMap | string {
+    if (setup.map) return BUILTIN_MAPS.find((m) => m.id === setup.map)?.build() ?? 'Ese mapa no existe en el servidor.';
+    const r = GameMap.safeParse(sent);
+    if (!r.success) return 'El mapa no es válido.';
+    const levels = [r.data.plan, ...r.data.plan.levels];
+    const items = levels.reduce((n, l) => n + l.furniture.length + l.walls.edges.length + l.openings.length + l.rooms.length, 0);
+    const far = levels.some((l) => {
+      const at = [...l.walls.nodes.map((n) => n.p), ...l.furniture.map((f) => f.position)];
+      const span = (k: 0 | 1) => Math.max(...at.map((p) => p[k])) - Math.min(...at.map((p) => p[k]));
+      return at.length > 0 && Math.max(span(0), span(1)) > LIMITS.side;
+    });
+    if (items > LIMITS.items || far || r.data.spawns.length + r.data.pickups.length + r.data.zones.length > 300) return 'El mapa es demasiado grande para jugar en línea.';
+    try {
+      return checkMap(r.data).errors[0] ?? r.data;
+    } catch {
+      return 'El mapa no se puede jugar.';
+    }
+  }
+
+  connect(sendText: (text: string) => void, hangUp: () => void): Peer {
+    const id = `p${this.nextId++}`;
+    let me: Member | null = null;
+    let room: Room | null = null;
+    // Messages allowed: refilled at 90 per second (a client sends about 32).
+    let tokens = 240;
+    let stamp = Date.now();
+    let lastRoom = 0;
+    const send = (m: ServerMessage) => sendText(JSON.stringify(m));
+    const error = (text: string, fatal = false) => send({ t: 'error', text, fatal });
+    const leave = (forGood = true) => {
+      if (!room) return;
+      room.exit(id);
+      if (forGood && !room.members.size) this.rooms.delete(room.code);
+      room = null;
+    };
+
+    const expel = (text: string) => {
+      leave();
+      send({ t: 'out', text });
+    };
+
+    const handle = (m: ReturnType<typeof ClientMessage.parse>) => {
+      if (m.t === 'hello') {
+        if (m.v !== PROTOCOL) return error('El juego y el servidor son de versiones distintas: recarga la página.', true);
+        if (me) Object.assign(me, { name: m.name, skin: m.skin });
+        else me = { id, name: m.name, skin: m.skin, joined: false, ready: false, team: null, loadout: { primary: 'rifle', secondary: 'pistol' }, send: sendText, expel };
+        return send({ t: 'welcome', id });
+      }
+      if (m.t === 'ping') return send({ t: 'pong', c: m.c });
+      if (m.t === 'rooms') {
+        const list = [...this.rooms.values()].filter((r) => r.setup.open && r.members.size > 0 && r.members.size < r.max);
+        return send({ t: 'rooms', list: list.slice(0, 30).map((r) => ({ code: r.code, map: r.match.prepared.map.name, mode: r.setup.mode, people: r.members.size, waiting: r.waiting })) });
+      }
+      if (!me) return error('Falta presentarse.');
+      switch (m.t) {
+        case 'create':
+        case 'next': {
+          // Preparing a map takes the server a while.
+          if (Date.now() - lastRoom < 1500) return error('Espera un momento antes de crear otra partida.');
+          lastRoom = Date.now();
+          if (m.t === 'next' && (!room || room.host !== id)) return error('Solo quien creó la partida puede cambiarla.');
+          if (m.t === 'create' && this.rooms.size >= MAX_ROOMS) for (const r of this.rooms.values()) if (!r.members.size) this.rooms.delete(r.code);
+          if (m.t === 'create' && this.rooms.size >= MAX_ROOMS) return error('El servidor está lleno: prueba más tarde.');
+          const map = this.mapFor(m.setup, m.map);
+          if (typeof map === 'string') return error(map);
+          const fits = Room.fits(m.setup, map);
+          if (m.t === 'next' && room!.members.size > fits) return error(`Ahí caben ${fits} personas y sois ${room!.members.size}.`);
+          if (m.t === 'next') return room!.restart(m.setup, map);
+          leave();
+          room = new Room(this.code(), m.setup, map, this.opts.locked);
+          this.rooms.set(room.code, room);
+          return room.enter(me);
+        }
+        case 'join': {
+          const r = this.rooms.get(m.code.trim().toUpperCase());
+          if (!r) return error('No hay ninguna partida con ese código.');
+          if (r === room) return;
+          if (r.members.size >= r.max) return error('Esa partida está completa.');
+          leave();
+          room = r;
+          return r.enter(me);
+        }
+        case 'ready':
+          return room?.ready(me, m.loadout);
+        case 'unready':
+          return room?.unready(me);
+        case 'kick':
+          if (room?.host === id && m.id !== id) room.members.get(m.id)?.expel('Quien creó la partida te ha sacado de ella.');
+          return;
+        case 'loadout':
+          return room?.setLoadout(me, m.loadout);
+        case 'i':
+          return room?.input(me, m.i);
+        case 'buy':
+          return room?.buy(me, m.item);
+        case 'team':
+          return room?.switchTeam(me);
+        case 'leave':
+          return leave();
+      }
+    };
+
+    return {
+      receive: (text) => {
+        const now = Date.now();
+        tokens = Math.min(240, tokens + ((now - stamp) * 90) / 1000);
+        stamp = now;
+        if (--tokens < 0) return hangUp();
+        let data: unknown;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          return;
+        }
+        const r = ClientMessage.safeParse(data);
+        if (r.success) handle(r.data);
+      },
+      close: () => leave(false),
+    };
+  }
+
+  /** Advances every match one step. One that fails doesn't take the others with it. */
+  step() {
+    for (const r of this.rooms.values()) {
+      try {
+        r.step();
+        if (r.empty > WAIT) this.rooms.delete(r.code);
+      } catch (e) {
+        console.error(`Partida ${r.code}:`, e);
+        const text = JSON.stringify({ t: 'error', text: 'La partida ha fallado en el servidor.', fatal: true } satisfies ServerMessage);
+        for (const m of r.members.values()) m.send(text);
+        this.rooms.delete(r.code);
+      }
+    }
+  }
+}

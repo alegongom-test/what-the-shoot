@@ -1,0 +1,20 @@
+{
+  "name": "@wts/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@wts/net": "*",
+    "@wts/render": "*",
+    "@wts/sim": "*",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.5.0"
+  }
+}
