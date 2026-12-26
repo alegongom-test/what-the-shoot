@@ -344,7 +344,7 @@ export class Room {
     const common =
       `"n":${match.time.toFixed(4)},"u":${JSON.stringify(off)},` +
       `"r":${JSON.stringify(match.projectiles.map(packProjectile))},"s":[${match.teamScore.a},${match.teamScore.b}],"z":${tidy(match.zone)},"g":${JSON.stringify(match.gadgets.map(packGadget))},"w":${tidy(match.weather)},"l":${JSON.stringify(match.world.lifts.map(packLift))}` +
-      (match.horde ? `,"h":${tidy(match.horde)},"f":${JSON.stringify(match.players.filter((p) => p.foe).map(packFoe))},"b":${tidy(match.walls.map(({ id, x, y, z, yaw, half, health }) => ({ id, x, y, z, yaw, half, health })))}` : '') +
+      (match.horde ? `,"h":${tidy(match.horde)},"f":${JSON.stringify(match.players.filter((p) => p.foe).map(packFoe))},"b":${tidy(match.walls.map(({ id, x, y, z, yaw, half, health, kind, aim }) => ({ id, x, y, z, yaw, half, health, kind: kind === 'wall' ? undefined : kind, aim })))}` : '') +
       (match.hunt ? `,"o":${tidy(match.hunt)}` : '');
     for (const m of this.members.values()) {
       const p = m.joined || m.strolls ? match.player(m.id) : undefined;

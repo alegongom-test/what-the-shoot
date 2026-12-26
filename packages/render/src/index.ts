@@ -14,5 +14,6 @@ export * from './disguise';
 export * from './borderView';
 export * from './lighting';
 export * from './effects';
+export * from './hordeView';
 export * from './markers';
 export * from './planThumb';

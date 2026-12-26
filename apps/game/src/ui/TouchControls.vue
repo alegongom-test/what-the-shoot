@@ -105,6 +105,7 @@ onBeforeUnmount(() => c.release());
     <button v-if="!hiding && !dark && !hud.calm" class="b knife" :style="at('knife')" aria-label="Cuchillo" @pointerdown.prevent="tap('knife')"><TouchIcon id="knife" /></button>
     <button v-if="hud.bank.length" class="b power" :style="at('power')" :aria-label="`Usar ${hud.bank[0]!.name}`" @pointerdown.prevent="tap('power')"><TouchIcon id="power" /><em v-if="hud.bank.length > 1">{{ hud.bank.length }}</em></button>
     <button v-if="hud.lift && !hud.lift.moving && !(hud.lift.here && !hud.lift.inside)" class="b use" :style="at('use')" :aria-label="hud.lift.inside ? 'Elegir planta' : 'Llamar al ascensor'" @pointerdown.prevent="tap('use')"><TouchIcon id="use" /></button>
+    <button v-else-if="hud.use" class="b use" :style="at('use')" :disabled="!!hud.use.no" :aria-label="hud.use.kind === 'crate' ? `Comprar ${hud.use.name}` : `Quitar ${hud.use.name}`" @pointerdown.prevent="tap('use')"><TouchIcon id="use" /></button>
     <button v-if="hud.horde && !hud.horde.down" class="b shop" :style="at('shop')" aria-label="Tienda" @click="game.openShop()"><TouchIcon id="shop" /></button>
     <button v-if="settings.chat" class="b chat" :class="{ on: hud.talk }" :style="at('chat')" aria-label="Mensajes rápidos" @click="game.toggleTalk()"><TouchIcon id="chat" /></button>
     <button class="b pause" :style="at('pause')" aria-label="Pausa" @click="game.pause()"><TouchIcon id="pause" /></button>

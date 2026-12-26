@@ -123,9 +123,11 @@ Como referencia, la nave actual más grande mide 28 × 24 m y la casa, 11 × 9 m
 
 ## Fase 6. Cooperativo contra no muertos (hecha)
 
+Lo añadido después (armas locas, mejoras, torretas, potenciadores) y las cifras actuales están en [no-muertos.md](no-muertos.md).
+
 De 1 a 10 personas, en línea o sin conexión. Nadie ataca a los suyos.
 
-- **Rondas:** cada una trae más enemigos, más rápidos y resistentes. La cantidad depende de cuántas personas juegan. Entre rondas hay 15 segundos para reponerse. Desde la ronda 21 ya no ganan más vida, pero siguen llegando más.
+- **Rondas:** cada una trae más enemigos, más rápidos y resistentes. La cantidad depende de cuántas personas juegan. Entre rondas hay 15 segundos para reponerse. Desde la ronda 13 ganan vida y fuerza más deprisa.
 - **Caer:** quien cae puede ser reanimado durante 20 segundos. Si no, vuelve en la ronda siguiente. Si caen todos, se acaba.
 - **Puntos:** se ganan con daño, bajas y reanimaciones, y se gastan en armas, accesorios, munición, chaleco, granadas y barricadas. La tienda también abre durante la ronda, sin detener la partida.
 
@@ -133,6 +135,7 @@ De 1 a 10 personas, en línea o sin conexión. Nadie ataca a los suyos.
 | --- | --- | --- |
 | Errante | Ronda 1 | Lento, en grupo |
 | Corredor | Ronda 3 | Rápido y frágil |
+| Saltarín | Ronda 4 | Salta barricadas y sube a sitios altos |
 | Escupidor | Ronda 6 | Veneno a distancia |
 | Blindado | Ronda 8 | Solo es débil por la cabeza y la espalda |
 | Reventón | Ronda 11 | Explota al caer, también contra los suyos |

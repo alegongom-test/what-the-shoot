@@ -4,7 +4,7 @@
  */
 import { BUILTIN_MAPS } from '@wts/maps';
 import { autoQuality, buildWeapon, Character, Lighting, MapView, patternPixels, PATTERNS, PRESETS, QUALITY, ViewModel, type Pose, type PatternId, type QualityId } from '@wts/render';
-import { prepareMap, WEAPONS } from '@wts/sim';
+import { ALL_WEAPONS, prepareMap, WEAPONS } from '@wts/sim';
 import * as T from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -60,7 +60,7 @@ export async function showGame(set: string, r: T.WebGLRenderer) {
     camera.fov = set === 'poses' ? 27 : 24;
     camera.lookAt(0, set === 'poses' ? 1.15 : 0.95, set === 'poses' ? -1 : 0);
   } else if (set === 'armas') {
-    const ids = q.get('w')?.split(',') ?? [...WEAPONS.map((w) => w.id), 'grenade', 'flash', 'sticky', 'rocket', 'ember', 'drone'];
+    const ids = q.get('w')?.split(',') ?? [...ALL_WEAPONS.map((w) => w.id), 'grenade', 'flash', 'sticky', 'rocket', 'ember', 'drone'];
     const cols = +(q.get('cols') ?? 6);
     const rows = Math.ceil(ids.length / cols);
     ids.forEach((id, i) => {
@@ -77,7 +77,7 @@ export async function showGame(set: string, r: T.WebGLRenderer) {
     camera.position.set(0, 0, (rows * 0.74) / 2 / Math.tan((camera.fov * Math.PI) / 360) + 0.4);
   } else {
     // First person, one weapon per tile.
-    const list = q.get('w')?.split(',') ?? WEAPONS.map((w) => w.id);
+    const list = q.get('w')?.split(',') ?? ALL_WEAPONS.map((w) => w.id);
     const state = { yaw: 0, pitch: 0, speed: 0, grounded: true, sprinting: q.has('sprint'), ads: +(q.get('ads') ?? 0), scoped: false, reload: q.has('reload') ? +q.get('reload')! : null, throwing: q.has('throw') ? +q.get('throw')! : null };
     const cols = Math.ceil(Math.sqrt(list.length));
     const rows = Math.ceil(list.length / cols);

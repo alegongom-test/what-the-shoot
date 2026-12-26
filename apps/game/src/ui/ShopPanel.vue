@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { EXTRAS, MOD_PRICE, MOD_SLOTS, modsForSale, noSale, priceOf, weaponsForSale, type WeaponClass } from '@wts/sim';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { BUILDS, carryOf, crazyForSale, EXTRAS, MAX_TURRETS, MOD_SLOTS, modById, modsForSale, noSale, POWERS, priceOf, weaponById, weaponsForSale, type WeaponClass } from '@wts/sim';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { actionOf } from '../engine/bindings';
 import { device, hint } from '../engine/device';
 import type { Game } from '../engine/Game';
@@ -10,7 +10,7 @@ import { weaponThumbs } from './thumbs';
 /** Against the undead: what points buy. The match goes on meanwhile. */
 const props = defineProps<{ game: Game }>();
 const hud = computed(() => props.game.hud);
-const TABS = [['basic', 'Lo básico'], ['weapons', 'Armas'], ['mods', 'Accesorios']] as const;
+const TABS = [['basic', 'Lo básico'], ['weapons', 'Armas'], ['crazy', 'Armas locas'], ['mods', 'Accesorios'], ['powers', 'Mejoras'], ['builds', 'Defensas']] as const;
 const tab = ref<(typeof TABS)[number][0]>('basic');
 const thumbs = shallowRef<Record<string, string>>({});
 const FAMILIES: [string, WeaponClass[]][] = [['Pistolas', ['pistol']], ['Subfusiles', ['smg']], ['Escopetas', ['shotgun']], ['Fusiles', ['rifle']], ['Precisión', ['sniper']], ['Pesadas', ['lmg', 'launcher']]];
@@ -26,8 +26,11 @@ interface Item {
   /** Why it can't be had, if it can't. */
   no: string | null;
 }
-const item = (id: string, name: string, about = ''): Item => ({ id, name, about, price: priceOf(id)!, no: noSale(props.game.match, props.game.me, id) });
+const item = (id: string, name: string, about = ''): Item => ({ id, name, about, price: priceOf(id, props.game.me)!, no: noSale(props.game.match, props.game.me, id) });
 const basic = computed(() => (beat.value, EXTRAS.map((e) => item(e.id, e.name, e.description))));
+const powers = computed(() => (beat.value, POWERS.map((e) => item(e.id, e.name, e.description))));
+const builds = computed(() => (beat.value, BUILDS.map((e) => item(e.id, e.name, e.description))));
+const crazy = computed(() => (beat.value, crazyForSale(props.game.match.locked).map((w) => ({ ...item(`w:${w.id}`, w.name, w.description), weapon: w.id }))));
 const families = computed(() => (beat.value, FAMILIES.map(([name, classes]) => ({ name, list: weaponsForSale(props.game.match.locked).filter((w) => classes.includes(w.class)).map((w) => ({ ...item(`w:${w.id}`, w.name, w.description), weapon: w.id })) })).filter((f) => f.list.length)));
 const slots = computed(() => {
   const list = (beat.value, modsForSale(props.game.match.weapon(props.game.me).state.id, props.game.match.locked));
@@ -35,6 +38,25 @@ const slots = computed(() => {
 });
 const points = computed(() => hud.value.horde?.points ?? 0);
 
+/** With no room for another weapon: the one that's being bought, until it's known which one goes. */
+const taking = ref<(Item & { weapon: string }) | null>(null);
+const carried = computed(() => (beat.value, props.game.me.weapons.map((w, at) => ({ at, id: w.id, name: weaponById(w.id).name, mods: (w.mods ?? []).map((m) => modById(m)?.name).join(', '), active: at === props.game.me.current }))));
+const room = computed(() => carried.value.length < (beat.value, carryOf(props.game.me)));
+function take(i: Item & { weapon: string }) {
+  if (room.value) buy(i);
+  else taking.value = i;
+}
+/** Back to the list, to the one it was on. */
+function keep() {
+  const id = taking.value?.id;
+  taking.value = null;
+  void nextTick(() => document.querySelector<HTMLElement>(`.shop [data-item="${id}"]`)?.focus());
+}
+function replace(at: number) {
+  const i = taking.value;
+  taking.value = null;
+  if (i) buy({ ...i, id: `${i.id}@${at}` });
+}
 function buy(i: Item) {
   props.game.buy(i.id);
   beat.value++;
@@ -44,7 +66,8 @@ function onKey(e: KeyboardEvent) {
   const action = actionOf(settings.keys, e.code);
   if (action !== 'shop' && e.code !== 'Escape') return;
   e.preventDefault();
-  props.game.closeShop();
+  if (taking.value && action !== 'shop') keep();
+  else props.game.closeShop();
 }
 onMounted(() => {
   addEventListener('keydown', onKey);
@@ -60,30 +83,57 @@ onBeforeUnmount(() => {
   <div class="shop" data-pad-scope role="dialog" aria-label="Tienda">
     <header>
       <div class="tabs" role="group" aria-label="Qué comprar">
-        <button v-for="[id, name] in TABS" :key="id" :class="{ on: tab === id }" :aria-pressed="tab === id" @click="tab = id">{{ name }}</button>
+        <button v-for="[id, name] in TABS" :key="id" :class="{ on: tab === id }" :aria-pressed="tab === id" @click="(tab = id), (taking = null)">{{ name }}</button>
       </div>
       <p class="points"><b>{{ points }}</b> puntos</p>
-      <button class="close" data-pad-back data-pad-menu @click="game.closeShop()">Cerrar<small v-if="!device.pad && hint('shop')" style="margin-left: 0.4em">{{ hint('shop') }}</small></button>
+      <button class="close" :data-pad-back="taking ? null : ''" data-pad-menu @click="game.closeShop()">Cerrar<small v-if="!device.pad && hint('shop')" style="margin-left: 0.4em">{{ hint('shop') }}</small></button>
     </header>
-    <div class="body">
+    <div v-if="taking" class="body" data-pad-scope role="group" aria-label="Qué arma dejas">
+      <h2>¿Cuál dejas por {{ taking.name }}?</h2>
+      <p class="dim">{{ carried.length === 2 ? 'Llevas dos armas y no caben más' : 'Llevas tres armas y no caben más' }}: la que elijas se pierde, con sus accesorios y su munición.</p>
+      <div class="guns swap">
+        <button v-for="w in carried" :key="w.at" :class="{ primary: w.active }" @click="replace(w.at)">
+          <img v-if="thumbs[w.id]" :src="thumbs[w.id]" alt="" /><b>{{ w.name }}</b><small>{{ w.mods || 'Sin accesorios' }}</small><em>{{ w.active ? 'Dejar esta (en la mano)' : 'Dejar esta' }}</em>
+        </button>
+      </div>
+      <button class="cancel" data-pad-back @click="keep">No cambiar</button>
+    </div>
+    <div v-else class="body">
       <div v-if="tab === 'basic'" class="cards">
         <button v-for="i in basic" :key="i.id" :disabled="!!i.no || i.price > points" @click="buy(i)">
           <b>{{ i.name }}</b><small>{{ i.about }}</small><em :class="{ short: !i.no && i.price > points }">{{ i.no ?? i.price }}</em>
         </button>
       </div>
       <template v-else-if="tab === 'weapons'">
-        <p class="dim">Llevas dos como mucho: con las dos manos llenas, la nueva ocupa el sitio de {{ hud.weapons.find((w) => w.active)?.name ?? 'la que llevas' }}.</p>
+        <p class="dim">{{ room ? 'Te cabe otra arma.' : 'No te caben más: al comprar eliges cuál dejas, y esa se pierde.' }}</p>
         <section v-for="f in families" :key="f.name">
           <h3>{{ f.name }}</h3>
           <div class="guns">
-            <button v-for="i in f.list" :key="i.id" :title="i.about" :disabled="!!i.no || i.price > points" @click="buy(i)">
+            <button v-for="i in f.list" :key="i.id" :title="i.about" :data-item="i.id" :disabled="!!i.no || i.price > points" @click="take(i)">
               <img v-if="thumbs[i.weapon]" :src="thumbs[i.weapon]" alt="" /><b>{{ i.name }}</b><em :class="{ short: !i.no && i.price > points }">{{ i.no ?? i.price }}</em>
             </button>
           </div>
         </section>
       </template>
+      <template v-else-if="tab === 'crazy'">
+        <p class="dim">Solo contra los no muertos. A veces una de ellas aparece en un baúl por el mapa, mucho más barata. {{ room ? 'Te cabe otra arma.' : 'No te caben más: al comprar eliges cuál dejas, y esa se pierde.' }}</p>
+        <p v-if="!crazy.length">Este servidor no las ofrece.</p>
+        <div class="cards">
+          <button v-for="i in crazy" :key="i.id" :data-item="i.id" :disabled="!!i.no || i.price > points" @click="take(i)">
+            <b>{{ i.name }}</b><small><img v-if="thumbs[i.weapon]" :src="thumbs[i.weapon]" alt="" />{{ i.about }}</small><em :class="{ short: !i.no && i.price > points }">{{ i.no ?? i.price }}</em>
+          </button>
+        </div>
+      </template>
+      <template v-else-if="tab === 'powers' || tab === 'builds'">
+        <p class="dim">{{ tab === 'powers' ? 'Son para toda la partida, aunque caigas.' : `Se levantan delante de ti. Caben ${MAX_TURRETS} torretas en total y se gastan al usarse. Si las quitas, recuperas la mitad de lo que les quede.` }}</p>
+        <div class="cards">
+          <button v-for="i in tab === 'powers' ? powers : builds" :key="i.id" :disabled="!!i.no || i.price > points" @click="buy(i)">
+            <b>{{ i.name }}</b><small>{{ i.about }}</small><em :class="{ short: !i.no && i.price > points }">{{ i.no ?? i.price }}</em>
+          </button>
+        </div>
+      </template>
       <template v-else>
-        <p class="dim">Para {{ hud.weapons.find((w) => w.active)?.name }}, a {{ MOD_PRICE }} puntos cada uno. Se pierden si cambias el arma por otra.</p>
+        <p class="dim">Para {{ hud.weapons.find((w) => w.active)?.name }}, el arma que llevas en la mano. Se pierden si cambias el arma por otra.</p>
         <p v-if="!slots.length">Esta arma no admite accesorios.</p>
         <section v-for="s in slots" :key="s.name">
           <h3>{{ s.name }}</h3>
@@ -121,6 +171,7 @@ header {
 }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .tabs button {
@@ -164,6 +215,27 @@ header {
   grid-row: 2;
   grid-column: 1 / -1;
   color: var(--dim);
+}
+.cards small img {
+  display: block;
+  width: 116px;
+  margin: 2px 0 4px;
+}
+h2 {
+  font-size: 19px;
+}
+.guns.swap {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 220px));
+}
+.swap small {
+  color: var(--dim);
+}
+.swap .primary small,
+.swap .primary em {
+  color: inherit;
+}
+.cancel {
+  justify-self: start;
 }
 .guns {
   display: grid;

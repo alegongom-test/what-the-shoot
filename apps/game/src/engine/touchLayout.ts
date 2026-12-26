@@ -13,7 +13,7 @@ export const BUTTONS = {
   nade: { name: 'Granada', size: 54 },
   knife: { name: 'Cuchillo', size: 54 },
   power: { name: 'Usar recompensa', size: 54 },
-  use: { name: 'Usar el ascensor', size: 54 },
+  use: { name: 'Usar (ascensor, baúl, quitar)', size: 54 },
   shop: { name: 'Tienda (no muertos)', size: 42 },
   chat: { name: 'Mensajes rápidos', size: 42 },
   pause: { name: 'Pausa', size: 42 },

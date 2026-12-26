@@ -1,5 +1,5 @@
 /** The undead: what each kind is like, and what they can be doing. */
-export type FoeKind = 'walker' | 'runner' | 'spitter' | 'armored' | 'bloater' | 'egg' | 'butcher' | 'matron' | 'colossus';
+export type FoeKind = 'walker' | 'runner' | 'spitter' | 'armored' | 'bloater' | 'egg' | 'butcher' | 'matron' | 'colossus' | 'leaper';
 
 export interface FoeDef {
   id: FoeKind;
@@ -19,6 +19,8 @@ export interface FoeDef {
   /** Extra points for killing it. */
   bounty: number;
   boss?: boolean;
+  /** The only ones that leave the ground by themselves: over barricades and up to ledges. */
+  jumps?: boolean;
 }
 
 /** The order matters: the network sends positions in this list. */
@@ -32,6 +34,7 @@ export const FOES: FoeDef[] = [
   { id: 'butcher', name: 'El Carnicero', from: 0, weight: 0, health: 900, speed: 2.3, damage: 34, every: 1.4, reach: 1.6, size: 1.24, bounty: 400, boss: true },
   { id: 'matron', name: 'La Matriarca', from: 0, weight: 0, health: 800, speed: 1.6, damage: 26, every: 1.5, reach: 1.5, size: 1.2, bounty: 400, boss: true },
   { id: 'colossus', name: 'El Coloso', from: 0, weight: 0, health: 1200, speed: 1.6, damage: 40, every: 1.8, reach: 1.7, size: 1.3, bounty: 400, boss: true },
+  { id: 'leaper', name: 'Saltarín', from: 4, weight: 3.5, health: 55, speed: 3, damage: 16, every: 1.1, reach: 1.25, size: 0.92, bounty: 80, jumps: true },
 ];
 const BY_ID = new Map(FOES.map((f) => [f.id, f]));
 export const foeById = (id: FoeKind) => BY_ID.get(id)!;
@@ -42,8 +45,9 @@ export const BOSS_EVERY = 5;
 /**
  * What a foe is doing, and how long it takes, in seconds. The order matters for the network.
  * `windup`: about to charge. `fuse`: dead and about to burst.
+ * `leap`: crouching to jump, and then in the air.
  */
-export const ACTS = { walk: 1, hit: 0.75, spit: 0.8, windup: 0.8, charge: 1.7, stunned: 3, lay: 1.3, throw: 1, slam: 1.2, fuse: 0.45 } as const;
+export const ACTS = { walk: 1, hit: 0.75, spit: 0.8, windup: 0.8, charge: 1.7, stunned: 3, lay: 1.3, throw: 1, slam: 1.2, fuse: 0.45, leap: 2 } as const;
 export type FoeAct = keyof typeof ACTS;
 export const ACT_LIST = Object.keys(ACTS) as FoeAct[];
 
@@ -77,6 +81,15 @@ export interface FoeState {
   hatch: number;
   /** Who will be thanked for what it does when it bursts. */
   killer: string | null;
+  /** How cold it is, 0…1, and seconds left frozen, at half speed, dancing, without weight and flying through the air. */
+  chill: number;
+  frozen: number;
+  cold: number;
+  dance: number;
+  float: number;
+  toss: number;
+  /** Who sent it flying: the fall is theirs. */
+  tossedBy: string | null;
 }
 
 /** What they throw, what the bloater leaves behind and the blow on the ground. */
@@ -96,9 +109,10 @@ export function roundPlan(round: number, people: number) {
     again: boss ? Math.floor((round / BOSS_EVERY - 1) / BOSSES.length) : 0,
     count: Math.round((6 + 2.2 * round) * (0.6 + 0.4 * n) * (boss ? 0.5 : 1)),
     alive: Math.min(MAX_FOES, Math.round(6 + 2 * n + round)),
-    health: Math.min(2.6, 1 + 0.08 * (round - 1)),
+    // From round 12 on people have crazy weapons and powers: they have to keep up, and there's no end to it.
+    health: 1 + 0.08 * (round - 1) + 0.12 * Math.max(0, round - 12),
     pace: Math.min(1.35, 1 + 0.02 * (round - 1)),
-    force: Math.min(1.8, 1 + 0.03 * (round - 1)),
+    force: Math.min(3, 1 + 0.03 * (round - 1) + 0.04 * Math.max(0, round - 12)),
     every: Math.max(0.3, 1.7 - round * 0.07) / (0.7 + 0.3 * n),
   };
 }

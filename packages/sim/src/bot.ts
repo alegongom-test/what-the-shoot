@@ -248,7 +248,7 @@ export class Bot {
     let want = me.current;
     const cur = weaponById(me.weapons[me.current]!.id);
     // Explosives at arm's length are suicide; empty weapons are useless.
-    if (cur.projectile && d < cur.projectile.radius + 0.8) want = [0, 1].find((k) => usable(k) && !weaponById(me.weapons[k]!.id).projectile) ?? want;
+    if (cur.projectile && !cur.projectile.safe && d < cur.projectile.radius + 0.8) want = [0, 1].find((k) => usable(k) && !weaponById(me.weapons[k]!.id).projectile) ?? want;
     else if (!usable(me.current)) want = [2, 0, 1].find(usable) ?? want;
     else if (this.visible && me.weapons[me.current]!.mag === 0 && me.current !== 1 && d < 10 && me.weapons[1]?.mag) want = 1;
     else if (!this.visible && this.lostFor > 2.5) want = [2, 0, 1].find(usable) ?? want;
@@ -294,9 +294,9 @@ export class Bot {
     // Shoot in bursts, only when the crosshair is about there.
     this.pause -= dt;
     const tolerance = Math.max(0.05, Math.atan2(0.45, d)) + err;
-    const safe = !def.projectile || d > def.projectile.radius + 0.4;
+    const safe = !def.projectile || !!def.projectile.safe || d > def.projectile.radius + 0.4;
     const ready = !i.ads || me.ads > (def.scope ? 0.95 : 0.5);
-    if (this.seenFor > skill.reaction && off < tolerance && this.pause <= 0 && safe && ready && state.mag > 0 && t.protectedFor <= 0) {
+    if (d < (def.crazy?.reach || Infinity) && this.seenFor > skill.reaction && off < tolerance && this.pause <= 0 && safe && ready && state.mag > 0 && t.protectedFor <= 0) {
       if (def.auto) {
         i.fire = true;
         this.burst += dt;
@@ -411,6 +411,8 @@ export class Bot {
       const u = wants[0]!;
       if (nav.reachable(u)) return { x: u.x, y: u.y, z: u.z };
     }
+    const lure = m.brain?.lure(me);
+    if (lure && nav.reachable(lure)) return lure;
     // Against the undead, close to the people.
     const mates = m.horde ? m.people.filter((q) => q !== me && q.alive && !q.bot) : [];
     if (mates.length) {

@@ -1,3 +1,5 @@
+import { CRAZY, type CrazyDef } from './crazy';
+
 /** Weapon data. Fictional models; everything the simulation needs to know, no graphics. */
 export type WeaponClass = 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'lmg' | 'sniper' | 'launcher';
 
@@ -18,6 +20,10 @@ export interface ProjectileSpec {
   sticks?: number;
   /** Blinds instead of hurting. */
   flash?: boolean;
+  /** Where it lands, something begins instead (see havoc.ts). */
+  land?: 'hole' | 'hen' | 'disco';
+  /** Doesn't hurt whoever fired it. */
+  safe?: boolean;
 }
 
 export interface WeaponDef {
@@ -62,6 +68,10 @@ export interface WeaponDef {
   laser?: boolean;
   /** Attachments it takes, when they aren't those of its class. */
   mods?: string[];
+  /** Less spread and recoil while crouching: what's left of them. */
+  steady?: number;
+  /** One of the crazy ones, and what it does. */
+  crazy?: CrazyDef;
   /** Position in the gun game ladder (absent: not in it). */
   ladder?: number;
 }
@@ -77,7 +87,7 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: 'revolver', name: 'Trueno .44', class: 'pistol', slot: 'secondary', description: 'Revólver de seis tiros. Lento, pero contundente.',
     auto: false, rate: 2.4, damage: 58, farDamage: 38, range: [15, 35], headshot: 2, pellets: 1, mag: 6, reserve: 30, reload: 2.3,
-    spread: 1.6 * D, adsSpread: 0.25 * D, bloom: 1.6 * D, recoil: [3.4 * D, 0.8 * D], zoom: 1.25, adsTime: 0.18, mobility: 1.03, ladder: 7, mods: ['reddot', 'long', 'quick', 'laser'],
+    spread: 1.6 * D, adsSpread: 0.25 * D, bloom: 1.6 * D, recoil: [3.4 * D, 0.8 * D], zoom: 1.25, adsTime: 0.18, mobility: 1.03, ladder: 7, mods: ['reddot', 'long', 'brake', 'quick', 'laser'],
   },
   {
     id: 'smg', name: 'Avispa', class: 'smg', slot: 'primary', description: 'Subfusil muy rápido, ideal para pasillos y habitaciones.',
@@ -130,7 +140,7 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: 'mochuelo', name: 'Mochuelo', class: 'smg', slot: 'primary', description: 'Con silenciador de serie: los bots no lo oyen.',
     auto: true, rate: 11, damage: 22, farDamage: 14, range: [11, 26], headshot: 1.6, pellets: 1, mag: 28, reserve: 112, reload: 1.9,
-    spread: 1.8 * D, adsSpread: 0.6 * D, bloom: 0.26 * D, recoil: [0.42 * D, 0.24 * D], zoom: 1.3, adsTime: 0.18, mobility: 1.01, silenced: true, mods: ['reddot', 'holo', 'extended', 'quick', 'grip', 'laser'],
+    spread: 1.8 * D, adsSpread: 0.6 * D, bloom: 0.26 * D, recoil: [0.42 * D, 0.24 * D], zoom: 1.3, adsTime: 0.18, mobility: 1.01, silenced: true, mods: ['reddot', 'holo', 'extended', 'quick', 'grip', 'laser', 'padded', 'skeleton'],
   },
   {
     id: 'erizo', name: 'Erizo', class: 'smg', slot: 'primary', description: 'Cargador de 50 balas. Más lento, pero aguanta.',
@@ -170,7 +180,7 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: 'vigia', name: 'Vigía', class: 'sniper', slot: 'primary', description: 'De palanca y sin mira telescópica: apunta enseguida.',
     auto: false, rate: 1.35, damage: 80, farDamage: 66, range: [40, 90], headshot: 2.1, pellets: 1, mag: 7, reserve: 35, reload: 0.5,
-    spread: 2.6 * D, adsSpread: 0.12 * D, bloom: 0 * D, recoil: [2.8 * D, 0.6 * D], zoom: 1.7, adsTime: 0.17, mobility: 0.97, shellByShell: true, mods: ['reddot', 'x3', 'short', 'long', 'silencer'],
+    spread: 2.6 * D, adsSpread: 0.12 * D, bloom: 0 * D, recoil: [2.8 * D, 0.6 * D], zoom: 1.7, adsTime: 0.17, mobility: 0.97, shellByShell: true, mods: ['reddot', 'x3', 'short', 'long', 'silencer', 'padded'],
   },
   {
     id: 'bisagra', name: 'Bisagra', class: 'shotgun', slot: 'primary', description: 'Dos cañones, dos disparos casi seguidos.',
@@ -180,17 +190,21 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: 'aldaba', name: 'Aldaba', class: 'shotgun', slot: 'primary', description: 'Escopeta automática, con menos daño por disparo.',
     auto: true, rate: 2.8, damage: 8, farDamage: 2, range: [5, 14], headshot: 1.3, pellets: 8, mag: 8, reserve: 40, reload: 2.5,
-    spread: 4 * D, adsSpread: 3.1 * D, bloom: 0.5 * D, recoil: [2.4 * D, 0.9 * D], zoom: 1.15, adsTime: 0.24, mobility: 0.94, mods: ['reddot', 'short', 'long', 'extended', 'quick', 'grip', 'laser'],
+    spread: 4 * D, adsSpread: 3.1 * D, bloom: 0.5 * D, recoil: [2.4 * D, 0.9 * D], zoom: 1.15, adsTime: 0.24, mobility: 0.94, mods: ['reddot', 'short', 'long', 'brake', 'extended', 'quick', 'grip', 'laser', 'padded'],
   },
 ];
 
-const BY_ID = new Map(WEAPONS.map((w) => [w.id, w]));
+/** The usual ones and the crazy ones. The order matters: the network sends positions in this list. */
+export const ALL_WEAPONS: WeaponDef[] = [...WEAPONS, ...CRAZY];
+const BY_ID = new Map(ALL_WEAPONS.map((w) => [w.id, w]));
 export const weaponById = (id: string): WeaponDef => {
   const w = BY_ID.get(id);
   if (!w) throw new Error(`Arma desconocida: ${id}`);
   return w;
 };
 export const isWeapon = (id: string | undefined): id is string => !!id && BY_ID.has(id);
+/** One of those anybody may choose, find or put on a map. */
+export const isUsual = (id: string | undefined): id is string => isWeapon(id) && !weaponById(id).crazy;
 
 /** Gun game order: a kill with each one wins. */
 export const LADDER = WEAPONS.filter((w) => w.ladder !== undefined)
@@ -218,7 +232,7 @@ export const KNIFE = 'knife';
 export const KNIFE_SPEC = { damage: 50, reach: 1.8, every: 1 / 0.6, strike: 0.12, busy: 0.45 };
 
 /** Display name of whatever killed somebody. */
-const OTHERS: Record<string, string> = { [KNIFE]: 'Cuchillo', burn: 'Fuego', poison: 'Veneno', drone: 'Dron', storm: 'Lluvia de fuego', chaos: 'Desconcierto', claw: 'Zarpazo', charge: 'Embestida', spit: 'Ácido', rock: 'Pedrada', slam: 'Temblor', burst: 'Reventón', bled: 'Sin ayuda a tiempo', toll: 'Disparar a lo loco', blow: 'Golpe' };
+const OTHERS: Record<string, string> = { [KNIFE]: 'Cuchillo', burn: 'Fuego', poison: 'Veneno', drone: 'Dron', storm: 'Lluvia de fuego', chaos: 'Desconcierto', claw: 'Zarpazo', charge: 'Embestida', spit: 'Ácido', rock: 'Pedrada', slam: 'Temblor', burst: 'Reventón', bled: 'Sin ayuda a tiempo', toll: 'Disparar a lo loco', blow: 'Golpe', fall: 'Caída', crash: 'Contra la pared', thorns: 'Piel de erizo', stomp: 'Pisotón', bait: 'Muñeco', laugh: 'Última risa', trail: 'Pies de fuego', confetti: 'Piñata', 'turret-gun': 'Ametralladora', 'turret-rocket': 'Lanzamisiles', 'turret-tesla': 'Bobina' };
 export const weaponName = (id: string) => OTHERS[id] ?? throwableById(id)?.name ?? BY_ID.get(id)?.name ?? id;
 
 export function damageAt(w: WeaponDef, dist: number): number {

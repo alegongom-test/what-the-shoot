@@ -36,10 +36,12 @@ const q = new Quaternion();
 const m = new Matrix4();
 const s = new Vector3();
 const HIDE = new Matrix4().makeScale(0, 0, 0);
+/** What flies without a flame behind. */
+const PLAIN = new Set(['grenade-launcher', 'gallinero', 'discoteca']);
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 // ---------- particles ----------
-interface Burst {
+export interface Burst {
   at: Vec3;
   n: number;
   color: string;
@@ -245,6 +247,14 @@ export class Effects {
     this.particles.setScale(height, fov);
   }
 
+  /** Particles of any other kind. */
+  emit(b: Burst) {
+    this.particles.emit(b);
+  }
+  glow(at: Vec3, color: string, power: number) {
+    this.light.flash(at, power, 8, 0.09, color);
+  }
+
   // ---------- what happens ----------
   muzzle(at: Vector3, dir: Vec3, size: number, own: boolean) {
     this.particles.emit({ at, n: 2, color: '#ffc46b', dir, speed: [0.4, 1.4], spread: 0.15, size: [0.1 * size, 0.2 * size], life: [0.03, 0.055], glow: 1, alpha: own ? 0.75 : 1 });
@@ -384,6 +394,8 @@ export class Effects {
   gadgets(list: readonly Gadget[], dt: number, color: (owner: string) => string) {
     const alive = new Set<number>();
     for (const g of list) {
+      // The others are in hordeView.ts.
+      if (g.kind !== 'drone') continue;
       alive.add(g.id);
       let d = this.drones.get(g.id);
       if (!d) {
@@ -497,12 +509,15 @@ export class Effects {
       } else if (v.lengthSq() < 0.01) {
         // Stuck somewhere, about to go off.
         if (smoke && Math.floor(this.time * 6) % 2) this.particles.emit({ at: r, n: 1, color: '#ff3a2a', speed: [0, 0], spread: 1, size: [0.12, 0.16], life: [0.02, 0.04], glow: 1 });
-      } else if (r.spec.bounce || r.spec.sticks) {
+      } else if (r.weapon === 'sumidero') {
+        o.rotation.y += dt * 9;
+        if (smoke) this.particles.emit({ at: r, n: 2, color: '#a35cff', speed: [0.2, 1.2], spread: 1, size: [0.06, 0.14], life: [0.2, 0.45], glow: 1 });
+      } else if (r.spec.bounce || r.spec.sticks || PLAIN.has(r.weapon)) {
         o.rotation.x += v.length() * dt * 2;
         o.rotation.z += v.length() * dt;
       } else {
         o.lookAt(v2.copy(o.position).sub(v));
-        if (smoke && r.weapon !== 'grenade-launcher') {
+        if (smoke && !PLAIN.has(r.weapon)) {
           v.normalize();
           const at = { x: r.x - v.x * 0.35, y: r.y - v.y * 0.35, z: r.z - v.z * 0.35 };
           this.particles.emit({ at, n: 1, color: '#ffb45a', dir: v.clone().negate(), speed: [1, 3], spread: 0.2, size: [0.12, 0.2], life: [0.04, 0.09], glow: 1 });

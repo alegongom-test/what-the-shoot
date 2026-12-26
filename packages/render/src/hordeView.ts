@@ -1,0 +1,352 @@
+import { BOOSTS, muzzleOf, type BoostKind, type Crate, type Drop, type Gadget, type HordeState, type Vec3, type Wall } from '@wts/sim';
+import {
+  AdditiveBlending, BoxGeometry, type BufferGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3, type Object3D,
+} from 'three';
+import type { Effects } from './effects';
+import { sharedMaterial } from './materials';
+import { type Chunk, mergeChunks } from './merge';
+import { buildWeapon, type WeaponModel } from './weapons';
+
+/** What only exists against the undead: turrets, the crate, what falls, and what the crazy weapons leave behind. */
+type At = [number, number, number];
+const chunk = (geo: BufferGeometry, color: string, at: At = [0, 0, 0], rot: At = [0, 0, 0]): Chunk => ({ geo, color: new Color(color), matrix: new Matrix4().compose(new Vector3(...at), new Quaternion().setFromEuler(new Euler(...rot)), new Vector3(1, 1, 1)) });
+const box = (x: number, y: number, z: number, c: string, at: At, rot?: At) => chunk(new BoxGeometry(x, y, z), c, at, rot);
+const tube = (r0: number, r1: number, l: number, c: string, at: At, rot: At = [Math.PI / 2, 0, 0]) => chunk(new CylinderGeometry(r0, r1, l, 16), c, at, rot);
+const glow = (color: string, opacity = 1) => new MeshBasicMaterial({ color, transparent: true, opacity, blending: AdditiveBlending, depthWrite: false, fog: false, side: DoubleSide });
+export const BOOST_COLORS: Record<BoostKind, string> = { kill: '#ff4a3a', sight: '#5ad7ff', endless: '#ffc247', gold: '#ffe24a', party: '#ff6ad0' };
+
+const legs = (c: string) => [0, 1, 2].map((i) => box(0.05, 0.62, 0.05, c, [Math.sin(i * 2.1) * 0.17, 0.29, Math.cos(i * 2.1) * 0.17], [-Math.cos(i * 2.1) * 0.5, 0, Math.sin(i * 2.1) * 0.5]));
+const plate = (c: string) => tube(0.12, 0.15, 0.08, c, [0, 0.62, 0], [0, 0, 0]);
+/** The part that stays and the one that turns towards whoever it's after (it looks along -z). */
+const TURRETS: Record<string, () => [Chunk[], Chunk[]]> = {
+  gun: () => [
+    [...legs('#3a4038'), plate('#2a2e2a')],
+    [box(0.24, 0.24, 0.36, '#5d6a4a', [0, 1.13, 0.05]), ...[-0.05, 0.05].map((x) => tube(0.022, 0.022, 0.5, '#23272a', [x, 1.16, -0.36])), box(0.1, 0.2, 0.22, '#454f38', [0.18, 1.08, 0.05]), box(0.06, 0.38, 0.1, '#2a2e2a', [0, 0.85, 0.05]), box(0.07, 0.05, 0.03, '#ff4a3a', [0, 1.28, -0.1])],
+  ],
+  rocket: () => [
+    [...legs('#4a4238'), plate('#2f2a26')],
+    [box(0.42, 0.34, 0.5, '#8a5a34', [0, 1.15, 0.02]), ...[[-0.1, 1.23], [0.1, 1.23], [-0.1, 1.07], [0.1, 1.07]].flatMap(([x, y]) => [tube(0.066, 0.066, 0.03, '#17191b', [x!, y!, -0.24]), chunk(new ConeGeometry(0.045, 0.11, 12), '#d8322a', [x!, y!, -0.27], [-Math.PI / 2, 0, 0])]), box(0.07, 0.4, 0.12, '#2f2a26', [0, 0.82, 0.02])],
+  ],
+  freezer: () => [
+    [box(0.52, 0.12, 0.52, '#8fa6b2', [0, 0.06, 0]), tube(0.2, 0.25, 0.6, '#e4eef3', [0, 0.42, 0], [0, 0, 0]), ...[0.25, 0.42, 0.59].map((y) => chunk(new TorusGeometry(0.235, 0.018, 8, 22), '#5ab8e8', [0, y, 0], [Math.PI / 2, 0, 0]))],
+    [chunk(new IcosahedronGeometry(0.2, 0), '#9fe4ff', [0, 1.05, 0]), ...[0, 1, 2, 3, 4].map((i) => chunk(new ConeGeometry(0.05, 0.24, 6), '#d8f5ff', [Math.cos(i * 1.257) * 0.2, 1.05 + (i % 2) * 0.08, Math.sin(i * 1.257) * 0.2], [Math.sin(i * 1.257) * 1.4, 0, -Math.cos(i * 1.257) * 1.4]))],
+  ],
+  tesla: () => [
+    [box(0.5, 0.14, 0.5, '#2b3150', [0, 0.07, 0]), tube(0.075, 0.1, 0.9, '#6b4a2e', [0, 0.58, 0], [0, 0, 0]), ...Array.from({ length: 9 }, (_, i) => chunk(new TorusGeometry(0.13 - i * 0.006, 0.02, 8, 20), '#c8773a', [0, 0.22 + i * 0.085, 0], [Math.PI / 2, 0, 0]))],
+    [chunk(new TorusGeometry(0.17, 0.05, 10, 26), '#cfd8df', [0, 1.13, 0], [Math.PI / 2, 0, 0]), chunk(new SphereGeometry(0.085, 14, 10), '#7df0ff', [0, 1.16, 0])],
+  ],
+  // Straw, somebody's old coat and a smile.
+  bait: () => [
+    [tube(0.035, 0.035, 1, '#7a5c3a', [0, 0.5, 0], [0, 0, 0]), box(0.5, 0.06, 0.5, '#5c4630', [0, 0.03, 0])],
+    [
+      tube(0.17, 0.2, 0.55, '#c23a5a', [0, 0.95, 0], [0, 0, 0]), chunk(new SphereGeometry(0.17, 16, 12), '#e8c77a', [0, 1.4, 0]), tube(0.24, 0.24, 0.03, '#3a2a1e', [0, 1.51, 0], [0, 0, 0]), tube(0.12, 0.14, 0.17, '#3a2a1e', [0, 1.6, 0], [0, 0, 0]),
+      ...[-1, 1].flatMap((s) => [box(0.42, 0.09, 0.09, '#c23a5a', [s * 0.32, 1.17, 0], [0, 0, s * 0.45]), chunk(new SphereGeometry(0.028, 8, 6), '#17191b', [s * 0.06, 1.43, -0.155]), box(0.05, 0.05, 0.3, '#d8322a', [s * 0.09, 0.82, -0.17], [Math.PI / 2, 0, 0])]),
+      chunk(new TorusGeometry(0.07, 0.012, 6, 14, Math.PI), '#8f1620', [0, 1.375, -0.155], [0, 0, Math.PI]),
+    ],
+  ],
+};
+
+const DROPS: Record<BoostKind, () => Chunk[]> = {
+  kill: () => [chunk(new SphereGeometry(0.15, 16, 12), '#f4efe2', [0, 0.04, 0]), box(0.16, 0.1, 0.16, '#f4efe2', [0, -0.09, -0.02]), ...[-1, 1].map((s) => chunk(new SphereGeometry(0.042, 10, 8), '#c01a10', [s * 0.058, 0.03, -0.125])), ...[-0.045, 0, 0.045].map((x) => box(0.012, 0.06, 0.02, '#3a2a20', [x, -0.11, -0.1]))],
+  sight: () => [chunk(new SphereGeometry(0.17, 18, 12).scale(1.25, 0.8, 0.8), '#f4f8fb'), chunk(new SphereGeometry(0.085, 14, 10), '#2a9fd8', [0, 0, -0.085]), chunk(new SphereGeometry(0.045, 10, 8), '#0b0d10', [0, 0, -0.145])],
+  endless: () => [-0.09, 0, 0.09].flatMap((x, i) => [tube(0.036, 0.036, 0.2, '#d9a94a', [x, -0.03 + (i % 2) * 0.05, 0], [0, 0, 0]), chunk(new ConeGeometry(0.036, 0.1, 12), '#b8652a', [x, 0.12 + (i % 2) * 0.05, 0])]),
+  gold: () => [tube(0.19, 0.19, 0.045, '#ffcf3a', [0, 0, 0]), tube(0.15, 0.15, 0.055, '#f0a81c', [0, 0, 0]), box(0.05, 0.16, 0.065, '#ffe690', [0, 0, 0])],
+  party: () => [chunk(new IcosahedronGeometry(0.17, 2), '#ffd0ee'), tube(0.02, 0.02, 0.07, '#17191b', [0, 0.19, 0], [0, 0, 0])],
+};
+
+const CHEST = () => [
+  box(0.9, 0.46, 0.5, '#5a2f7a', [0, 0.25, 0]), box(0.94, 0.07, 0.54, '#e0a83a', [0, 0.05, 0]), box(0.94, 0.07, 0.54, '#e0a83a', [0, 0.46, 0]), ...[-0.44, 0.44].flatMap((x) => [-0.24, 0.24].map((z) => box(0.08, 0.5, 0.08, '#e0a83a', [x, 0.25, z]))), ...[-0.452, 0.452].map((x) => box(0.02, 0.12, 0.16, '#ffd87a', [x, 0.28, 0])),
+  box(0.9, 0.08, 0.5, '#6d3b94', [0, 0.72, 0.33], [1.15, 0, 0]), box(0.14, 0.16, 0.04, '#ffd87a', [0, 0.36, -0.265]), ...[-0.2, 0.2].map((x) => box(0.05, 0.2, 0.02, '#ffd87a', [x, 0.25, -0.256], [0, 0, x > 0 ? 0.7 : -0.7])),
+];
+
+const Z = new Vector3(0, 0, 1);
+const HIDE = new Matrix4().makeScale(0, 0, 0);
+const [a, b, m, q] = [new Vector3(), new Vector3(), new Matrix4(), new Quaternion()];
+const rnd = (x: number) => (Math.random() - 0.5) * 2 * x;
+const PARTY = ['#ff4f9a', '#ffd23e', '#3ee0c8', '#8d6bff', '#ff8a2e', '#5ad75a'];
+
+export class HordeView {
+  readonly root = new Group();
+  private turrets = new Map<number, { all: Group; head: Group }>();
+  private drops = new Map<number, { all: Group; spin: Group; ring: Mesh<RingGeometry, MeshBasicMaterial> }>();
+  private things = new Map<number, { all: Group; model: WeaponModel | null; lights: Mesh[] }>();
+  private crate: { key: string; all: Group; spin: Group } | null = null;
+  private made = new Map<string, BufferGeometry>();
+  private halo = new RingGeometry(0.34, 0.44, 30).rotateX(-Math.PI / 2);
+  private column = new CylinderGeometry(0.16, 0.3, 3, 20, 1, true).translate(0, 1.5, 0);
+  private cone = new ConeGeometry(0.55, 4, 14, 1, true).translate(0, -2, 0);
+  private bolts: InstancedMesh;
+  private live: { from: Vector3; to: Vector3; left: number }[] = [];
+  private time = 0;
+  private puff = 0;
+
+  constructor(private effects: Effects) {
+    this.bolts = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0, 0.5), glow('#9fe8ff', 0.95), 160);
+    this.bolts.frustumCulled = false;
+    for (let i = 0; i < this.bolts.count; i++) this.bolts.setMatrixAt(i, HIDE);
+    this.root.add(this.bolts);
+  }
+
+  private mesh(key: string, chunks: () => Chunk[]): Mesh {
+    let g = this.made.get(key);
+    if (!g) this.made.set(key, (g = mergeChunks(chunks())));
+    const o = new Mesh(g, sharedMaterial('plain'));
+    o.castShadow = o.receiveShadow = true;
+    return o;
+  }
+
+  // ---------- what happens ----------
+  /** Lightning that goes over several places, with its forks. */
+  bolt(from: Vec3, to: readonly Vec3[]) {
+    let last = a.set(from.x, from.y, from.z).clone();
+    for (const p of to) {
+      const end = new Vector3(p.x, p.y, p.z);
+      const n = Math.max(3, Math.min(9, Math.round(last.distanceTo(end) * 1.6)));
+      for (let pass = 0; pass < 2; pass++) {
+        let x = last.clone();
+        for (let i = 1; i <= n; i++) {
+          const y = last.clone().lerp(end, i / n);
+          if (i < n) y.add(b.set(rnd(0.16), rnd(0.16), rnd(0.16)));
+          this.live.push({ from: x, to: y, left: 0.09 + Math.random() * 0.09 });
+          x = y;
+        }
+      }
+      this.effects.emit({ at: p, n: 8, color: '#bff2ff', speed: [1, 5], spread: 1, size: [0.02, 0.05], life: [0.12, 0.35], glow: 1, drag: 2 });
+      last = end;
+    }
+    if (this.live.length > 160) this.live.splice(0, this.live.length - 160);
+  }
+  /** A shot of those that throw nothing solid, from the mouth of the weapon. */
+  shot(kind: string, from: Vector3, dir: Vec3, reach: number, to: readonly Vec3[]) {
+    const e = this.effects;
+    const at = { x: from.x, y: from.y, z: from.z };
+    if (kind === 'fire') {
+      e.emit({ at, n: 5, color: '#ff7a1f', dir, speed: [reach * 1.5, reach * 2.1], spread: 0.17, size: [0.1, 0.22], grow: 5, life: [0.28, 0.5], drag: 1.2, gravity: -1.5, glow: 1, alpha: 0.6 });
+      e.emit({ at, n: 3, color: '#ffd25a', dir, speed: [reach * 1.4, reach * 2], spread: 0.1, size: [0.06, 0.12], grow: 4, life: [0.15, 0.32], drag: 1, glow: 1, alpha: 0.8 });
+      e.emit({ at, n: 1, color: '#4a433e', dir, speed: [reach, reach * 1.6], spread: 0.2, size: [0.12, 0.2], grow: 4, life: [0.5, 0.9], drag: 1.5, gravity: -2, alpha: 0.18 });
+      e.glow(from, '#ff9a3d', 8);
+    } else if (kind === 'ice') {
+      e.emit({ at, n: 5, color: '#dcf4ff', dir, speed: [reach * 1.4, reach * 2], spread: 0.18, size: [0.1, 0.2], grow: 5, life: [0.3, 0.55], drag: 1.2, alpha: 0.3 });
+      e.emit({ at, n: 5, color: '#8fdcff', dir, speed: [reach * 1.4, reach * 2.2], spread: 0.2, size: [0.015, 0.04], life: [0.3, 0.5], glow: 1 });
+      e.glow(from, '#8fdcff', 5);
+    } else if (kind === 'arc') {
+      this.bolt(at, to);
+      e.glow(from, '#8fe8ff', 16);
+    } else if (kind === 'wind') {
+      e.emit({ at, n: 26, color: '#eef6f4', dir, speed: [reach * 1.6, reach * 2.8], spread: 0.42, size: [0.12, 0.3], grow: 3, life: [0.2, 0.42], drag: 1.6, alpha: 0.22 });
+      e.emit({ at, n: 16, color: '#b9a888', dir, speed: [reach * 1.2, reach * 2.4], spread: 0.45, size: [0.015, 0.035], life: [0.25, 0.5], drag: 1, alpha: 0.9 });
+    } else if (kind === 'lift') {
+      // Rings that travel and open up.
+      const side = a.set(-dir.z, 0, dir.x).normalize().clone();
+      const up = b.crossVectors(side, a.set(dir.x, dir.y, dir.z)).clone();
+      for (let r = 0; r < 3; r++)
+        for (let i = 0; i < 18; i++) {
+          const t = (i / 18) * Math.PI * 2;
+          const d = { x: dir.x + (side.x * Math.cos(t) + up.x * Math.sin(t)) * 0.13, y: dir.y + (side.y * Math.cos(t) + up.y * Math.sin(t)) * 0.13, z: dir.z + (side.z * Math.cos(t) + up.z * Math.sin(t)) * 0.13 };
+          e.emit({ at, n: 1, color: r % 2 ? '#7df0d8' : '#c79bff', dir: d, speed: [reach * (1.1 + r * 0.35), reach * (1.1 + r * 0.35) + 0.01], spread: 0, size: [0.05, 0.08], grow: 1.5, life: [0.4, 0.5], glow: 1 });
+        }
+      e.glow(from, '#b98bff', 12);
+    }
+  }
+  /** Ice all over, in pieces or just formed. */
+  freeze(at: Vec3) {
+    this.effects.emit({ at, n: 24, color: '#d8f3ff', speed: [1, 4], spread: 1, size: [0.03, 0.09], life: [0.3, 0.8], gravity: 7, alpha: 0.9 });
+    this.effects.emit({ at, n: 8, color: '#8fdcff', speed: [0.2, 1.2], spread: 1, size: [0.25, 0.5], grow: 1, life: [0.4, 0.8], drag: 2, alpha: 0.25 });
+  }
+  confetti(at: Vec3, n = 12) {
+    for (const color of PARTY) this.effects.emit({ at, n, color, dir: { x: 0, y: 0.8, z: 0 }, speed: [2, 7], spread: 1, size: [0.03, 0.06], life: [0.7, 1.6], gravity: 6, drag: 1.4 });
+  }
+  /** What's left of a hen. */
+  feathers(at: Vec3) {
+    this.effects.emit({ at, n: 26, color: '#fffaf0', dir: { x: 0, y: 0.7, z: 0 }, speed: [1, 5], spread: 1, size: [0.04, 0.09], life: [0.9, 2], gravity: 1.2, drag: 2.6 });
+  }
+
+  // ---------- every frame ----------
+  update(dt: number, h: HordeState | null, walls: readonly Wall[], gadgets: readonly Gadget[]) {
+    if (!h) return;
+    this.time += dt;
+    this.puff += dt;
+    const puff = this.puff > 0.05;
+    if (puff) this.puff = 0;
+    this.placeTurrets(dt, walls, puff);
+    this.placeCrate(h.crate, puff);
+    this.placeDrops(h.drops, puff);
+    this.placeThings(dt, gadgets, puff);
+    for (const s of this.live) s.left -= dt;
+    this.live = this.live.filter((s) => s.left > 0);
+    for (let i = 0; i < this.bolts.count; i++) {
+      const s = this.live[i];
+      if (!s) {
+        this.bolts.setMatrixAt(i, HIDE);
+        continue;
+      }
+      a.copy(s.to).sub(s.from);
+      const l = a.length() || 1e-3;
+      q.setFromUnitVectors(Z, a.divideScalar(l));
+      this.bolts.setMatrixAt(i, m.compose(s.from, q, b.set(0.016, 0.016, l)));
+    }
+    this.bolts.instanceMatrix.needsUpdate = true;
+  }
+
+  private sync<T extends { all: Group }>(map: Map<number, T>, ids: ReadonlySet<number>) {
+    for (const [id, x] of map) {
+      if (ids.has(id)) continue;
+      x.all.removeFromParent();
+      map.delete(id);
+    }
+  }
+
+  private placeTurrets(dt: number, walls: readonly Wall[], puff: boolean) {
+    const list = walls.filter((w) => w.kind && w.kind !== 'wall');
+    this.sync(this.turrets, new Set(list.map((w) => w.id)));
+    for (const w of list) {
+      let t = this.turrets.get(w.id);
+      if (!t) {
+        const all = new Group();
+        const head = new Group();
+        all.add(this.mesh(`${w.kind}0`, () => TURRETS[w.kind!]!()[0]), head);
+        head.add(this.mesh(`${w.kind}1`, () => TURRETS[w.kind!]!()[1]));
+        all.position.set(w.x, w.y, w.z);
+        head.rotation.y = w.aim ?? w.yaw;
+        this.turrets.set(w.id, (t = { all, head }));
+        this.root.add(all);
+      }
+      const o = t.head.rotation;
+      if (w.kind === 'freezer') {
+        o.y += dt * 1.2;
+        if (puff && Math.random() < 0.7) {
+          const r = Math.random() * 6.28;
+          this.effects.emit({ at: { x: w.x + Math.cos(r) * 0.4, y: w.y + 0.9, z: w.z + Math.sin(r) * 0.4 }, n: 1, color: '#dcf4ff', dir: { x: Math.cos(r), y: -0.25, z: Math.sin(r) }, speed: [2, 5], spread: 0.1, size: [0.2, 0.4], grow: 1.6, life: [0.7, 1.3], drag: 1, alpha: 0.13 });
+        }
+      } else if (w.kind === 'bait') {
+        o.y = w.yaw + Math.sin(this.time * 6) * 0.6;
+        t.head.position.y = Math.abs(Math.sin(this.time * 6)) * 0.07;
+      } else if (w.kind === 'tesla') {
+        o.y += dt * 2;
+        if (puff && Math.random() < 0.12) this.bolt(muzzleOf(w), [{ x: w.x + rnd(0.4), y: w.y + 1.1 + rnd(0.4), z: w.z + rnd(0.4) }]);
+      } else o.y += Math.atan2(Math.sin((w.aim ?? w.yaw) - o.y), Math.cos((w.aim ?? w.yaw) - o.y)) * (1 - Math.exp(-dt * 14));
+    }
+  }
+
+  private placeCrate(c: Crate | null, puff: boolean) {
+    const key = c ? `${c.weapon}${c.x.toFixed(1)}${c.z.toFixed(1)}` : '';
+    if (this.crate && this.crate.key !== key) {
+      this.crate.all.removeFromParent();
+      this.crate = null;
+    }
+    if (!c) return;
+    if (!this.crate) {
+      const all = new Group();
+      const spin = new Group();
+      const w = buildWeapon(c.weapon);
+      w.group.position.z = w.anchors.length * 0.2;
+      spin.add(w.group);
+      const light = new Mesh(this.column, glow('#c08bff', 0.08));
+      light.scale.set(1.5, 1, 1.5);
+      all.add(this.mesh('chest', CHEST), spin, light);
+      all.position.set(c.x, c.y, c.z);
+      this.crate = { key, all, spin };
+      this.root.add(all);
+    }
+    this.crate.spin.position.y = 1.15 + Math.sin(this.time * 2) * 0.06;
+    this.crate.spin.rotation.y = this.time * 1.1;
+    if (puff && Math.random() < 0.5) this.effects.emit({ at: { x: c.x + rnd(0.4), y: c.y + 0.5, z: c.z + rnd(0.25) }, n: 1, color: '#d9b3ff', dir: { x: 0, y: 1, z: 0 }, speed: [0.4, 1.2], spread: 0.2, size: [0.02, 0.05], life: [0.7, 1.4], glow: 1 });
+  }
+
+  private placeDrops(drops: readonly Drop[], puff: boolean) {
+    this.sync(this.drops, new Set(drops.map((d) => d.id)));
+    for (const d of drops) {
+      let x = this.drops.get(d.id);
+      if (!x) {
+        const [all, spin] = [new Group(), new Group()];
+        spin.add(this.mesh(`d${d.kind}`, DROPS[d.kind]));
+        const ring = new Mesh(this.halo, glow(BOOST_COLORS[d.kind], 0.9));
+        ring.position.y = 0.02;
+        all.add(spin, ring, new Mesh(this.column, glow(BOOST_COLORS[d.kind], 0.1)));
+        all.position.set(d.x, d.y, d.z);
+        this.drops.set(d.id, (x = { all, spin, ring }));
+        this.root.add(all);
+      }
+      x.spin.position.y = 0.85 + Math.sin(this.time * 2.4 + d.id) * 0.07;
+      x.spin.rotation.y = this.time * 1.9;
+      // About to go: it blinks.
+      x.all.visible = d.left > 6 || Math.floor(this.time * 5) % 2 === 0;
+      if (puff && Math.random() < 0.6) this.effects.emit({ at: { x: d.x + rnd(0.3), y: d.y + 0.2, z: d.z + rnd(0.3) }, n: 1, color: BOOST_COLORS[d.kind], dir: { x: 0, y: 1, z: 0 }, speed: [0.5, 1.6], spread: 0.1, size: [0.02, 0.05], life: [0.6, 1.2], glow: 1 });
+    }
+  }
+
+  /** Holes, hens, mirror balls and flames. */
+  private placeThings(dt: number, gadgets: readonly Gadget[], puff: boolean) {
+    const list = gadgets.filter((g) => g.kind !== 'drone');
+    this.sync(this.things, new Set(list.map((g) => g.id)));
+    const e = this.effects;
+    for (const g of list) {
+      let t = this.things.get(g.id);
+      if (!t) {
+        const all = new Group();
+        const model = g.kind === 'flame' ? null : buildWeapon(g.kind === 'hole' ? 'void' : g.kind);
+        const lights: Mesh[] = [];
+        if (model) all.add(model.group);
+        if (g.kind === 'hole') for (const [r, c] of [[0.9, '#a35cff'], [1.4, '#5a2bd0'], [2, '#3a1a90']] as const) {
+          const o = new Mesh(this.halo, glow(c, 0.6));
+          o.scale.setScalar(r * 2.2);
+          lights.push(o);
+        }
+        if (g.kind === 'disco') for (let i = 0; i < 6; i++) {
+          const o = new Mesh(this.cone, glow(PARTY[i]!, 0.16));
+          o.rotation.set(0.75 + (i % 2) * 0.25, (i * Math.PI) / 3, 0, 'YXZ');
+          lights.push(o);
+        }
+        all.add(...lights);
+        this.things.set(g.id, (t = { all, model, lights }));
+        this.root.add(all);
+      }
+      t.all.position.set(g.x, g.y, g.z);
+      switch (g.kind) {
+        case 'hole':
+          t.model!.group.scale.setScalar(2.6 + Math.sin(this.time * 20) * 0.12);
+          t.lights.forEach((o, i) => o.rotation.set(Math.sin(this.time * 1.3 + i) * 0.35, this.time * (4 - i), Math.cos(this.time + i * 2) * 0.35));
+          if (puff) for (let i = 0; i < 4; i++) {
+            const r = Math.random() * 6.28;
+            const far = 1.5 + Math.random() * 3;
+            const at = { x: g.x + Math.cos(r) * far, y: g.y + rnd(1), z: g.z + Math.sin(r) * far };
+            e.emit({ at, n: 1, color: i % 2 ? '#c08bff' : '#e8dcff', dir: { x: g.x - at.x - Math.sin(r) * 1.5, y: g.y - at.y, z: g.z - at.z + Math.cos(r) * 1.5 }, speed: [far * 2, far * 2.6], spread: 0.02, size: [0.03, 0.07], life: [0.3, 0.42], glow: 1 });
+          }
+          break;
+        case 'hen': {
+          const run = this.time * 22 + g.id;
+          t.all.rotation.y = g.yaw;
+          t.model!.group.position.y = Math.abs(Math.sin(run)) * 0.05;
+          t.model!.group.rotation.set(Math.sin(run) * 0.12, 0, Math.sin(run * 0.5) * 0.18);
+          if (puff && Math.random() < 0.15) e.emit({ at: { x: g.x, y: g.y + 0.3, z: g.z }, n: 1, color: '#fffaf0', speed: [0.3, 1], spread: 1, size: [0.03, 0.05], life: [0.5, 1], gravity: 1.5, drag: 2 });
+          break;
+        }
+        case 'disco':
+          t.all.rotation.y += dt * 1.6;
+          if (puff && Math.random() < 0.5) e.emit({ at: g, n: 1, color: PARTY[Math.floor(Math.random() * 6)]!, speed: [2, 5], spread: 1, size: [0.05, 0.1], life: [0.4, 0.9], glow: 1, drag: 1 });
+          break;
+        case 'flame':
+          if (puff) e.emit({ at: { x: g.x + rnd(0.7), y: g.y + 0.08, z: g.z + rnd(0.7) }, n: 2, color: Math.random() < 0.4 ? '#ffd25a' : '#ff7a1f', dir: { x: 0, y: 1, z: 0 }, speed: [0.7, 1.9], spread: 0.2, size: [0.16, 0.34], grow: -0.7, life: [0.3, 0.6], glow: 1, alpha: 0.6 });
+      }
+    }
+  }
+
+  /** One of each, for the graphics card to know them before they're needed. */
+  rehearse(): () => void {
+    const g = new Group();
+    for (const k of Object.keys(TURRETS)) g.add(this.mesh(`${k}0`, () => TURRETS[k]!()[0]), this.mesh(`${k}1`, () => TURRETS[k]!()[1]));
+    for (const d of BOOSTS) g.add(this.mesh(`d${d.id}`, DROPS[d.id]));
+    g.add(this.mesh('chest', CHEST), new Mesh(this.column, glow('#fff', 0.1)), new Mesh(this.halo, glow('#fff', 0.1)));
+    for (const id of ['hen', 'disco', 'void']) g.add(buildWeapon(id).group);
+    this.root.add(g);
+    return () => g.removeFromParent();
+  }
+  dispose() {
+    this.root.removeFromParent();
+    for (const g of this.made.values()) g.dispose();
+    for (const g of [this.halo, this.column, this.cone, this.bolts.geometry]) g.dispose();
+    this.root.traverse((o: Object3D) => {
+      if (o instanceof Mesh && o.material instanceof MeshBasicMaterial) o.material.dispose();
+    });
+  }
+}

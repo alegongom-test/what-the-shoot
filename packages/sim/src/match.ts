@@ -4,8 +4,11 @@ import { Chat } from './chat';
 import { foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
 import { Horde, POINTS, type HordeState } from './horde';
 import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, tollOf, type Form, type HuntState } from './props';
+import { land, stepHavoc, touched, unleash } from './havoc';
+import { type BoostKind, fullHealth, noBoosts, POWER, useOf } from './powers';
 import { deliver, noSale, priceOf } from './shop';
-import { Wall, WALL, type WallRow } from './walls';
+import { buildById, stepTurrets, turretSpec } from './turrets';
+import { Wall, WALL, type BuiltKind, type WallRow } from './walls';
 import { modeById, ZONE_TIME, type ModeDef, type ModeId } from './modes';
 import { Rng } from './rng';
 import { spotToWorld } from './rooms';
@@ -120,6 +123,8 @@ export interface Player extends Vec3 {
   down: number;
   helped: number;
   spare: boolean;
+  /** What it has bought to change itself (see powers.ts). */
+  powers: string[];
   /** Hide and seek: the shape taken, changes left, and seconds to the next noise and until one may make another. */
   form: Form | null;
   swaps: number;
@@ -173,11 +178,17 @@ export interface Projectile extends Vec3 {
   stuck?: { player: string; x: number; y: number; z: number };
 }
 
+/** What gadgets there are, drones and what the crazy weapons leave. The order matters for the network. */
+export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame'] as const;
+export type GadgetKind = (typeof GADGETS)[number];
 /** Something that acts by itself for a player. */
 export interface Gadget extends Vec3 {
   id: number;
-  kind: 'drone';
+  kind: GadgetKind;
   owner: string;
+  /** What it came out of, and how it ends. */
+  weapon?: string;
+  spec?: ProjectileSpec;
   yaw: number;
   health: number;
   left: number;
@@ -226,7 +237,9 @@ export type GameEvent =
   | { type: 'explosion'; at: Vec3; radius: number; weapon: string }
   | { type: 'flash' | 'stick'; at: Vec3 }
   | { type: 'earned' | 'power'; player: string; streak: string }
-  | { type: 'zap'; from: Vec3; to: Vec3 }
+  | { type: 'zap'; from: Vec3; to: Vec3; gun?: boolean }
+  /** A ray that goes over several places. */
+  | { type: 'arc'; from: Vec3; to: Vec3[] }
   /** Somebody hits a drone, or it's over. */
   | { type: 'gadget'; attacker: string | null; at: Vec3; gone: boolean }
   /** A decoy vanishes. */
@@ -234,7 +247,9 @@ export type GameEvent =
   | { type: 'glass'; id: string; at: Vec3; dir: Vec3 }
   | { type: 'prop'; id: string; at: Vec3; dir: Vec3; force: number }
   | { type: 'step'; player: string; at: Vec3; loud: boolean }
-  | { type: 'jump' | 'land'; player: string; at: Vec3 }
+  | { type: 'jump'; player: string; at: Vec3 }
+  /** `what`: not somebody's feet but something thrown, that begins there. */
+  | { type: 'land'; player: string; at: Vec3; what?: ProjectileSpec['land'] }
   | { type: 'spawn'; player: string }
   | { type: 'pickup'; player: string; id: string; kind: PickupState['kind']; weapon?: string }
   /** The undead: a round starts or ends, somebody falls or gets up, a boss announces something or hits the ground. */
@@ -243,6 +258,12 @@ export type GameEvent =
   | { type: 'down'; player: string; by: FoeKind | null }
   | { type: 'up'; player: string; by: string | null }
   | { type: 'bought'; player: string; item: string }
+  | { type: 'sold'; player: string; points: number }
+  /** One freezes, one hits a wall flying, somebody stomps, a turret fires a missile, a crate comes. */
+  | { type: 'freeze' | 'crash' | 'stomp' | 'pop' | 'crate'; at: Vec3 }
+  /** Something for everybody falls, or somebody takes it. */
+  | { type: 'drop'; kind: BoostKind; at: Vec3 }
+  | { type: 'boost'; kind: BoostKind; player: string }
   | { type: 'roar'; player: string; at: Vec3 }
   | { type: 'slam'; at: Vec3; radius: number }
   | { type: 'wall'; at: Vec3; gone: boolean }
@@ -283,10 +304,10 @@ const MOON = 0.35;
 const STORM: ProjectileSpec = { speed: 26, gravity: 0, radius: 2.4, damage: 55, life: 4 };
 const DECOYS = 3;
 /** Kills that don't count for the next reward: they come from one. */
-const BY_REWARD = new Set(['drone', 'storm', 'burn', 'poison', 'chaos']);
+const BY_REWARD = new Set(['drone', 'storm', 'burn', 'poison', 'chaos', 'turret-gun', 'turret-rocket', 'turret-tesla', 'bait']);
 
 /** How whatever flies under that name behaves. */
-export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : (throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
+export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : (turretSpec(id) ?? throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
 
 const tall = (crouch: number) => HEIGHT.stand + (HEIGHT.crouch - HEIGHT.stand) * crouch;
 export const heightOf = (p: { crouch: number; size?: number; form?: Form | null }) => p.form?.thing.h ?? tall(p.crouch) * (p.size ?? 1);
@@ -380,7 +401,7 @@ export class Match {
     if (this.mode.id === 'zone' && map.zones.length) this.nextZone(ZONE_TIME);
     if (this.mode.coop) {
       if (!this.replica) this.brain = new Horde(this);
-      this.horde = this.brain?.state ?? { round: 0, phase: 'break', left: 0, foes: 0 };
+      this.horde = this.brain?.state ?? { round: 0, phase: 'break', left: 0, foes: 0, boosts: noBoosts(), drops: [], crate: null };
     }
     if (this.mode.hide) {
       if (!this.replica) this.keeper = new Hunt(this, opts.hunter, opts.been);
@@ -393,7 +414,7 @@ export class Match {
     this.calm = this.over = false;
     this.time = 0;
     for (const l of this.world.lifts) l.reset();
-    if (this.mode.coop) this.horde = { round: 0, phase: 'break', left: 0, foes: 0 };
+    if (this.mode.coop) this.horde = { round: 0, phase: 'break', left: 0, foes: 0, boosts: noBoosts(), drops: [], crate: null };
     if (this.mode.hide) this.hunt = freshHunt();
   }
 
@@ -418,7 +439,7 @@ export class Match {
       id, name, bot: null, team, loadout, alive: false,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, grounded: true, sprinting: false,
       health: 100, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
-      foe: null, size: 1, points: 0, down: 0, helped: 0, spare: false,
+      foe: null, size: 1, points: 0, down: 0, helped: 0, spare: false, powers: [],
       form: null, swaps: 0, whistle: 0, hush: 0,
       blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, pulse: 0, decoyOf: null, lasts: 0,
       respawnIn: 0, protectedFor: 0, sinceHurt: 99, kills: 0, deaths: 0, assists: 0, score: 0, streak: 0, stride: 0,
@@ -449,7 +470,7 @@ export class Match {
     const p = this.create(id, d.name, null, { primary: 'rifle', secondary: 'pistol' });
     p.foe = {
       kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, from: { x: 0, z: 0 },
-      best: Infinity, idle: 0, hatch: 0, killer: null,
+      best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, tossedBy: null,
     };
     Object.assign(p, { alive: true, size: d.size, health: d.health });
     p.weapons = [fresh('pistol')];
@@ -520,7 +541,7 @@ export class Match {
     }
     Object.assign(p, {
       alive: true, ...best.at, vx: 0, vy: 0, vz: 0, yaw: best.yaw, pitch: 0, crouch: 0, grounded: true,
-      health: 100, armor: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, lock: null,
+      health: fullHealth(p), armor: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, lock: null,
       blind: 0, burn: 0, poison: 0, slow: 0, harm: 0, run: 0, ammo: null, ammoFor: 0, pulse: 0, down: 0, helped: 0, protectedFor: PROTECTED, sinceHurt: 99, streak: 0,
     });
     p.hurts.clear();
@@ -548,7 +569,7 @@ export class Match {
 
   weapon(p: Player): { def: WeaponDef; state: Carried } {
     const state = p.weapons[p.current]!;
-    return { def: weaponWith(state.id, state.mods), state };
+    return { def: weaponWith(state.id, state.mods, p.powers.includes('deft')), state };
   }
 
   /** Takes and clears the pending events. */
@@ -616,7 +637,7 @@ export class Match {
       p.protectedFor = Math.max(0, p.protectedFor - dt);
       this.suffer(p, dt);
       if (!p.alive) continue;
-      if (!this.hunt && p.sinceHurt > REGEN.delay && p.health < 100 && p.poison <= 0 && p.down <= 0) p.health = Math.min(100, p.health + REGEN.rate * dt);
+      if (!this.hunt && p.sinceHurt > REGEN.delay && p.health < fullHealth(p) && p.poison <= 0 && p.down <= 0) p.health = Math.min(fullHealth(p), p.health + REGEN.rate * dt);
       if (!p.queue) this.act(p, dt);
       else
         for (const i of this.takeInputs(p, p.queue, dt)) {
@@ -634,6 +655,7 @@ export class Match {
     this.stepWeather(dt);
     if (!this.calm) this.mode.tick?.(this, dt);
     this.brain?.tick(dt);
+    if (this.brain) stepTurrets(this, dt);
     this.keeper?.tick(dt);
     if (!this.calm) this.checkEnd();
     this.chat.tick(news);
@@ -677,11 +699,36 @@ export class Match {
     // On the ground one crawls and shoots, and that's all.
     if (p.down > 0) p.input = { ...p.input, crouch: true, jump: false, sprint: false, ads: false, grenade: false, knife: false, power: false, use: false };
     if (this.calm) p.input = { ...p.input, fire: false, ads: false, grenade: false, knife: false, power: false };
-    if (p.input.use && !p.prevUse && !this.replica) this.liftBy(p)?.lift.press(p, this.time);
+    if (p.input.use && !p.prevUse && !this.replica) this.use(p);
     p.prevUse = p.input.use;
     if (this.hunt) return this.seek(p, dt);
     if (p.alive) this.move(p, dt);
     if (p.alive) this.arm(p, dt);
+  }
+
+  /** The "use" button: whatever is closest at hand. */
+  private use(p: Player) {
+    const u = useOf(this, p);
+    if (u?.kind === 'lift') u.lift.press(p, this.time);
+    else if (u?.kind === 'crate') this.buy(p, 'x:crate');
+    else if (u?.kind === 'built') {
+      // What it's worth goes to whoever paid for it, if they're still here.
+      const owner = this.player(u.wall.owner) ?? p;
+      owner.points += u.refund;
+      this.dropWall(u.wall);
+      this.events.push({ type: 'wall', at: { x: u.wall.x, y: u.wall.y + 0.5, z: u.wall.z }, gone: true }, { type: 'sold', player: owner.id, points: u.refund });
+    }
+  }
+  /** Most ammunition that fits for one of the weapons somebody carries. */
+  reserveOf(p: Player, w: Carried) {
+    return weaponWith(w.id, w.mods, p.powers.includes('deft')).reserve;
+  }
+  newId() {
+    return this.nextProjectile++;
+  }
+  /** Shots and grenades cost nothing. */
+  get endless() {
+    return !!this.mode.infiniteAmmo || (this.horde?.boosts.endless ?? 0) > 0;
   }
 
   private seek(p: Player, dt: number) {
@@ -731,7 +778,7 @@ export class Match {
   }
 
   /** Body of a player as somebody saw it at `view`. */
-  private seenAt(q: Player, view: number): Body {
+  seenAt(q: Player, view: number): Body {
     // Whoever rides a lift is drawn on its floor, which every client knows for the present moment.
     if (this.world.lifts.some((l) => l.y !== l.last && l.holds(q))) return q;
     const t = Math.max(view, this.time - REWIND);
@@ -810,8 +857,9 @@ export class Match {
     let speed = p.sprinting ? SPEED.sprint : SPEED.run + (SPEED.crouch - SPEED.run) * p.crouch;
     if (p.down > 0) speed = SPEED.crawl;
     if (p.foe) speed = p.foe.speed;
-    else speed *= def.mobility * (1 + (SPEED.ads - 1) * p.ads);
+    else speed *= def.mobility * (p.powers.includes('legs') ? POWER.speed : 1) * (1 + (SPEED.ads - 1) * p.ads);
     if (p.slow > 0 && !(p.foe && foeById(p.foe.kind).boss)) speed *= STATUS.slow;
+    if (p.foe && p.foe.cold > 0) speed *= 0.5;
     const sin = Math.sin(p.yaw);
     const cos = Math.cos(p.yaw);
     const tx = (-sin * f + cos * r) * speed;
@@ -832,6 +880,7 @@ export class Match {
     const height = tall(p.crouch);
     const n = Math.max(1, Math.ceil((Math.hypot(p.vx, p.vz) * dt) / 0.1));
     const step = p.grounded ? STEP : 0.25;
+    const [startX, startZ] = [p.x, p.z];
     for (let s = 0; s < n; s++) {
       const x0 = p.x;
       const z0 = p.z;
@@ -845,6 +894,8 @@ export class Match {
         else p.grounded = false;
       }
     }
+
+    if (p.foe && p.foe.toss > 0) this.brain?.crash(p, Math.hypot(p.x - startX, p.z - startZ) / dt);
 
     if (!p.grounded) {
       p.vy -= this.gravity * dt;
@@ -864,9 +915,16 @@ export class Match {
           y = g;
           p.grounded = true;
           if (p.vy < -4 && !p.foe) this.events.push({ type: 'land', player: p.id, at: pos(p) });
-          const fall = -p.vy - 9.5;
+          const speed = -p.vy;
+          const fall = speed - 9.5;
           p.vy = 0;
-          if (fall > 0 && !p.foe) {
+          if (p.foe) {
+            p.y = y;
+            this.brain?.landed(p, speed);
+          } else if (p.powers.includes('stomp')) {
+            p.y = y;
+            if (speed > 4) this.brain?.stomp(p);
+          } else if (fall > 0) {
             p.y = y;
             this.damage(null, p, fall * 14, 'fall', false, pos(p), { x: 0, y: -1, z: 0 });
           }
@@ -939,7 +997,7 @@ export class Match {
     } else if (i.grenade && !p.prevGrenade && p.grenades > 0 && p.swapping <= 0 && !stabbing) {
       p.throwing = 0.6;
       p.reloading = 0;
-      if (!this.mode.infiniteAmmo) p.grenades--;
+      if (!this.endless) p.grenades--;
       this.events.push({ type: 'throw', player: p.id });
     }
     p.prevGrenade = i.grenade;
@@ -953,12 +1011,12 @@ export class Match {
       if (def.shellByShell && wantsFire && state.mag > 0) p.reloading = 0;
       else if (p.reloading <= 0) {
         p.reloading = 0;
-        const n = Math.min(def.shellByShell ? 1 : def.mag - state.mag, this.mode.infiniteAmmo ? Infinity : state.reserve);
+        const n = Math.min(def.shellByShell ? 1 : def.mag - state.mag, this.endless ? Infinity : state.reserve);
         state.mag += n;
-        if (!this.mode.infiniteAmmo) state.reserve -= n;
-        if (def.shellByShell && state.mag < def.mag && (this.mode.infiniteAmmo || state.reserve > 0)) this.startReload(p, def);
+        if (!this.endless) state.reserve -= n;
+        if (def.shellByShell && state.mag < def.mag && (this.endless || state.reserve > 0)) this.startReload(p, def);
       }
-    } else if (!busy && p.cooldown <= 0 && state.mag < def.mag && (i.reload || state.mag === 0) && (state.reserve > 0 || this.mode.infiniteAmmo)) {
+    } else if (!busy && p.cooldown <= 0 && state.mag < def.mag && (i.reload || state.mag === 0) && (state.reserve > 0 || this.endless)) {
       this.startReload(p, def);
     }
 
@@ -985,11 +1043,12 @@ export class Match {
     const { def } = this.weapon(p);
     const v = Math.hypot(p.vx, p.vz) / SPEED.run;
     const { moon } = this.weather;
+    const still = def.steady && p.crouch > 0.7 ? def.steady : 1;
     // In low gravity only whoever caused it, and their team, shoot well in the air.
     const air = p.grounded ? 0 : !moon ? 1 : moon.owner === p.id || (moon.team && moon.team === p.team) ? 0 : 1.6;
     const hip = def.spread * (1 + v * 0.7 + air * 1.4 - p.crouch * 0.3);
     const aim = def.adsSpread * (1 + v * 1.2 + air * 4 - p.crouch * 0.25);
-    return hip + (aim - hip) * p.ads + p.bloom * (1 - p.ads * 0.55);
+    return (hip + (aim - hip) * p.ads) * still + p.bloom * (1 - p.ads * 0.55);
   }
 
   private aimRay(p: Player, spread: number, rng: Rng): Vec3 {
@@ -1000,7 +1059,7 @@ export class Match {
   }
 
   private fire(p: Player, def: WeaponDef, state: Carried) {
-    state.mag--;
+    if (!(this.horde && this.endless)) state.mag--;
     p.cooldown += 1 / def.rate;
     p.protectedFor = 0;
     if (!def.silenced) for (const q of this.players) if (q.bot && q.alive && this.enemies(q, p) && Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < EARSHOT) q.bot.hears(p);
@@ -1010,6 +1069,8 @@ export class Match {
     if (def.projectile) {
       this.launch(p, def.id, def.projectile, this.aimRay(p, this.spreadOf(p), rng), 0.5, p.lock);
       this.events.push({ type: 'launch', player: p.id, weapon: def.id, from });
+    } else if (def.crazy) {
+      this.events.push({ type: 'shot', player: p.id, weapon: def.id, from, traces: unleash(this, p, def, this.aimRay(p, this.spreadOf(p) * 0.3, rng)) });
     } else {
       const traces: Extract<GameEvent, { type: 'shot' }>['traces'] = [];
       const spread = this.spreadOf(p);
@@ -1043,14 +1104,18 @@ export class Match {
     if (this.replica) return;
     const from = eyeAt(p);
     const view = p.queue ? p.input.view : undefined;
+    const fists = p.powers.includes('fists');
     let best: { t: number; player: Player; d: Vec3 } | null = null;
     for (const yaw of [0, 0.16, -0.16, 0.32, -0.32])
       for (const pitch of [0, -0.25, -0.5, 0.2]) {
         const d = forwardOf(p.yaw + yaw, Math.max(-1.5, Math.min(1.5, p.pitch + pitch)));
-        const h = this.hitBody(p, from, d, best?.t ?? KNIFE_SPEC.reach, view);
+        const h = this.hitBody(p, from, d, best?.t ?? (fists ? POWER.reach : KNIFE_SPEC.reach), view);
         if (h && !this.world.raycast(from, d, h.t, 'shot', (b) => !!b.loose)) best = { t: h.t, player: h.player, d };
       }
-    if (best) this.damage(p, best.player, KNIFE_SPEC.damage, KNIFE, false, along(from, best.d, best.t), best.d);
+    if (best) {
+      if (fists) this.brain?.punch(p, best.player, best.d);
+      this.damage(p, best.player, KNIFE_SPEC.damage * (fists ? POWER.knife : 1), KNIFE, false, along(from, best.d, best.t), best.d);
+    }
     // Nobody there: it still breaks a window.
     else {
       this.trace(p, from, forwardOf(p.yaw, p.pitch), KNIFE_SPEC.reach, 1);
@@ -1224,7 +1289,8 @@ export class Match {
     }
   }
 
-  private explode(r: Projectile, owner: Player | null) {
+  explode(r: Projectile, owner: Player | null) {
+    if (r.spec.land && this.brain) return land(this, r, owner);
     const at = { x: r.x, y: r.y + 0.05, z: r.z };
     const R = r.spec.radius;
     if (r.spec.flash) return this.dazzle(at, R, owner);
@@ -1239,9 +1305,9 @@ export class Match {
       if (b.loose) this.events.push({ type: 'prop', id: b.loose, at: c, dir, force: 3 * (1 - d / R) + 1 });
       else if (this.world.breakPane(b.pane!)) this.events.push({ type: 'glass', id: b.pane!, at: c, dir });
     }
-    for (const g of [...this.gadgets]) if (Math.hypot(g.x - at.x, g.y - at.y, g.z - at.z) < R && (!owner || this.against(owner, g))) this.hitGadget(owner, g, r.spec.damage * 0.6, pos(g));
+    for (const g of [...this.gadgets]) if (g.kind === 'drone' && Math.hypot(g.x - at.x, g.y - at.y, g.z - at.z) < R && (!owner || this.against(owner, g))) this.hitGadget(owner, g, r.spec.damage * 0.6, pos(g));
     for (const q of [...this.players]) {
-      if (!q.alive || (owner && q !== owner && !this.enemies(owner, q)) || (q === owner && r.weapon === 'storm') || (foes && q.foe)) continue;
+      if (!q.alive || (owner && q !== owner && !this.enemies(owner, q)) || (q === owner && r.weapon === 'storm') || (foes && q.foe) || (r.spec.safe && !q.foe)) continue;
       const c = chestAt(q);
       const d = Math.max(0, Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z) - 0.35);
       if (d >= R) continue;
@@ -1281,7 +1347,7 @@ export class Match {
 
   // ---------- effects and rewards ----------
   /** Special ammunition leaves its effect on whoever it hits. */
-  private taint(by: Player, victim: Player) {
+  taint(by: Player, victim: Player) {
     if (this.replica || !by.ammo || by.ammoFor <= 0 || by === victim || !victim.alive || victim.protectedFor > 0) return;
     const { status, time } = AMMO[by.ammo];
     victim[status] = Math.max(victim[status], time);
@@ -1381,6 +1447,7 @@ export class Match {
   private gadgetAhead(p: Player, o: Vec3, d: Vec3, max: number): { t: number; gadget: Gadget } | null {
     let best: { t: number; gadget: Gadget } | null = null;
     for (const g of this.gadgets) {
+      if (g.kind !== 'drone') continue;
       const t = raySphere(o, d, g, DRONE.radius);
       if (t !== null && t < (best?.t ?? max) && this.against(p, g)) best = { t, gadget: g };
     }
@@ -1399,6 +1466,10 @@ export class Match {
       const g = this.gadgets[k]!;
       const owner = this.player(g.owner);
       g.left -= dt;
+      if (g.kind !== 'drone') {
+        if (stepHavoc(this, g, owner ?? null, dt)) this.gadgets.splice(this.gadgets.indexOf(g), 1);
+        continue;
+      }
       if (g.left <= 0 || g.health <= 0 || !owner) {
         this.gadgets.splice(k, 1);
         if (g.health > 0) this.events.push({ type: 'gadget', attacker: null, at: pos(g), gone: true });
@@ -1466,12 +1537,14 @@ export class Match {
       return;
     }
     let dmg = victim.foe && this.brain ? this.brain.soften(victim, amount, weapon, head, dir, blast) : amount;
+    if (!victim.foe && victim.powers.includes('hide')) dmg *= POWER.soak;
+    if (victim.foe && attacker && !attacker.foe && (this.horde?.boosts.kill ?? 0) > 0) dmg = foeById(victim.foe.kind).boss ? dmg * 3 : Math.max(dmg, victim.health);
     if (victim.armor > 0 && weapon !== 'fall') {
       const soak = Math.min(victim.armor, dmg * 0.5);
       victim.armor -= soak;
       dmg -= soak;
     }
-    if (victim.foe && attacker && !attacker.foe) this.brain?.earn(attacker, Math.min(dmg, victim.health) * POINTS.damage);
+    if (victim.foe && attacker && !attacker.foe) this.brain?.earn(attacker, Math.min(dmg, victim.health) * POINTS.damage * (weapon.startsWith('turret') ? 0.5 : 1));
     victim.health -= dmg;
     victim.sinceHurt = 0;
     if (attacker && attacker !== victim) {
@@ -1479,6 +1552,7 @@ export class Match {
       victim.hurts.set(attacker.id, { damage: (h?.damage ?? 0) + dmg, at: this.time });
     }
     // Against the undead one falls first, and may get up again.
+    if (victim.foe && attacker && !attacker.foe) touched(this, attacker, victim, dmg, weapon, victim.health <= 0, fullHealth(attacker));
     const falls = victim.health <= 0 && !!this.brain && !victim.foe;
     const killed = victim.health <= 0 && !falls;
     this.events.push({ type: 'hit', attacker: attacker?.id ?? null, victim: victim.id, damage: dmg, head, at, killed });
@@ -1525,7 +1599,7 @@ export class Match {
 
   /** Spends points. False if it can't be. */
   buy(p: Player, item: string): boolean {
-    const price = priceOf(item);
+    const price = priceOf(item, p);
     if (this.replica || this.over || !this.brain || !p.alive || p.down > 0 || price === null || p.points < price || noSale(this, p, item)) return false;
     p.points -= price;
     deliver(this, p, item);
@@ -1534,8 +1608,9 @@ export class Match {
   }
 
   /** Where a barricade would go: right in front, from wall to wall if they're close. */
-  wallSpot(p: Player): Omit<WallRow, 'id' | 'health'> | null {
+  wallSpot(p: Player, kind: BuiltKind = 'wall'): Omit<WallRow, 'id' | 'health'> | null {
     if (!p.grounded) return null;
+    const turret = kind !== 'wall';
     const f = forwardOf(p.yaw, 0);
     const c = { x: p.x + f.x * WALL.ahead, y: p.y, z: p.z + f.z * WALL.ahead };
     const mid = (q: Vec3) => ({ x: q.x, y: p.y + 0.55, z: q.z });
@@ -1544,14 +1619,17 @@ export class Match {
     const reach = (k: 1 | -1) => this.world.raycast(mid(c), { x: side.x * k, y: 0, z: side.z * k }, WALL.max, 'shot')?.t ?? WALL.max * 0.85;
     const [r, l] = [reach(1), reach(-1)];
     const half = (r + l) / 2;
-    if (half < 0.35) return null;
-    const at = { x: c.x + (side.x * (r - l)) / 2, y: p.y, z: c.z + (side.z * (r - l)) / 2, yaw: p.yaw, half };
+    // A turret moves aside from what it has too close.
+    const room = 0.36;
+    const aside = r < room ? r - room : l < room ? room - l : 0;
+    if (half < (turret ? room : 0.35)) return null;
+    const at = turret ? { x: c.x + side.x * aside, y: p.y, z: c.z + side.z * aside, yaw: p.yaw, half: 0.3, kind, aim: p.yaw } : { x: c.x + (side.x * (r - l)) / 2, y: p.y, z: c.z + (side.z * (r - l)) / 2, yaw: p.yaw, half };
     if (this.walls.some((w) => far(w, at) < 0.8) || this.players.some((q) => q.alive && q !== p && new Wall({ ...at, id: 0, health: 1 }).gap(q) < BODY_RADIUS)) return null;
     return at;
   }
-  raiseWall(p: Player) {
-    const at = this.wallSpot(p);
-    if (at) this.putWall({ ...at, id: this.nextProjectile++, health: WALL.health });
+  raiseWall(p: Player, kind: BuiltKind = 'wall') {
+    const at = this.wallSpot(p, kind);
+    if (at) this.putWall({ ...at, id: this.nextProjectile++, health: buildById(kind).health, owner: p.id });
   }
   private putWall(row: WallRow) {
     const w = new Wall(row);
@@ -1562,7 +1640,9 @@ export class Match {
   }
   hitWall(w: Wall, damage: number) {
     w.health -= damage;
+    if (!this.walls.includes(w)) return;
     if (w.health <= 0) this.dropWall(w);
+    if (w.health <= 0 && w.kind === 'bait') this.brain?.boom(w);
     this.events.push({ type: 'wall', at: { x: w.x, y: w.y + 0.5, z: w.z }, gone: w.health <= 0 });
   }
   private dropWall(w: Wall) {
@@ -1575,7 +1655,7 @@ export class Match {
     for (const w of [...this.walls]) if (!rows.some((r) => r.id === w.id)) this.dropWall(w);
     for (const r of rows) {
       const w = this.walls.find((x) => x.id === r.id);
-      if (w) w.health = r.health;
+      if (w) Object.assign(w, { health: r.health, aim: r.aim });
       else this.putWall(r);
     }
   }
@@ -1593,8 +1673,8 @@ export class Match {
   private take(p: Player, u: PickupState): boolean {
     switch (u.kind) {
       case 'health':
-        if (p.health >= 100) return false;
-        p.health = Math.min(100, p.health + 50);
+        if (p.health >= fullHealth(p)) return false;
+        p.health = Math.min(fullHealth(p), p.health + 50);
         return true;
       case 'armor':
         if (p.armor >= MAX_ARMOR) return false;
