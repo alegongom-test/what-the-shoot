@@ -54,6 +54,20 @@ function readRemote() {
   process.env.VITE_WTS_API = process.env.VITE_WTS_SERVER = '';
   // The service only accepts changes that come from its own address.
   const to = (target, more) => ({ target, changeOrigin: true, headers: { origin: target }, ...more });
+  // Browsers only keep the published session cookie (__Secure-…) with HTTPS or on localhost. Here it goes by another
+  // name, so that it also works from the network address, on a phone; the service gets its own name back.
+  const cookies = (proxy) => {
+    proxy.on('proxyRes', (res) => {
+      const set = res.headers['set-cookie'];
+      if (set) res.headers['set-cookie'] = set.map((c) => c.replace(/^__Secure-/, 'remote-').replace(/;\s*Secure(?=;|$)/i, ''));
+    });
+    proxy.on('proxyReq', (req) => {
+      const all = String(req.getHeader('cookie') ?? '').split(/;\s*/);
+      const own = all.filter((c) => c.startsWith('remote-')).map((c) => c.replace('remote-', '__Secure-'));
+      if (own.length) req.setHeader('cookie', own.join('; '));
+      else req.removeHeader('cookie');
+    });
+  };
   const check = async () => {
     console.log(`\n  OJO: cuentas y partidas de verdad. Lo que hagas se guarda en lo publicado.\n  Cuentas:  ${api}\n  Partidas: ${matches}`);
     const r = await fetch(api + '/api/info', { signal: AbortSignal.timeout(15_000) }).catch(() => null);
@@ -67,5 +81,5 @@ function readRemote() {
     });
     if (!open) console.warn('  Las partidas en línea no responden: pon en WTS_REMOTE_SERVER la dirección de su servidor. Vercel no puede tenerlas.');
   };
-  return { check, proxy: { '^/api(/|$|\\?)': to(api), '^/online($|\\?)': to(matches, { ws: true }) } };
+  return { check, proxy: { '^/api(/|$|\\?)': to(api, api.startsWith('https:') ? { configure: cookies } : {}), '^/online($|\\?)': to(matches, { ws: true }) } };
 }
