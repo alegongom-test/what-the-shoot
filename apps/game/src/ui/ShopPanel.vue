@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BOOSTS, BUILDS, carryOf, crazyForSale, EXTRAS, FOES, GIFTS, MOD_SLOTS, modById, modsForSale, noSale, POWERS, priceOf, STREAK_LEVELS, STREAKS, weaponById, weaponsForSale, type WeaponClass } from '@wts/sim';
+import { BOOSTS, BUILDS, carryOf, crazyForSale, DEARER, EXTRAS, FOES, GIFTS, MOD_SLOTS, modById, modsForSale, noSale, POWERS, priceOf, STREAK_LEVELS, STREAKS, weaponById, weaponsForSale, type WeaponClass } from '@wts/sim';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { actionOf } from '../engine/bindings';
 import { device, hint } from '../engine/device';
@@ -112,7 +112,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <template v-else-if="tab === 'weapons'">
-        <p class="dim">{{ room ? 'Te cabe otra arma.' : 'No te caben más: al comprar eliges cuál dejas, y esa se pierde.' }}</p>
+        <p class="dim">{{ room ? 'Te cabe otra arma.' : 'No te caben más: al comprar eliges cuál dejas, y esa se pierde.' }}{{ lab ? '' : ` Cada arma que compras sube ${DEARER} puntos las siguientes.` }}</p>
         <section v-for="f in families" :key="f.name">
           <h3>{{ f.name }}</h3>
           <div class="guns">
@@ -123,7 +123,7 @@ onBeforeUnmount(() => {
         </section>
       </template>
       <template v-else-if="tab === 'crazy'">
-        <p class="dim">{{ lab ? 'En las partidas, solo contra los no muertos.' : 'Solo contra los no muertos. A veces una de ellas aparece en un baúl por el mapa, mucho más barata.' }} {{ room ? 'Te cabe otra arma.' : 'No te caben más: al comprar eliges cuál dejas, y esa se pierde.' }}</p>
+        <p class="dim">{{ lab ? 'En las partidas, solo contra los no muertos.' : 'Solo contra los no muertos. A veces una de ellas aparece en un baúl por el mapa, mucho más barata.' }} {{ room ? 'Te cabe otra arma.' : 'No te caben más: al comprar eliges cuál dejas, y esa se pierde.' }}{{ lab ? '' : ` Cada arma que compras sube ${DEARER} puntos las siguientes; la del baúl, no.` }}</p>
         <p v-if="!crazy.length">En esta partida no hay.</p>
         <div class="cards">
           <button v-for="i in crazy" :key="i.id" :data-item="i.id" :disabled="!!i.no || i.price > points" @click="take(i)">
@@ -147,7 +147,7 @@ onBeforeUnmount(() => {
         </section>
       </template>
       <template v-else-if="tab === 'powers' || tab === 'builds'">
-        <p class="dim">{{ tab === 'powers' ? 'Son para toda la partida, aunque caigas.' : `Se levantan delante de ti. Caben ${rules.walls} barricadas y ${rules.turrets} torretas en total, y se gastan al usarse. ${lab ? '' : 'Si las quitas, recuperas la mitad de lo que les quede.'}` }}</p>
+        <p class="dim">{{ tab === 'powers' ? `Son para toda la partida, aunque caigas.${lab ? '' : ` Cada una que compras sube ${DEARER} puntos las siguientes.`}` : `Se levantan delante de ti. Caben ${rules.walls} barricadas y ${rules.turrets} torretas en total, y se gastan al usarse. ${lab ? '' : 'Si las quitas, recuperas la mitad de lo que les quede.'}` }}</p>
         <div class="cards">
           <button v-for="i in tab === 'powers' ? powers : builds" :key="i.id" :disabled="!!i.no || i.price > points" @click="buy(i)">
             <b>{{ i.name }}</b><small>{{ i.about }}</small><em :class="{ short: !i.no && i.price > points }">{{ i.no ?? (lab ? '' : i.price) }}</em>

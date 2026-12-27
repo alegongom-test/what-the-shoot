@@ -135,6 +135,8 @@ export interface Player extends Vec3 {
   down: number;
   helped: number;
   spare: boolean;
+  /** Weapons it has bought in this match: each one makes the next ones dearer (see DEARER). */
+  bought: number;
   /** Seconds it has been repairing something, and what. */
   mending: number;
   mendKey: string;
@@ -480,7 +482,7 @@ export class Match {
       id, name, bot: null, team, loadout, alive: false,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, grounded: true, sprinting: false,
       health: this.rules.health, base: this.rules.health, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
-      foe: null, ride: null, hired: false, size: 1, points: 0, down: 0, helped: 0, spare: false, mending: 0, mendKey: '', powers: [],
+      foe: null, ride: null, hired: false, size: 1, points: 0, down: 0, helped: 0, spare: false, bought: 0, mending: 0, mendKey: '', powers: [],
       form: null, swaps: 0, whistle: 0, hush: 0,
       blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, perk: null, perkFor: 0, pulse: 0, decoyOf: null, lasts: 0,
       respawnIn: 0, protectedFor: 0, sinceHurt: 99, kills: 0, deaths: 0, assists: 0, score: 0, streak: 0, stride: 0,
@@ -1600,11 +1602,11 @@ export class Match {
       case 'pulse':
         p.pulse = s.time;
         break;
-      case 'drone':
-        this.gadgets.push({ id: this.nextProjectile++, kind: 'drone', owner: p.id, x: p.x, y: p.y + 1.2, z: p.z, yaw: p.yaw, health: DRONE.health, left: s.time, wait: 0.8, think: 0, target: null, path: [] });
       case 'owl':
         for (const q of this.players) if (q === p || (q.alive && !q.foe && !q.decoyOf && !this.enemies(p, q))) q.pulse = Math.max(q.pulse, s.time);
         break;
+      case 'drone':
+        this.gadgets.push({ id: this.nextProjectile++, kind: 'drone', owner: p.id, x: p.x, y: p.y + 1.2, z: p.z, yaw: p.yaw, health: DRONE.health, left: s.time, wait: 0.8, think: 0, target: null, path: [] });
         break;
       case 'decoys':
         for (const d of this.players) if (d.decoyOf === p.id) d.lasts = 0;

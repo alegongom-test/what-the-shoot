@@ -60,6 +60,8 @@ Se abre en cualquier momento, pero la partida no se detiene.
 | Accesorio normal | 500 |
 | Accesorio loco | 1200 |
 
+**Precios que suben:** cada arma que compra una persona le encarece 500 puntos las siguientes, y cada mejora, 500 las siguientes mejoras. Son dos cuentas distintas y duran toda la partida. El arma del baúl cuesta siempre lo mismo y no cuenta.
+
 **Cambiar de arma:** se llevan dos, o tres con la mejora «Tercera arma». Si no queda hueco, la tienda avisa de que se pierde una y deja elegir cuál, con sus accesorios a la vista.
 
 ## Armas locas
@@ -127,7 +129,7 @@ Para las armas convencionales y en **todos los modos**.
 
 ## Mejoras
 
-Duran hasta el final de la partida, aunque se caiga.
+Duran hasta el final de la partida, aunque se caiga. Los precios son los de la primera: cada una sube 500 puntos las siguientes.
 
 | Mejora | Precio | Efecto |
 | --- | --- | --- |

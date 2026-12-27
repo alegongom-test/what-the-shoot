@@ -231,7 +231,7 @@ export class Horde {
     // Saved up enough for a crazy one: whatever comes.
     const mad = CRAZY.filter((w) => !m.locked.has(w.id) && !w.crazy!.price && !p.weapons.some((x) => x.id === w.id));
     if (mad.length && !p.weapons.some((w) => weaponById(w.id).crazy)) m.buy(p, `w:${mad[Math.floor(this.rnd * mad.length)]!.id}${spot()}`);
-    const better = weaponsForSale(m.locked).filter((w) => w.class !== 'launcher' && w.class !== 'sniper' && priceOf(`w:${w.id}`)! > best && priceOf(`w:${w.id}`)! <= p.points);
+    const better = weaponsForSale(m.locked).filter((w) => w.class !== 'launcher' && w.class !== 'sniper' && worth(w.id) > best && priceOf(`w:${w.id}`, p)! <= p.points);
     if (better.length) m.buy(p, `w:${better[better.length - 1 - Math.floor(this.rnd * Math.min(3, better.length))]!.id}${spot()}`);
     m.buy(p, 'ammo');
     if (p.armor < 50) m.buy(p, 'armor');
@@ -241,7 +241,7 @@ export class Horde {
     if (this.rnd < 0.6) {
       const powers = POWERS.filter((x) => !p.powers.includes(x.id) && !m.locked.has(x.id));
       const next = powers.find((x) => ['tough', 'hide', 'deft'].includes(x.id)) ?? powers[Math.floor(this.rnd * powers.length)];
-      if (next && p.points > next.price + 400) m.buy(p, next.id);
+      if (next && p.points > priceOf(next.id, p)! + 400) m.buy(p, next.id);
     }
   }
 

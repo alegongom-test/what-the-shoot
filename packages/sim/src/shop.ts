@@ -26,6 +26,8 @@ export const EXTRAS = [
 ] as const;
 export const MOD_PRICE = 500;
 export const CRAZY_MOD_PRICE = 1200;
+/** What each weapon bought adds to the price of the next ones, and each power to that of the next powers. */
+export const DEARER = 500;
 /** Ammunition for whoever carries three. */
 const AMMO_THREE = 750;
 /** Weapons one can carry. */
@@ -53,15 +55,17 @@ const split = (item: string) => {
   return { id, at: at === undefined ? null : Number(at) };
 };
 
-/** The price of ammunition depends on who buys it. */
+/** The price of ammunition, weapons and powers depends on who buys them; without anybody, what it costs at first. */
 export function priceOf(item: string, p?: Player): number | null {
   const { id } = split(item);
   if (item === 'x:crate') return CRATE_PRICE;
   if (item === 'x:aid') return AID.price;
   if (item === 'ammo' && p && p.weapons.length > CARRY) return AMMO_THREE;
-  if (item.startsWith('w:')) return isWeapon(id) ? weaponPrice(id) : null;
+  if (item.startsWith('w:')) return isWeapon(id) ? weaponPrice(id) + (p?.bought ?? 0) * DEARER : null;
   if (item.startsWith('m:')) return modById(id) ? (modById(id)!.crazy ? CRAZY_MOD_PRICE : MOD_PRICE) : null;
-  return ([...EXTRAS, ...BUILDS].find((e) => e.id === item) ?? powerById(item))?.price ?? null;
+  const power = powerById(item);
+  if (power) return power.price + (p?.powers.length ?? 0) * DEARER;
+  return [...EXTRAS, ...BUILDS].find((e) => e.id === item)?.price ?? null;
 }
 
 /** Why somebody can't have something right now, in words; null: they can. Points aren't looked at. */
@@ -145,6 +149,8 @@ export function deliver(m: Match, p: Player, item: string) {
     if (at === null && p.weapons.length < carryOf(p)) p.weapons.push(w);
     else p.weapons[at ?? p.current] = w;
     p.current = p.weapons.indexOf(w);
+    // (What the chest gives has a price of its own, and doesn't count.)
+    if (item !== 'x:crate' && !m.mode.lab) p.bought++;
   } else if (item.startsWith('m:')) {
     const { slot } = modById(id)!;
     const before = weaponWith(state.id, state.mods);
