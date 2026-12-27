@@ -655,6 +655,7 @@ export class Horde {
         // Head first into something: that's the moment.
         if (f.t > 0.3 && gone < 2.5 * dt) {
           m.events.push({ type: 'slam', at: { x: p.x, y: p.y, z: p.z }, radius: 1 });
+          m.shatter({ x: p.x, y: p.y + 1.2, z: p.z }, 2.4, 130);
           this.act(f, 'stunned');
         }
         return;
@@ -668,6 +669,7 @@ export class Horde {
       case 'slam':
         if (!once(0.8)) return;
         m.events.push({ type: 'slam', at: { x: p.x, y: p.y, z: p.z }, radius: SLAM.radius });
+        m.shatter({ x: p.x, y: p.y + 0.3, z: p.z }, SLAM.radius, 70);
         for (const q of this.prey) {
           const l = flat(p, q);
           // Whoever is in the air doesn't feel it.

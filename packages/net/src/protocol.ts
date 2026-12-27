@@ -8,7 +8,7 @@ import { z } from 'zod';
  * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
  * through the schemas below, inputs through `readInput`.
  */
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 /** Steps of the simulation between snapshots: 30 per second. */
 export const SNAPSHOT_EVERY = 2;
 /** Path of the WebSocket on the server. */
@@ -108,6 +108,8 @@ export interface MatchStart {
   players: RosterEntry[];
   /** Windows already broken. */
   panes: string[];
+  /** What's cracked, open or broken (see Breaks.list). */
+  broken: { cells: number[]; pieces: number[] };
   /** Weapons, attachments, grenades and rewards this server doesn't allow. */
   locked: string[];
 }
@@ -177,7 +179,7 @@ export function readInput(a: readonly (number | null)[]): Input | null {
 
 // ---------- the receiver's own player ----------
 const NUMBERS = [
-  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'crouch', 'health', 'armor', 'current', 'ads', 'cooldown', 'reloading', 'swapping', 'throwing', 'knife', 'bloom', 'grenades', 'respawnIn', 'protectedFor', 'stride', 'shots', 'streak', 'burst', 'blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse', 'run', 'points', 'down', 'helped',
+  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'crouch', 'health', 'armor', 'current', 'ads', 'cooldown', 'reloading', 'swapping', 'throwing', 'knife', 'bloom', 'grenades', 'respawnIn', 'protectedFor', 'stride', 'shots', 'streak', 'burst', 'blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse', 'run', 'points', 'down', 'helped', 'mending',
 ] as const;
 const FLAGS = ['alive', 'grounded', 'sprinting', 'prevFire', 'prevJump', 'prevGrenade', 'prevPower', 'prevUse', 'spare'] as const;
 export interface OwnState {

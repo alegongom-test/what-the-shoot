@@ -75,7 +75,7 @@ Todos se pueden cambiar en Ajustes: las teclas y botones del ratón en ordenador
 | Saltar, agacharse | Espacio, C | Botones |
 | Recargar, granada, cuchillo | R, G, V | Botones |
 | Activar una recompensa | F | Botón |
-| Llamar al ascensor o elegir planta, comprar del baúl, quitar una torreta o barricada | E | Botón, al acercarse |
+| Llamar al ascensor o elegir planta, comprar del baúl, quitar una torreta o barricada, reparar (mantener) | E | Botón, al acercarse |
 | Tienda, contra los no muertos | B | Botón |
 | Cambiar de arma | 1, 2, 3, Q o rueda | Botón |
 | Mensajes rápidos | T y un número | Botón |
@@ -97,7 +97,7 @@ Si los fogonazos molestan, **Destello suave**, en Ajustes, hace que las cegadora
 
 ## Modificadores
 
-Al crear una partida se puede cambiar la munición máxima, las granadas, la vida y las recompensas, y en No muertos también cuántas barricadas y torretas caben y si hay armas locas. Quien entra ve un aviso con lo que ha cambiado: en la lista de salas, en la espera, al empezar y en la pausa. La lista está en `packages/sim/src/rules.ts`.
+Al crear una partida se puede cambiar la munición máxima, las granadas, la vida y las recompensas, y en No muertos también cuántas barricadas y torretas caben y si hay armas locas. **Destrucción** hace que se rompan los muebles y barandillas o todo el escenario, con huecos en paredes y suelos por los que se ve y se dispara. Se repara mirando de cerca lo roto y manteniendo el botón de acción 2 segundos: gratis, y por 50 puntos en No muertos. Quien entra ve un aviso con lo que ha cambiado: en la lista de salas, en la espera, al empezar y en la pausa. La lista está en `packages/sim/src/rules.ts`.
 
 ## Estructura
 
@@ -124,4 +124,4 @@ packages/render          Gráficos: personajes, armas, mapa, luces, efectos
 - **Objeto nuevo**: ficha en `packages/core/src/objects.ts` y modelo en `packages/three-builder/src/objects.ts`. Después, `npm run gen:hitboxes` para que las balas choquen con su forma.
 - **Pieza o estampado del personaje**: `packages/render/src/skin.ts`, `body.ts` y `patterns.ts`.
 
-Decisiones: [docs/plan.md](docs/plan.md). Mejoras hechas y pendientes: [docs/mejoras.md](docs/mejoras.md) y [docs/mando.md](docs/mando.md). Modo Objetos: [docs/objetos.md](docs/objetos.md). Escenario destructible, sin empezar: [docs/destruccion.md](docs/destruccion.md).
+Decisiones: [docs/plan.md](docs/plan.md). Mejoras hechas y pendientes: [docs/mejoras.md](docs/mejoras.md) y [docs/mando.md](docs/mando.md). Modo Objetos: [docs/objetos.md](docs/objetos.md). Escenario destructible: [docs/destruccion.md](docs/destruccion.md).

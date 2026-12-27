@@ -51,6 +51,6 @@
 1. Probar en teléfonos reales y ajustar los controles táctiles.
 2. Publicar el servidor y probar partidas reales por Internet.
 3. Arsenal, rachas, mapas grandes y no muertos: [mejoras.md](mejoras.md). Incluye jugar con mando: [mando.md](mando.md). Modo Objetos: [objetos.md](objetos.md).
-4. Romper partes del escenario: plan en [destruccion.md](destruccion.md).
+4. Romper partes del escenario: hecho, en [destruccion.md](destruccion.md).
 5. Modelos de armas y personajes hechos con Blender o similar (GLB), con un acabado más detallado.
 6. Compartir mapas mediante un enlace.

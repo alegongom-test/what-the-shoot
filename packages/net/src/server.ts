@@ -155,7 +155,7 @@ export class Room {
     return { id: m.id, name: m.name, team: this.match.mode.teams ? (this.live.player(m.id)?.team ?? null) : null, human: true, skin: m.skin };
   }
   private sendStart(m: Member) {
-    const msg: MatchStart = { t: 'match', code: this.code, host: this.host, setup: this.setup, waiting: this.waiting, map: this.map, seed: this.seed, players: this.roster(), panes: [...this.panes], locked: [...this.locked] };
+    const msg: MatchStart = { t: 'match', code: this.code, host: this.host, setup: this.setup, waiting: this.waiting, map: this.map, seed: this.seed, players: this.roster(), panes: [...this.panes], broken: this.match.world.breaks?.list() ?? { cells: [], pieces: [] }, locked: [...this.locked] };
     m.send(JSON.stringify(msg));
   }
   private tell(msg: ServerMessage) {

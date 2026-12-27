@@ -166,6 +166,8 @@ class Particles {
 // ---------- bullet marks ----------
 /** What an explosion leaves on the floor goes away: seconds it stays, and those it takes to fade at the end. */
 export const SCORCH = { time: 15, fade: 2.5, most: 14 };
+/** Bits of broken things: seconds they lie there, and those they take to sink. */
+export const DEBRIS = { time: 12, sink: 1.2 };
 function markTexture(): DataTexture {
   const n = 32;
   const d = new Uint8Array(n * n * 4);
@@ -207,6 +209,9 @@ export class Effects {
   private chips: InstancedMesh;
   private chip: { p: Vector3; v: Vector3; q: Quaternion; w: Vector3; size: Vector3; life: number }[];
   private chipNext = 0;
+  private bits: InstancedMesh;
+  private bit: { p: Vector3; v: Vector3; q: Quaternion; w: Vector3; size: Vector3; life: number; still: boolean }[];
+  private bitNext = 0;
   private balls: { mesh: Mesh<SphereGeometry, MeshBasicMaterial>; t: number; r: number }[] = [];
   private bodies = new Map<string, Body>();
   private shells = new Map<number, Object3D>();
@@ -236,13 +241,18 @@ export class Effects {
     const chips = quality.id === 'low' ? 60 : 160;
     this.chips = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ roughness: 0.35, metalness: 0.3 }), chips);
     this.chip = Array.from({ length: chips }, () => ({ p: new Vector3(), v: new Vector3(), q: new Quaternion(), w: new Vector3(), size: new Vector3(), life: 0 }));
+    this.bits = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ roughness: 0.85 }), quality.debris);
+    this.bits.castShadow = quality.shadows === 'live';
+    this.bits.receiveShadow = true;
+    this.bit = Array.from({ length: quality.debris }, () => ({ p: new Vector3(), v: new Vector3(), q: new Quaternion(), w: new Vector3(), size: new Vector3(), life: 0, still: true }));
     this.beams = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0, 0.5), new MeshBasicMaterial({ color: '#ff2b1c', transparent: true, opacity: 0.5, blending: AdditiveBlending, depthWrite: false, fog: false }), 32);
-    for (const i of [this.tracers, this.marks, this.chips, this.beams]) {
+    for (const i of [this.tracers, this.marks, this.chips, this.bits, this.beams]) {
       i.frustumCulled = false;
       for (let k = 0; k < i.count; k++) i.setMatrixAt(k, HIDE);
       this.root.add(i);
     }
     this.chips.setColorAt(0, new Color('#fff'));
+    this.bits.setColorAt(0, new Color('#fff'));
     for (let k = 0; k < 4; k++) {
       const mesh = new Mesh(new SphereGeometry(1, 20, 14), new MeshBasicMaterial({ color: '#ffcf7a', transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false }));
       mesh.visible = false;
@@ -300,6 +310,21 @@ export class Effects {
     this.marks.instanceMatrix.needsUpdate = true;
   }
 
+  /** The bullet marks go with what they were on. With `n`, all through a wall that faces that way. */
+  unmark(at: Vec3, radius: number, n?: Vec3) {
+    const a = this.marks.instanceMatrix.array;
+    for (let i = 0; i < this.marks.count; i++) {
+      v.set(a[i * 16 + 12]! - at.x, a[i * 16 + 13]! - at.y, a[i * 16 + 14]! - at.z);
+      if (n) {
+        const d = v.x * n.x + v.y * n.y + v.z * n.z;
+        if (Math.abs(d) > 0.4) continue;
+        v.addScaledVector(v2.set(n.x, n.y, n.z), -d);
+      }
+      if (v.lengthSq() < radius * radius) this.marks.setMatrixAt(i, HIDE);
+    }
+    this.marks.instanceMatrix.needsUpdate = true;
+  }
+
   private scorch(x: number, y: number, z: number, size: number) {
     const o = this.scorches.reduce((a, b) => (b.left < a.left ? b : a));
     o.left = SCORCH.time;
@@ -351,6 +376,28 @@ export class Effects {
     this.light.flash(at, 60, radius * 3.5, 0.4, '#ffa14d');
     const g = this.world.groundHeight(at.x, at.z, at.y + 0.1);
     if (at.y - g < 1) this.scorch(at.x, g + 0.004, at.z, radius * 0.6);
+  }
+
+  /** Something breaks: bits of its colour that lie around for a while, and dust. `spread`: size of what breaks. `dir`: where they fly, if anywhere in particular. */
+  debris(at: Vec3, color: Color, o: { n: number; size: number; spread: number; long?: boolean; dir?: Vec3 }) {
+    const c = new Color();
+    for (let k = 0; k < o.n; k++) {
+      const i = this.bitNext;
+      this.bitNext = (i + 1) % this.bit.length;
+      const b = this.bit[i]!;
+      const side = o.dir ? (Math.random() < 0.5 ? -1 : 1) : 0;
+      b.p.set(at.x + rnd(-1, 1) * o.spread, at.y + rnd(-0.6, 0.6) * o.spread, at.z + rnd(-1, 1) * o.spread);
+      if (o.dir) b.p.set(at.x + o.dir.x * side * 0.16, at.y + o.dir.y * side * 0.16, at.z + o.dir.z * side * 0.16);
+      b.v.set((o.dir?.x ?? 0) * side * rnd(0.6, 2) + rnd(-0.9, 0.9), rnd(0.2, 1.8) + (o.dir?.y ?? 0) * side, (o.dir?.z ?? 0) * side * rnd(0.6, 2) + rnd(-0.9, 0.9));
+      b.w.set(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9));
+      b.q.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), 1).normalize();
+      b.size.set(rnd(0.5, 1) * o.size * (o.long ? 2.4 : 1), rnd(0.3, 0.7) * o.size, rnd(0.5, 1) * o.size);
+      b.life = DEBRIS.time + rnd(0, 1);
+      b.still = false;
+      this.bits.setColorAt(i, c.copy(color).multiplyScalar(rnd(0.75, 1.1)));
+    }
+    this.bits.instanceColor!.needsUpdate = true;
+    this.particles.emit({ at, n: 7, color: `#${color.getHexString()}`, dir: o.dir, speed: [0.2, 1.1], spread: 1, size: [0.12, 0.26], grow: 2.2, life: [0.4, 0.9], drag: 3, alpha: 0.32 });
   }
 
   /** A flashbang: hardly any smoke, and light everywhere. */
@@ -490,6 +537,36 @@ export class Effects {
       this.chips.setMatrixAt(i, c.life > 0 ? m.compose(c.p, c.q, s.copy(c.size).multiplyScalar(Math.min(1, c.life * 4))) : HIDE);
     });
     this.chips.instanceMatrix.needsUpdate = true;
+
+    let moved = false;
+    this.bit.forEach((b, i) => {
+      if (b.life <= 0) return;
+      b.life -= dt;
+      const sinking = b.life < DEBRIS.sink;
+      if (b.still && !sinking) return;
+      moved = true;
+      if (sinking) b.p.y -= (Math.max(b.size.y, 0.03) / DEBRIS.sink) * dt * 1.4;
+      else {
+        b.v.y -= 12 * dt;
+        b.p.addScaledVector(b.v, dt);
+        q.set(b.w.x * dt * 0.5, b.w.y * dt * 0.5, b.w.z * dt * 0.5, 1);
+        b.q.premultiply(q).normalize();
+        const g = this.world.groundHeight(b.p.x, b.p.z, b.p.y + 0.25, 0) + b.size.y / 2;
+        if (b.p.y < g) {
+          b.p.y = g;
+          b.v.multiplyScalar(0.35);
+          b.v.y = Math.abs(b.v.y);
+          b.w.multiplyScalar(0.4);
+          // At rest, flat on the floor.
+          if (b.v.lengthSq() < 0.03) {
+            b.still = true;
+            b.q.setFromAxisAngle(v.set(0, 1, 0), b.w.x * 50);
+          }
+        }
+      }
+      this.bits.setMatrixAt(i, b.life > 0 ? m.compose(b.p, b.q, b.size) : HIDE);
+    });
+    if (moved) this.bits.instanceMatrix.needsUpdate = true;
 
     for (const o of this.scorches) {
       if (o.left <= 0) continue;

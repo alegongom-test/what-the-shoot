@@ -401,6 +401,27 @@ export class Sound {
     this.tone(out, { type: 'triangle', from: 950, to: 620, time: 0.05, gain: 0.5 });
     this.hiss(out, { type: 'bandpass', from: 1500, q: 2, time: 0.05, gain: 0.6 });
   }
+  /** Something gives way: plaster and bricks, wood that cracks, or sheet metal. `much`: 0…1. */
+  crack(at: Vec3, of: 'wall' | 'wood' | 'metal', much: number, muffled: boolean) {
+    const out = this.out({ at, muffled, gain: 0.3 + 0.35 * much }, 24, 0.6);
+    if (!out) return;
+    if (of === 'metal') {
+      this.tone(out, { type: 'triangle', from: 420, to: 260, time: 0.3, gain: 0.5 });
+      this.hiss(out, { type: 'bandpass', from: 2400, q: 4, time: 0.18, gain: 0.7 });
+      return;
+    }
+    this.hiss(out, { from: of === 'wall' ? 1100 : 2400, to: 240, time: 0.12 + 0.14 * much, gain: 1 });
+    const n = Math.round(3 + 4 * much);
+    for (let i = 0; i < n; i++) this.hiss(out, { type: 'bandpass', from: (of === 'wall' ? 500 : 1100) * (0.7 + Math.random()), q: 3, time: 0.04, gain: 0.7, delay: 0.05 + Math.random() * 0.35 });
+  }
+  /** A hammer blow; the last one, with a finishing touch. */
+  hammer(at: Vec3 | undefined, muffled: boolean, done: boolean) {
+    const out = this.out({ at, muffled, gain: at ? 0.55 : 0.35 }, 25, 0.4);
+    if (!out) return;
+    this.hiss(out, { type: 'bandpass', from: 1700, to: 600, q: 1.4, time: 0.05, gain: 1 });
+    this.tone(out, { type: 'triangle', from: 330, to: 170, time: 0.09, gain: 0.7 });
+    if (done) this.tone(out, { type: 'triangle', from: 660, to: 700, time: 0.16, gain: 0.35, delay: 0.09 });
+  }
   impact(at: Vec3, metal: boolean) {
     const out = this.out({ at, gain: 0.2 }, 9, 0.16);
     if (!out) return;

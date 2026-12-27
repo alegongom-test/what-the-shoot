@@ -1,11 +1,12 @@
 import { catalogById, listLevels, pointInRing, signedArea, type PlanContent } from '@wts/core';
 import { liftRing, type GameMap } from '@wts/maps';
-import { buildBorder, canHide, Lift, type Thing } from '@wts/sim';
-import { buildingItems, LevelStack, setHighDetail } from '@wts/three-builder';
+import { buildBorder, canHide, Lift, type Thing, type World } from '@wts/sim';
+import { buildingItems, LevelStack, setBreakable, setHighDetail } from '@wts/three-builder';
 import { floorThumbnail, installFloorTextures } from '@wts/three-builder/textures';
 import {
   BufferAttribute,
   BufferGeometry,
+  type Box3,
   Color,
   DoubleSide,
   Group,
@@ -25,9 +26,11 @@ import {
   type Texture,
 } from 'three';
 import { BorderView } from './borderView';
+import { Holes } from './holes';
 import { LiftView } from './liftView';
 import { mergeChunks, type Chunk } from './merge';
 import type { Quality } from './quality';
+import { Wreckage, type Stretch } from './wreckage';
 
 /**
  * Graphics of a map, built with the plan engine and then batched for the game: a plan is
@@ -45,6 +48,13 @@ export interface LampSpot {
 export interface LooseProp {
   id: string;
   object: Object3D;
+}
+
+/** A chunk, and what it's part of: a piece of furniture, a fence, or a surface that may get holes. */
+interface Tagged extends Chunk {
+  thing?: string;
+  fence?: boolean;
+  skin?: boolean;
 }
 
 /** Side of the areas the map is split into, metres. */
@@ -143,19 +153,27 @@ export class MapView {
 
   constructor(
     readonly map: GameMap,
-    quality: Quality,
+    private quality: Quality,
     /** Objects can be copied: it keeps what they're made of. */
     private copying = false,
+    /** What can break in it, if anything can. */
+    private world: World | null = null,
   ) {
+    const breaks = world?.breaks;
+    if (breaks) this.wreckage = new Wreckage(world!, breaks);
+    if (breaks?.panels.length) this.holes = new Holes(world!, breaks);
     this.materials = new Materials(quality);
     installFloorTextures();
     setHighDetail(quality.hd);
     const stack = new LevelStack();
+    setBreakable(breaks ? 1.5 : 0);
     stack.update(buildingItems(map.plan));
+    setBreakable(0);
     setHighDetail(false);
     stack.root.updateMatrixWorld(true);
     this.batch(stack.root, map.plan);
     stack.dispose();
+    if (this.holes) this.root.add(this.holes.rims);
     const floors = listLevels(map.plan).map((l) => l.elevation);
     this.lifts = map.lifts.map((l) => new LiftView(new Lift(l, floors)));
     for (const l of this.lifts) this.root.add(l.root);
@@ -168,13 +186,13 @@ export class MapView {
   }
 
   private batch(source: Object3D, plan: PlanContent) {
-    const buckets = new Map<string, { material: Material; chunks: Chunk[]; cast: boolean; receive: boolean }>();
+    const buckets = new Map<string, { material: Material; chunks: Tagged[]; cast: boolean; receive: boolean }>();
     const loose = new Map<string, { origin: Vector3; chunks: Map<string, { material: Material; list: Chunk[] }> }>();
     const furniture = new Map([plan, ...plan.levels].flatMap((l) => l.furniture.map((f) => [f.id, f] as const)));
     const nested = nestedRooms(plan);
     const centre = new Vector3();
     const visit = (o: Object3D, item: string | null) => {
-      const u = o.userData as { doorLeaf?: boolean; pick?: boolean; glass?: boolean; kind?: string; id?: string };
+      const u = o.userData as { doorLeaf?: boolean; pick?: boolean; glass?: boolean; kind?: string; id?: string; frail?: boolean };
       if (u.doorLeaf || u.pick || !o.visible) return;
       if (u.kind === 'furniture' && u.id) item = u.id;
       if (o instanceof PointLight) {
@@ -197,8 +215,8 @@ export class MapView {
             if (!src.visible || (src.transparent && src.opacity === 0)) continue;
             const { key, material, color } = this.materials.get(src);
             const part = groups.length > 1 ? subGeometry(geo, gr.start, gr.count) : geo;
-            const chunk: Chunk = { geo: part, matrix, color };
             const f = item ? furniture.get(item) : undefined;
+            const chunk: Tagged = { geo: part, matrix, color, thing: f?.id, fence: u.frail, skin: !f || f.size.h < 0.05 };
             if (f && this.copying && canHide(f)) {
               let p = this.pieces.get(f.id);
               if (!p) this.pieces.set(f.id, (p = new Map()));
@@ -234,17 +252,28 @@ export class MapView {
     };
     visit(source, null);
     const solid: Chunk[] = [];
+    const waiting: { stretch: Stretch; at: number }[] = [];
+    let shadowed = 0;
     for (const b of buckets.values()) {
       const m = this.mesh(b.chunks, b.material);
+      const stretches = this.breakable(m, b.chunks);
       const cast = b.cast && !b.material.transparent;
       // Those with holes in their texture cast their own shadow; the rest, all at once.
       m.castShadow = cast && b.material.alphaTest > 0;
-      if (cast && !m.castShadow) solid.push({ geo: m.geometry });
+      if (cast && !m.castShadow) {
+        solid.push({ geo: m.geometry });
+        for (const stretch of stretches) waiting.push({ stretch, at: shadowed + stretch.v0 });
+        shadowed += m.geometry.getAttribute('position').count;
+      }
       m.receiveShadow = true;
       if (b.material.transparent) m.renderOrder = 1;
       this.root.add(m);
     }
-    if (solid.length) this.root.add(this.caster(solid));
+    if (solid.length) {
+      const caster = (this.shadow = this.caster(solid));
+      this.root.add(caster);
+      for (const { stretch, at } of waiting) stretch.shadow = { geo: caster.geometry, v0: at };
+    }
     for (const [id, l] of loose) {
       // Around its own centre, so it can tumble.
       const object = new Group();
@@ -291,6 +320,18 @@ export class MapView {
   /** What casts the shadow of everything fixed, in one draw call. It's only there while the shadows are drawn. */
   private caster(chunks: Chunk[]): Mesh {
     const g = mergeChunks(chunks);
+    if (this.holes && this.quality.shadows === 'live') {
+      const data = new Float32Array(g.getAttribute('position').count * 4);
+      let at = 0;
+      for (const c of chunks) {
+        const own = c.geo.getAttribute('aHole') as BufferAttribute | undefined;
+        const n = c.geo.getAttribute('position').count * 4;
+        if (own) data.set(own.array, at);
+        else for (let i = 2; i < n; i += 4) data[at + i] = -1;
+        at += n;
+      }
+      g.setAttribute('aHole', new BufferAttribute(data, 4));
+    }
     for (const k of ['normal', 'uv', 'color']) g.deleteAttribute(k);
     this.geometries.push(g);
     const m = new Mesh(g, new MeshBasicMaterial({ side: DoubleSide, shadowSide: DoubleSide, colorWrite: false, depthWrite: false }));
@@ -311,6 +352,76 @@ export class MapView {
     const m = new Mesh(g, material);
     m.matrixAutoUpdate = true;
     return m;
+  }
+
+  // ---------- what breaks ----------
+  private holes: Holes | null = null;
+  private wreckage: Wreckage | null = null;
+  private shadow: Mesh | null = null;
+  /** Areas with walls or floors that may get holes. */
+  private skins: { mesh: Mesh; whole: Material; box: Box3 }[] = [];
+
+  private breakable(mesh: Mesh, chunks: Tagged[]): Stretch[] {
+    if (!this.world?.breaks) return [];
+    const out: Stretch[] = [];
+    const skins: [number, number][] = [];
+    let [v, i] = [0, 0];
+    for (const c of chunks) {
+      const nv = c.geo.getAttribute('position').count;
+      const ni = c.geo.index?.count ?? nv;
+      if (c.skin) skins.push([v, v + nv]);
+      if (c.thing || c.fence) {
+        const s: Stretch = { geo: mesh.geometry, v0: v, v1: v + nv, i0: i, i1: i + ni };
+        this.wreckage!.add(s, c.thing ?? null);
+        out.push(s);
+      }
+      v += nv;
+      i += ni;
+    }
+    if (skins.length && this.holes?.mark(mesh.geometry, skins)) {
+      mesh.geometry.computeBoundingBox();
+      this.skins.push({ mesh, whole: mesh.material as Material, box: mesh.geometry.boundingBox!.clone().expandByScalar(0.2) });
+    }
+    return out;
+  }
+  /** Draws some cells and pieces as they are now in the world. */
+  showBreaks(cells: Iterable<number>, pieces: Iterable<number>) {
+    const breaks = this.world?.breaks;
+    if (!breaks) return;
+    let any = false;
+    for (const c of cells) {
+      any = true;
+      if (!breaks.state[c]) continue;
+      const { at } = breaks.place(c);
+      const p = new Vector3(at.x, at.y, at.z);
+      for (const s of this.skins) if (s.mesh.material === s.whole && s.box.containsPoint(p)) s.mesh.material = this.holes!.variant(s.whole);
+    }
+    if (any) {
+      this.holes?.refresh();
+      if (this.shadow && this.quality.shadows === 'live') this.shadow.customDepthMaterial = this.holes!.depth;
+    }
+    for (const i of pieces) {
+      const p = breaks.pieces[i];
+      if (p) this.tints.set(i, this.wreckage!.show(p));
+    }
+  }
+  private tints = new Map<number, Color>();
+  /** Colour of a piece, once it has been drawn broken. */
+  tintOf(piece: number): Color | undefined {
+    return this.tints.get(piece);
+  }
+  /** With every wall as if it had holes, for the graphics card to get ready. Returns how to undo it. */
+  rehearse(): (() => void) | null {
+    if (!this.holes) return null;
+    const { rims } = this.holes;
+    const was = { depth: this.shadow?.customDepthMaterial, rims: rims.visible, mats: this.skins.map((s) => s.mesh.material) };
+    for (const s of this.skins) s.mesh.material = this.holes.variant(s.whole);
+    if (this.shadow && this.quality.shadows === 'live') this.shadow.customDepthMaterial = this.holes.depth;
+    return () => {
+      this.skins.forEach((s, i) => (s.mesh.material = was.mats[i]!));
+      if (this.shadow) this.shadow.customDepthMaterial = was.depth;
+      rims.visible = was.rims;
+    };
   }
 
   /** The surroundings, down to the horizon. */
@@ -336,6 +447,7 @@ export class MapView {
   dispose() {
     this.root.removeFromParent();
     this.border?.dispose();
+    this.holes?.dispose();
     this.lifts.forEach((l) => l.dispose());
     this.geometries.forEach((g) => g.dispose());
     this.materials.all.forEach((m) => m.dispose());

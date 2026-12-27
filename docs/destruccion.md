@@ -1,6 +1,25 @@
-# Escenario destructible (plan)
+# Escenario destructible
 
-Estado: **sin empezar**. Segunda versión, con las decisiones ya tomadas. Al final queda una sola pregunta.
+Estado: **hecho, las cuatro fases**. Falta probarlo en un móvil de verdad y confirmar las dos cifras del final.
+
+## Cómo ha quedado
+
+| Qué se ha medido | Resultado |
+| --- | --- |
+| Lo que se ve frente a lo que dejan pasar las balas | 19.172 de 19.173 celdas coinciden en los diez mapas. La otra está detrás de un objeto pegado a la pared |
+| Coste sin daños | Ninguno por imagen. En la Torre, preparar el mapa tarda unas tres décimas más |
+| Coste con 460 celdas rotas alrededor, muchas más de lo normal | Cada imagen tarda un 18 % más en calidad baja y un 21 % en alta, en ordenador |
+| Partidas de bots, con y sin destrucción (todos contra todos, equipos, zona y No muertos) | Bajas por minuto y puntería casi iguales |
+| Huecos por partida con 8 bots, de 2 a 4 minutos | Entre 9 y 46, según el mapa |
+
+**Sin medir:** el rendimiento en teléfonos. Si va justo, lo primero es bajar el máximo de huecos por tramo.
+
+Diferencias con el plan:
+
+- Las tapias de ladrillo y piedra, los setos y las vallas curvas no se rompen. Tampoco lo que llega del suelo al techo, como estanterías altas o contenedores apilados.
+- Las balas que cruzan una barandilla dan en un barrote una de cada tres veces. Así se va rompiendo aunque se dispare entre ellos.
+
+El código está en `packages/sim/src/breaks.ts` (reglas y cifras), `packages/sim/src/mend.ts` (reparar), `packages/render/src/holes.ts` (huecos) y `packages/render/src/wreckage.ts` (muebles y vallas). Para ver daños sin jugar: `npx vite tools/gallery` y `/?set=mapa&map=house&rotos=0.3`.
 
 ## La idea en corto
 

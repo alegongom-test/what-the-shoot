@@ -112,6 +112,10 @@ const zoneText = computed(() => {
         <p><kbd v-if="useKey && !hud.use.no && hud.use.ready">{{ useKey }}</kbd>{{ hud.use.name }} por {{ hud.use.points }}<em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
         <p v-if="hud.use.loses && !hud.use.no" class="warn">Pierdes {{ hud.use.loses }}. Cambia de arma para dejar otra</p>
       </template>
+      <template v-else-if="hud.use.kind === 'mend'">
+        <p><kbd v-if="useKey && !hud.use.no">{{ useKey }}</kbd>{{ hud.mending ? 'Reparando' : 'Mantén para reparar' }} {{ hud.use.name }}<template v-if="hud.use.points"> por {{ hud.use.points }}</template><em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
+        <div v-if="hud.mending" class="fix"><i :style="{ width: `${hud.mending * 100}%` }" /></div>
+      </template>
       <p v-else><kbd v-if="useKey && hud.use.ready">{{ useKey }}</kbd>Quitar {{ hud.use.name.toLowerCase() }}: +{{ hud.use.points }}</p>
     </div>
 
@@ -385,6 +389,18 @@ const zoneText = computed(() => {
 }
 .lift .warn {
   color: #ffc247;
+}
+.lift .fix {
+  width: 150px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(18 23 28 / 0.72);
+  overflow: hidden;
+}
+.lift .fix i {
+  display: block;
+  height: 100%;
+  background: #3ddc84;
 }
 .lift em {
   font-style: normal;

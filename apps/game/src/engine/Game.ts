@@ -5,9 +5,9 @@ import {
   autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, HordeView, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
 } from '@wts/render';
 import {
-  aimedThing, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeOf, forwardOf, heightOf, hidersFit, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type RuleChanges, type Vec3, describeRules,
+  aimedThing, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeOf, forwardOf, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type RuleChanges, type Vec3, describeRules,
 } from '@wts/sim';
-import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { reactive } from 'vue';
 import { settings, verticalFov } from '../settings';
 import { Sound } from './audio';
@@ -107,7 +107,9 @@ const newHud = () => ({
   /** A lift within reach: whether it's inside it, and its floors. */
   lift: null as null | { inside: boolean; moving: boolean; here: boolean; called: boolean; at: number; pick: number; floors: string[] },
   /** What the "use" button would do besides lifts: take what's in the crate, or take away something built. `loses`: the weapon it would replace. `ready`: the pad's button isn't busy reloading. */
-  use: null as null | { kind: 'crate' | 'built'; name: string; points: number; loses: string; no: string; ready: boolean },
+  use: null as null | { kind: 'crate' | 'built' | 'mend'; name: string; points: number; loses: string; no: string; ready: boolean },
+  /** 0…1: how far the repair it's making has got. */
+  mending: 0,
   /** Powers bought. */
   powers: [] as string[],
   /** Against the undead: the round, the boss there is, and how the player is. `helping`: a mate it's lifting, and how far it's got. */
@@ -181,6 +183,7 @@ const NEWS: Record<number, string> = {
   11: 'Llegan los reventones: explotan al morir',
 };
 
+const PLASTER = new Color('#b9b0a3');
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const tmp = new Vector3();
@@ -297,7 +300,7 @@ export class Game {
     r.autoClear = false;
     this.ratio = Math.min(devicePixelRatio, this.quality.pixelRatio);
     if (this.match.mode.coop) void prepared.nav.ledges;
-    this.view = new MapView(prepared.map, this.quality, !!this.match.mode.hide);
+    this.view = new MapView(prepared.map, this.quality, !!this.match.mode.hide, prepared.world);
     this.scene.add(this.view.root);
     this.light = new Lighting(r, this.scene, prepared.map.sky, this.quality, this.view.lamps, prepared.world.bounds);
     this.effects = new Effects(prepared.world, this.view, this.light, this.quality);
@@ -384,10 +387,20 @@ export class Game {
       const pane = this.view.panes.get(id);
       if (pane) pane.visible = false;
     }
+    const { breaks } = this.match.world;
+    if (breaks) {
+      breaks.load(now.broken);
+      this.showDamage();
+    }
     link.listener = { snapshot: (s) => this.handle(online.receive(s, performance.now() / 1000)), join: (p) => this.join(p), gone, go: () => this.begin(), say: (from, phrase) => this.hear(from ? (this.match.player(from) ?? null) : 'nameless', phrase) };
     if (!this.match.calm) return;
     if (now.waiting) link.send({ t: 'stroll' });
     else this.begin();
+  }
+  /** Draws all the damage there is, for whoever comes in halfway. */
+  private showDamage() {
+    const { cells, pieces } = this.match.world.breaks!.list();
+    this.view.showBreaks(cells.map((n) => n >> 2), pieces.map((n) => n >> 2));
   }
   /** The wait is over: everything starts from zero on the same map. */
   private begin() {
@@ -422,6 +435,8 @@ export class Game {
    */
   private warmUp() {
     const undo: (() => void)[] = [];
+    const holes = this.view.rehearse();
+    if (holes) undo.push(holes);
     // One of each of the undead: from then on, more of them cost next to nothing.
     const horde = this.match.mode.coop ? FOES.flatMap((f) => [0, 1, 2].slice(0, f.id === 'walker' ? 3 : f.id === 'runner' ? 2 : 1).map((n) => new Undead(f.id, n))) : [];
     for (const u of horde) this.scene.add(u.object);
@@ -768,6 +783,7 @@ export class Game {
     const { hud, effects, sound, me } = this;
     // Until the hunt starts, whoever seeks neither sees nor hears.
     const deaf = this.match.hunt?.phase === 'choose' && isHunter(me);
+    const [cells, pieces]: [number[], number[]] = [[], []];
     for (const e of events) {
       if (deaf && 'player' in e && e.player !== me.id) continue;
       switch (e.type) {
@@ -975,6 +991,17 @@ export class Game {
           effects.glass(e.id, e.at, e.dir);
           sound.glass(e.at);
           break;
+        case 'hole':
+          cells.push(e.cell);
+          this.onHole(e.cell, e.state);
+          break;
+        case 'piece':
+          pieces.push(e.piece);
+          break;
+        case 'mend':
+          sound.hammer(e.player === me.id ? undefined : e.at, e.player !== me.id && this.muffled(e.at), e.done);
+          if (e.done) effects.poof(e.at);
+          break;
         case 'prop':
           effects.prop(e.id, e.at, e.dir, e.force);
           break;
@@ -1112,6 +1139,15 @@ export class Game {
         }
       }
     }
+    if (cells.length || pieces.length) this.view.showBreaks(cells, pieces);
+    // After the shot that opened it has left its own mark.
+    for (const c of cells) {
+      const { breaks } = this.match.world;
+      const { at, n } = breaks!.place(c);
+      if (breaks!.state[c] === 2) effects.unmark(at, HOLE + 0.03, n);
+    }
+    // Only now is it known what colour they are.
+    for (const id of new Set(pieces)) this.onPiece(id);
   }
 
   /** Somebody uses a reward. Everybody hears about those that change the match. */
@@ -1561,6 +1597,7 @@ export class Game {
     hud.grenades = me.grenades;
     hud.throwable = me.throwable;
     this.refreshLift();
+    this.refreshUse();
     this.refreshRewards();
     this.refreshHorde();
     this.refreshHunt();
@@ -1624,6 +1661,23 @@ export class Game {
     if (last) this.notice(isProp(me) && me.alive ? 'Solo quedas tú' : 'Queda un objeto', `Cada ${HUNT.zone.every} segundos se verá por dónde está`, 4200);
   }
 
+  private onHole(cell: number, state: number) {
+    if (!state) return;
+    const { at, n } = this.match.world.breaks!.place(cell);
+    const open = state === 2;
+    this.effects.debris(at, PLASTER, { n: open ? 6 : 3, size: open ? 0.07 : 0.035, spread: 0.08, dir: n });
+    this.sound.crack(at, 'wall', open ? 1 : 0.2, this.muffled(at));
+  }
+  private onPiece(id: number) {
+    const p = this.match.world.breaks!.pieces[id];
+    if (!p?.state) return;
+    const broken = p.state === 2;
+    const color = this.view.tintOf(id) ?? PLASTER;
+    this.effects.unmark(p.at, p.size * 0.5);
+    this.effects.debris(p.at, color, { n: (broken ? 8 : 4) - (p.metal ? 1 : 0), size: (broken ? 0.09 : 0.06) * (p.metal ? 0.6 : 1), spread: Math.min(0.5, p.size * 0.35), long: !p.metal });
+    this.sound.crack(p.at, p.metal ? 'metal' : 'wood', broken ? 1 : 0.4, this.muffled(p.at));
+  }
+
   private hordeKey = '';
   private earned: number | null = null;
   private refreshHorde() {
@@ -1632,7 +1686,6 @@ export class Game {
     if (!h) return;
     hud.full = fullHealth(me);
     if (hud.powers.length !== me.powers.length) hud.powers = [...me.powers];
-    this.refreshUse();
     if (this.controls.shop) {
       this.controls.shop = false;
       this.openShop();
@@ -1660,7 +1713,8 @@ export class Game {
   private useKey = '';
   private refreshUse() {
     const { hud, me, match } = this;
-    const u = me.alive && !hud.shop ? useOf(match, me) : null;
+    hud.mending = Math.round(Math.min(1, me.mending / MEND.time) * 50) / 50;
+    const u = me.alive && !hud.shop && !match.calm && (match.horde || match.world.breaks) ? useOf(match, me) : null;
     const { state, def } = match.weapon(me);
     let next: Hud['use'] = null;
     const ready = !device.pad || state.mag >= def.mag || state.reserve <= 0;
@@ -1668,6 +1722,7 @@ export class Game {
       const no = noSale(match, me, 'x:crate') ?? (me.points < CRATE_PRICE ? 'No te llega' : '');
       next = { kind: 'crate', name: weaponName(u.crate.weapon), points: CRATE_PRICE, loses: me.weapons.length >= carryOf(me) ? def.name : '', no, ready };
     } else if (u?.kind === 'built') next = { kind: 'built', name: buildById(u.wall.kind).name, points: u.refund, loses: '', no: '', ready };
+    else if (u?.kind === 'mend') next = { kind: 'mend', name: u.what.name, points: u.what.cost, loses: '', no: me.points < u.what.cost ? 'No te llega' : '', ready: true };
     const key = JSON.stringify(next);
     if (key === this.useKey) return;
     this.useKey = key;

@@ -4,7 +4,7 @@ import type { ModeDef } from './modes';
  * Changes to a match its host may make. All of them are numbers out of a short list, so that a menu
  * can offer them and a server can check them without knowing what they do.
  */
-export type RuleId = 'ammo' | 'nades' | 'health' | 'streaks' | 'walls' | 'turrets' | 'crazy';
+export type RuleId = 'ammo' | 'nades' | 'health' | 'streaks' | 'walls' | 'turrets' | 'crazy' | 'breaks';
 export type Rules = Record<RuleId, number>;
 /** The unusual ones: what's missing stays as always. */
 export type RuleChanges = Partial<Rules>;
@@ -34,6 +34,8 @@ export const RULES: readonly RuleDef[] = [
   { id: 'walls', name: 'Barricadas', values: [0, 2, 4, 8, 12, 16], usual: 8, label: String, tell: upTo('barricada', 'barricadas', 'Sin barricadas'), fits: coop },
   { id: 'turrets', name: 'Torretas', values: [0, 1, 2, 3, 4, 6, 8, 10], usual: 6, label: String, tell: upTo('torreta', 'torretas', 'Sin torretas'), fits: coop },
   { id: 'crazy', name: 'Armas locas', values: [1, 0], usual: 1, label: onOff, tell: () => 'Sin armas locas', fits: coop },
+  // Broken furniture would tell on those who hide among it.
+  { id: 'breaks', name: 'Destrucción', values: [0, 1, 2], usual: 0, label: (v) => ['No', 'Muebles y barandillas', 'Todo'][v] ?? 'No', tell: (v) => (v === 1 ? 'Se rompen los muebles' : 'Se rompe el escenario'), fits: fights },
 ];
 export const ruleById = (id: RuleId) => RULES.find((r) => r.id === id)!;
 export const rulesFor = (mode: ModeDef) => RULES.filter((r) => r.fits(mode));

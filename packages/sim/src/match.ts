@@ -18,6 +18,8 @@ import { fullRules, type RuleChanges, type Rules } from './rules';
 import { CRAZY } from './crazy';
 import { AMMO, DRONE, STATUS, STREAK_LEVELS, streakFor, streakById, type Ammo } from './streaks';
 import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, LADDER, THROWABLES, throwableById, weaponById, WEAPONS, type ProjectileSpec, type WeaponDef } from './weapons';
+import { chance, WEAKER, type BreakState, type Piece } from './breaks';
+import { MEND } from './mend';
 import type { Lift } from './lifts';
 import { rayThing } from './things';
 import { BODY_RADIUS, STEP, type BoxCollider, type RayHit, type Surface, type Vec3, type World } from './world';
@@ -127,6 +129,9 @@ export interface Player extends Vec3 {
   down: number;
   helped: number;
   spare: boolean;
+  /** Seconds it has been repairing something, and what. */
+  mending: number;
+  mendKey: string;
   /** What it has bought to change itself (see powers.ts). */
   powers: string[];
   /** Hide and seek: the shape taken, changes left, and seconds to the next noise and until one may make another. */
@@ -250,6 +255,11 @@ export type GameEvent =
   | { type: 'poof'; at: Vec3 }
   | { type: 'glass'; id: string; at: Vec3; dir: Vec3 }
   | { type: 'prop'; id: string; at: Vec3; dir: Vec3; force: number }
+  /** A cell of a wall or floor, or a piece of furniture or fence, gets worse or is put right (see breaks.ts). */
+  | { type: 'hole'; cell: number; state: BreakState }
+  | { type: 'piece'; piece: number; state: BreakState }
+  /** A blow of the hammer; with the last one it's done. */
+  | { type: 'mend'; player: string; at: Vec3; done: boolean }
   | { type: 'step'; player: string; at: Vec3; loud: boolean }
   | { type: 'jump'; player: string; at: Vec3 }
   /** `what`: not somebody's feet but something thrown, that begins there. */
@@ -395,6 +405,7 @@ export class Match {
     this.calm = !!opts.calm;
     this.chat = new Chat(this);
     this.rules = fullRules(opts.rules, this.mode);
+    world.allowBreaks(this.rules.breaks);
     const { crazy } = this.rules;
     // An explosion would search a whole room at once.
     this.locked = new Set([...(opts.locked ?? []), ...(crazy ? [] : [...CRAZY, ...MODS.filter((x) => x.crazy)].map((x) => x.id)), ...(this.mode.hide ? [...WEAPONS.filter((w) => w.projectile).map((w) => w.id), ...THROWABLES.map((t) => t.id)] : [])]);
@@ -450,7 +461,7 @@ export class Match {
       id, name, bot: null, team, loadout, alive: false,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, grounded: true, sprinting: false,
       health: this.rules.health, base: this.rules.health, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
-      foe: null, size: 1, points: 0, down: 0, helped: 0, spare: false, powers: [],
+      foe: null, size: 1, points: 0, down: 0, helped: 0, spare: false, mending: 0, mendKey: '', powers: [],
       form: null, swaps: 0, whistle: 0, hush: 0,
       blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, pulse: 0, decoyOf: null, lasts: 0,
       respawnIn: 0, protectedFor: 0, sinceHurt: 99, kills: 0, deaths: 0, assists: 0, score: 0, streak: 0, stride: 0,
@@ -553,7 +564,7 @@ export class Match {
     Object.assign(p, {
       alive: true, ...best.at, vx: 0, vy: 0, vz: 0, yaw: best.yaw, pitch: 0, crouch: 0, grounded: true,
       health: fullHealth(p), armor: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, lock: null,
-      blind: 0, burn: 0, poison: 0, slow: 0, harm: 0, run: 0, ammo: null, ammoFor: 0, pulse: 0, down: 0, helped: 0, protectedFor: PROTECTED, sinceHurt: 99, streak: 0,
+      blind: 0, burn: 0, poison: 0, slow: 0, harm: 0, run: 0, ammo: null, ammoFor: 0, pulse: 0, down: 0, helped: 0, mending: 0, protectedFor: PROTECTED, sinceHurt: 99, streak: 0,
     });
     p.hurts.clear();
     p.input = { ...idleInput(), yaw: best.yaw };
@@ -711,6 +722,7 @@ export class Match {
     if (p.down > 0) p.input = { ...p.input, crouch: true, jump: false, sprint: false, ads: false, grenade: false, knife: false, power: false, use: false };
     if (this.calm) p.input = { ...p.input, fire: false, ads: false, grenade: false, knife: false, power: false };
     if (p.input.use && !p.prevUse && !this.replica) this.use(p);
+    this.mend(p, dt);
     p.prevUse = p.input.use;
     if (this.hunt) return this.seek(p, dt);
     if (p.alive) this.move(p, dt);
@@ -729,6 +741,63 @@ export class Match {
       this.dropWall(u.wall);
       this.events.push({ type: 'wall', at: { x: u.wall.x, y: u.wall.y + 0.5, z: u.wall.z }, gone: true }, { type: 'sold', player: owner.id, points: u.refund });
     }
+  }
+  /** Repairs what it looks at while the button is held. It can't shoot meanwhile, and a hit makes it start again. */
+  private mend(p: Player, dt: number) {
+    if (!this.world.breaks || this.calm) return;
+    const starts = p.input.use && !p.prevUse;
+    if (!p.input.use || (!starts && !p.mending)) {
+      p.mending = 0;
+      return;
+    }
+    const u = useOf(this, p);
+    if (u?.kind !== 'mend' || p.points < u.what.cost || (!starts && !this.replica && u.what.key !== p.mendKey)) {
+      p.mending = 0;
+      return;
+    }
+    const { at, cost, key, stretch, piece } = u.what;
+    const blow = (t: number) => Math.floor(t / MEND.blow);
+    const before = starts ? 0 : p.mending;
+    p.mendKey = key;
+    p.mending = before + dt;
+    p.input = { ...p.input, fire: false, ads: false, grenade: false, knife: false, reload: false, sprint: false };
+    if (this.replica) return;
+    const done = p.mending >= MEND.time;
+    if (starts || done || blow(p.mending) > blow(before)) {
+      this.events.push({ type: 'mend', player: p.id, at, done });
+      for (const q of this.players) if (q.bot && q.alive && this.enemies(q, p) && far(q, p) < MEND.earshot) q.bot.hears(p);
+    }
+    if (!done) return;
+    p.mending = 0;
+    p.points -= cost;
+    if (piece) this.setPiece(piece, 0);
+    else for (const cell of this.world.breaks.mendStretch(stretch!)) this.events.push({ type: 'hole', cell, state: 0 });
+  }
+  private setPiece(p: Piece, state: BreakState) {
+    this.world.breaks!.setPiece(p.index, state);
+    this.events.push({ type: 'piece', piece: p.index, state });
+  }
+  private wearCell(cell: number, damage: number) {
+    const state = this.world.breaks!.wear(cell, damage);
+    if (state !== null) this.events.push({ type: 'hole', cell, state });
+  }
+  private wearPiece(p: Piece, damage: number) {
+    const state = this.world.breaks!.wearPiece(p, damage);
+    if (state !== null) this.events.push({ type: 'piece', piece: p.index, state });
+  }
+  /** A blast, or a blow of the big ones: opens up to three holes in each wall and floor it reaches, and breaks furniture. */
+  shatter(at: Vec3, radius: number, damage: number) {
+    const { breaks } = this.world;
+    if (!breaks || this.replica || this.calm) return;
+    const reaches = (to: Vec3, own?: Piece) => {
+      const l = far(at, to);
+      return l < 0.02 || !this.world.raycast(at, { x: (to.x - at.x) / l, y: (to.y - at.y) / l, z: (to.z - at.z) / l }, l, 'shot', (b) => !!b.loose || !!b.pane || (b.item !== undefined && !own) || !!own?.boxes.includes(b), true);
+    };
+    const reach = radius * 0.6;
+    const cells = breaks.closest(at, reach, 3).filter((c) => reaches(c.on));
+    const pieces = breaks.pieces.map((p) => ({ p, d: Math.max(0, far(p.at, at) - p.size / 2) })).filter(({ p, d }) => d < radius && p.state < 2 && reaches(p.at, p));
+    for (const { cell, d } of cells) this.wearCell(cell, damage * 4 * (1 - d / reach));
+    for (const { p, d } of pieces) this.wearPiece(p, damage * 2 * (1 - d / radius));
   }
   /** Most ammunition that fits for one of the weapons somebody carries. */
   reserveOf(p: Player, w: Carried) {
@@ -1096,21 +1165,30 @@ export class Match {
       const traces: Extract<GameEvent, { type: 'shot' }>['traces'] = [];
       const spread = this.spreadOf(p);
       const hurt = new Map<Player, { dmg: number; head: boolean; at: Vec3; dir: Vec3 }>();
+      const worn: { t: ReturnType<Match['trace']>; power: number }[] = [];
       for (let n = 0; n < def.pellets; n++) {
         const d = this.aimRay(p, spread, rng);
-        const t = this.trace(p, from, d, 200, 1);
+        const t = this.trace(p, from, d, 200, 1, shotNumber(p, n));
+        const power = damageAt(def, t.t) * t.kept;
+        worn.push({ t, power });
         if (t.victim) {
-          const base = damageAt(def, t.t) * (t.part === 'head' ? def.headshot : t.part === 'legs' ? 0.8 : 1);
+          const base = power * (t.part === 'head' ? def.headshot : t.part === 'legs' ? 0.8 : 1);
           const h = hurt.get(t.victim);
           if (h) {
             h.dmg += base;
             h.head ||= t.part === 'head';
           } else hurt.set(t.victim, { dmg: base, head: t.part === 'head', at: t.to, dir: d });
-        } else if (t.gadget) this.hitGadget(p, t.gadget, damageAt(def, t.t), t.to);
+        } else if (t.gadget) this.hitGadget(p, t.gadget, power, t.to);
         traces.push({ to: t.to, n: t.hit?.n ?? null, surface: t.victim ? 'body' : (t.hit?.surface ?? null) });
       }
       this.events.push({ type: 'shot', player: p.id, weapon: def.id, from, traces });
       hit = hurt.size > 0;
+      // Once every pellet is on its way, so that they all meet the same.
+      if (!this.replica)
+        for (const { t, power } of worn) {
+          for (const q of t.pieces) this.wearPiece(q, power);
+          if (t.cell !== null) this.wearCell(t.cell, power);
+        }
       for (const [v, h] of hurt) {
         this.damage(p, v, h.dmg, def.id, h.head, h.at, h.dir);
         this.taint(p, v);
@@ -1151,14 +1229,21 @@ export class Match {
     this.damage(null, p, cost, 'toll', false, pos(p), { x: 0, y: -1, z: 0 });
   }
 
-  /** A bullet's way: knocks loose objects, breaks panes and stops at a body or something solid. */
-  private trace(shooter: Player, o: Vec3, d: Vec3, max: number, force: number) {
+  /**
+   * A bullet's way: knocks loose objects, breaks panes and stops at a body or something solid. Damaged
+   * furniture may let it through, weaker: `shot` decides, the same everywhere. `pieces` and `cell` are
+   * what it wears down.
+   */
+  private trace(shooter: Player, o: Vec3, d: Vec3, max: number, force: number, shot = 0) {
+    const { breaks } = this.world;
+    const pieces: Piece[] = [];
+    let kept = 1;
     const through = new Set<object>();
     let hit: RayHit | null = null;
     const body = this.hitBody(shooter, o, d, max, shooter.queue ? shooter.input.view : undefined);
     const drone = this.gadgetAhead(shooter, o, d, body?.t ?? max);
     const limit = drone?.t ?? body?.t ?? max;
-    for (let guard = 0; guard < 12; guard++) {
+    for (let guard = 0; guard < 20; guard++) {
       hit = this.world.raycast(o, d, limit, 'shot', (b) => through.has(b));
       if (!hit?.box) break;
       const at = along(o, d, hit.t);
@@ -1167,13 +1252,28 @@ export class Match {
       } else if (hit.box.loose) this.events.push({ type: 'prop', id: hit.box.loose, at, dir: d, force });
       else if (hit.box.pane) {
         if (this.world.breakPane(hit.box.pane)) this.events.push({ type: 'glass', id: hit.box.pane, at, dir: d });
-      } else break;
+      } else {
+        const piece = breaks?.pieceOf(hit.box, at);
+        if (piece) pieces.push(piece);
+        if (!piece || !breaks!.lets(piece, shot)) break;
+        kept *= WEAKER;
+        for (const b of piece.boxes) through.add(b);
+      }
       through.add(hit.box);
       hit = null;
     }
-    if (hit) return { t: hit.t, to: along(o, d, hit.t), hit, victim: null, part: null, gadget: null };
-    if (drone) return { t: limit, to: along(o, d, limit), hit: null, victim: null, part: null, gadget: drone.gadget };
-    return { t: limit, to: along(o, d, limit), hit: null, victim: body?.player ?? null, part: body?.part ?? null, gadget: null };
+    // Railings don't stop bullets, but one in three hits a bar.
+    if (breaks && !this.replica)
+      for (const f of this.world.fencesAhead(o, d, hit?.t ?? limit)) {
+        const piece = f.box.shot ? null : breaks.pieceOf(f.box, along(o, d, f.t));
+        if (piece && chance(shot + 77, piece.index) < 1 / 3) pieces.push(piece);
+      }
+    const end = hit?.t ?? limit;
+    const cell = breaks && hit?.panel !== undefined ? breaks.cellAt(hit.panel, along(o, d, end)) : null;
+    const spent = { kept, pieces, cell };
+    if (hit) return { ...spent, t: hit.t, to: along(o, d, hit.t), hit, victim: null, part: null, gadget: null };
+    if (drone) return { ...spent, t: limit, to: along(o, d, limit), hit: null, victim: null, part: null, gadget: drone.gadget };
+    return { ...spent, t: limit, to: along(o, d, limit), hit: null, victim: body?.player ?? null, part: body?.part ?? null, gadget: null };
   }
 
   private hitBody(shooter: Player | null, o: Vec3, d: Vec3, max: number, view?: number) {
@@ -1317,6 +1417,7 @@ export class Match {
     if (r.spec.flash) return this.dazzle(at, R, owner);
     const foes = r.weapon === 'spit' || r.weapon === 'rock';
     this.events.push({ type: 'explosion', at, radius: R, weapon: r.weapon });
+    if (r.weapon !== 'spit') this.shatter(at, R, r.spec.damage);
     for (const b of this.world.boxes) {
       if (b.gone || (!b.pane && !b.loose)) continue;
       const c = { x: b.cx, y: (b.y0 + b.y1) / 2, z: b.cz };
@@ -1568,6 +1669,7 @@ export class Match {
     if (victim.foe && attacker && !attacker.foe) this.brain?.earn(attacker, Math.min(dmg, victim.health) * POINTS.damage * (weapon.startsWith('turret') ? 0.5 : 1));
     victim.health -= dmg;
     victim.sinceHurt = 0;
+    victim.mending = 0;
     if (attacker && attacker !== victim) {
       const h = victim.hurts.get(attacker.id);
       victim.hurts.set(attacker.id, { damage: (h?.damage ?? 0) + dmg, at: this.time });
@@ -1744,6 +1846,8 @@ const textHash = (s: string) => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h;
 };
+/** One number for each pellet of each shot of each player. */
+const shotNumber = (p: Player, pellet: number) => textHash(p.id) ^ Math.imul(p.shots * 32 + pellet, 0x9e3779b1);
 const far = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const pos = (p: Vec3): Vec3 => ({ x: p.x, y: p.y, z: p.z });
 const along = (o: Vec3, d: Vec3, t: number): Vec3 => ({ x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t });

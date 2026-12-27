@@ -115,6 +115,30 @@ describe('contra los no muertos, en línea', () => {
     expect(c.rooms[0]!.rules).toEqual(['Munición al 50 %', 'Vida al 150 %', 'Sin armas locas']);
   });
 
+  it('lo roto se ve igual en todas partes, también para quien entra tarde, y las reparaciones llegan', () => {
+    const { play, browser, run } = net();
+    const { people: [a, b], room, match } = play(['Ana', 'Leo'], { rules: { breaks: 2 } });
+    const { breaks } = match.world;
+    const p = match.people[0]!;
+    match.shatter({ x: p.x, y: p.y + 1.4, z: p.z }, 12, 4000);
+    run(0.5);
+    const full = breaks!.list();
+    expect(full.cells.length).toBeGreaterThan(0);
+    expect(full.pieces.length).toBeGreaterThan(0);
+    const c = browser('Eva');
+    c.send({ t: 'join', code: room.code });
+    run(0.6);
+    for (const x of [a!, b!, c]) expect(x.online.match.world.breaks!.list()).toEqual(breaks!.list());
+
+    // Al tapar un hueco, desaparece para todos.
+    const before = breaks!.list().cells.length;
+    const cell = full.cells[0]! >> 2;
+    for (const x of breaks!.mendStretch(breaks!.stretchOf(cell))) (match as unknown as { events: GameEvent[] }).events.push({ type: 'hole', cell: x, state: 0 });
+    run(0.5);
+    expect(breaks!.list().cells.length).toBeLessThan(before);
+    for (const x of [a!, b!, c]) expect(x.online.match.world.breaks!.list()).toEqual(breaks!.list());
+  });
+
   it('un disparo cuenta contra lo que se ve, y los puntos llegan', () => {
     const { play, run } = net();
     const { people: [a], match } = play(['Ana'], { map: 'range', allies: 0 });

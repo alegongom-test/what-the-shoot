@@ -41,6 +41,7 @@ export class OnlineMatch {
     this.me = this.match.add({ id, name, loadout: { ...DEFAULT_LOADOUT } });
     for (const p of start.players) this.join(p);
     for (const pane of start.panes) this.match.world.breakPane(pane);
+    this.match.world.breaks?.load(start.broken);
     this.match.drain();
   }
 
@@ -145,6 +146,8 @@ export class OnlineMatch {
     const now_: GameEvent[] = [];
     for (const e of s.e) {
       if (e.type === 'glass') match.world.breakPane(e.id);
+      if (e.type === 'hole') match.world.breaks?.setCell(e.cell, e.state);
+      if (e.type === 'piece') match.world.breaks?.setPiece(e.piece, e.state);
       if (e.type === 'end') match.over = true;
       if ('player' in e && e.player === me.id && FORESEEN.has(e.type)) continue;
       if (this.mine(e)) now_.push(e);
@@ -180,6 +183,7 @@ export class OnlineMatch {
       case 'slots':
       case 'whistle':
       case 'toll':
+      case 'mend':
         return e.player === id;
       case 'up':
         return e.player === id || e.by === id;

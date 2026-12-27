@@ -9,6 +9,8 @@ export * from './undead';
 export * from './clearance';
 export * from './viewmodel';
 export * from './mapView';
+export * from './holes';
+export * from './wreckage';
 export * from './liftView';
 export * from './disguise';
 export * from './borderView';

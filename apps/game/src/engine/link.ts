@@ -105,7 +105,13 @@ export class Link {
     switch (m.t) {
       case 's':
         if (this.listener) this.listener.snapshot(m);
-        else if (this.start) for (const e of m.e) if (e.type === 'glass') this.start.panes.push(e.id);
+        else if (this.start)
+          for (const e of m.e) {
+            if (e.type === 'glass') this.start.panes.push(e.id);
+            // The last one of each is what counts.
+            else if (e.type === 'hole') this.start.broken.cells.push(e.cell * 4 + e.state);
+            else if (e.type === 'piece') this.start.broken.pieces.push(e.piece * 4 + e.state);
+          }
         break;
       case 'match':
         this.start = m;
