@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { KEPT, levelOf, MEDALS, noTotals, type GlobalStats, type MatchList, type Ranking, type RankingId, type Source, type StoredMatch, type Totals } from '@wts/account';
+import { KEPT, levelOf, MEDALS, noTotals, progressOf, type GlobalStats, type MatchList, type Ranking, type RankingId, type Source, type StoredMatch, type Totals } from '@wts/account';
 import { modeById } from '@wts/sim';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { account, changePassword, deleteAccount, globalFigures, keepMatch, myMatches, myStats, rankingOf, rename, signOut, withGoogle } from '../account';
@@ -50,7 +50,7 @@ const both = computed(() => stats.value ?? { local: noTotals(), online: noTotals
 const xp = computed(() => both.value.local.xp + both.value.online.xp);
 const level = computed(() => levelOf(xp.value));
 /** Medals count everything played, wherever it was. */
-const medals = computed(() => MEDALS.map((m) => ({ ...m, now: Math.min(m.goal, Math.max(m.of(both.value.local), m.of(both.value.online))) })).sort((a, b) => b.now / b.goal - a.now / a.goal));
+const medals = computed(() => MEDALS.map((m) => ({ ...m, now: progressOf(m, both.value) })).sort((a, b) => b.now / b.goal - a.now / a.goal));
 
 async function toggle(m: StoredMatch) {
   await load(() => keepMatch(m.id, !m.saved), () => {});
@@ -95,7 +95,7 @@ const out = (f: () => Promise<unknown>) => load(f, () => emit('out'));
       <TotalsView v-if="stats[source].matches" :totals="stats[source]" />
       <p v-else class="dim">{{ source === 'online' ? 'Aún no has terminado ninguna partida en línea.' : 'Aún no has terminado ninguna partida contra bots.' }}</p>
       <section>
-        <h3>Medallas</h3>
+        <h3>Logros <small class="dim">{{ medals.filter((m) => m.now >= m.goal).length }} de {{ medals.length }}</small></h3>
         <ul class="medals"><li v-for="m in medals" :key="m.id" :class="{ won: m.now >= m.goal }"><b>{{ m.name }}</b><small>{{ m.tell }}</small><small>{{ m.now >= m.goal ? 'Conseguida' : `${num(m.now)} de ${num(m.goal)}` }}</small></li></ul>
       </section>
     </template>

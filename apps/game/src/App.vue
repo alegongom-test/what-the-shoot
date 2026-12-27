@@ -3,7 +3,7 @@ import { loadMap } from '@wts/maps';
 import type { MatchStart } from '@wts/net';
 import { MODES, type ModeId } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue';
-import { account, entered, finished, lookWho, mayPlayOnline } from './account';
+import { account, askMedals, countMedals, entered, finished, lookWho, mayPlayOnline, seeMedals } from './account';
 import type { GameOptions } from './engine/Game';
 import { device } from './engine/device';
 import { link } from './engine/link';
@@ -13,6 +13,7 @@ import CharacterEditor from './ui/CharacterEditor.vue';
 import GameView from './ui/GameView.vue';
 import LoginPanel from './ui/LoginPanel.vue';
 import MainMenu from './ui/MainMenu.vue';
+import MedalToast from './ui/MedalToast.vue';
 
 let stopPad = () => {};
 onMounted(() => (stopPad = startPadMenu()));
@@ -34,23 +35,25 @@ function mine() {
 function open(o: GameOptions) {
   error.value = joining.value = '';
   options.value = o;
+  void countMedals();
   round.value++;
   screen.value = 'game';
 }
 
 function play() {
   const map = loadMap(settings.map);
-  if (map) open({ map, mode: settings.mode, ...mine(), onResult: finished });
+  if (map) open({ map, mode: settings.mode, ...mine(), onResult: finished, onProgress: seeMedals });
   else error.value = 'Ese mapa ya no existe.';
 }
 link.onStart = (start: MatchStart) => {
   // With the code in the address, reloading the page comes back to the match.
   history.replaceState(null, '', `${location.pathname}?room=${start.code}`);
-  open({ map: start.map, mode: start.setup.mode, ...mine(), rules: start.setup.rules, online: { link, start } });
+  open({ map: start.map, mode: start.setup.mode, ...mine(), rules: start.setup.rules, online: { link, start }, onEnd: () => void askMedals() });
 };
 link.onLost = (why) => leave(why);
 
 function leave(message = '') {
+  if (options.value?.online && screen.value === 'game') void askMedals();
   if (link.state.code) link.leave();
   history.replaceState(null, '', location.pathname);
   error.value = message;
@@ -116,6 +119,7 @@ function arrive() {
   <GameView v-else-if="screen === 'game' && options" :key="round" :options="options" @leave="leave" @again="play" />
   <CharacterEditor v-else-if="screen === 'character'" @close="screen = 'menu'" />
   <MainMenu v-else :error="error" @play="play" @character="screen = 'character'" />
+  <MedalToast />
   <div v-if="joining" class="joining" role="status">Entrando en la partida {{ joining }}…</div>
 </template>
 

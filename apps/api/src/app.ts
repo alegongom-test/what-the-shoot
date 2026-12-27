@@ -1,4 +1,4 @@
-import { RANKINGS, Report, SKINS, type MatchList, type Profile, type RankingId, type ServiceInfo, type Source } from '@wts/account';
+import { noTotals, RANKINGS, Report, SKINS, type MatchList, type Profile, type RankingId, type ServiceInfo, type Source } from '@wts/account';
 import { makeTicket, sameKey } from '@wts/account/ticket';
 import { parseSkin } from '@wts/render/skin';
 import { Hono, type Context } from 'hono';
@@ -114,7 +114,8 @@ export function createApp({ db, config, userOf, hasPassword, auth }: AppParts) {
   const sourceOf = (c: Context): Source | null => (['local', 'online'] as const).find((s) => s === c.req.query('source')) ?? null;
   app.get('/me/stats', async (c) => {
     const { local, online, created } = await playerOf(db, c.var.user.id, c.var.user.name);
-    return c.json({ local, online, created });
+    // Accounts from before some of the figures existed.
+    return c.json({ local: { ...noTotals(), ...local }, online: { ...noTotals(), ...online }, created });
   });
   app.get('/me/matches', async (c) => {
     const list = (['recent', 'best', 'saved'] as MatchList[]).find((l) => l === c.req.query('list')) ?? 'recent';

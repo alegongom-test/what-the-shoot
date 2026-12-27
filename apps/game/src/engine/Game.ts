@@ -36,6 +36,10 @@ export interface GameOptions {
   online?: { link: Link; start: MatchStart };
   /** How it went, when it ends or is left. Online it's the server that counts. */
   onResult?: (r: MatchResult) => void;
+  /** Against bots, every few seconds: how it's going. */
+  onProgress?: (r: MatchResult | null) => void;
+  /** Online: the match is over. */
+  onEnd?: () => void;
 }
 
 export interface FeedLine {
@@ -724,7 +728,13 @@ export class Game {
       if (match.over) break;
     }
     if (n >= 8) this.acc = 0;
+    if (this.tally && match.time > this.nextLook) {
+      this.nextLook = match.time + 2;
+      this.opts.onProgress?.(this.tally.result(this.me.id, 1));
+    }
   }
+
+  private nextLook = 5;
 
   /** The own player ahead of the server, and everybody else as they were a moment ago. It never stops. */
   private advanceOnline(dt: number, online: OnlineMatch) {
@@ -1187,6 +1197,7 @@ export class Game {
           hud.won = w.length ? w.includes(me.id) : null;
           hud.over = true;
           this.report(false);
+          this.opts.onEnd?.();
           hud.shop = hud.talk = false;
           sound.fanfare(hud.won !== false && !hud.horde);
           this.controls.release();
