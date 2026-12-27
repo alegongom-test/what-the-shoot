@@ -14,6 +14,7 @@ npm run dev
 | Orden | Qué hace |
 | --- | --- |
 | `npm run dev` | Arranca el juego, el editor, las cuentas y las partidas en línea |
+| `npm run dev:remote` | Arranca el juego y el editor de aquí con las cuentas y las partidas de lo publicado (`WTS_REMOTE` en `.env`) |
 | `npm run build` | Genera `dist/` (juego y editor) y `dist-server/` (servidor) |
 | `npm run build:vercel` | Genera `.vercel/output/`: el juego, el editor y las cuentas |
 | `npm start` | Sirve lo construido, con partidas en línea, en el puerto 4173 (otro con la variable `PORT`) |
