@@ -50,3 +50,40 @@ export function fallRoom(world: World, p: Vec3, dx: number, dz: number): number 
   }
   return best;
 }
+
+/** Points of a body to look for, across (m) and up (parts of its height), so that the first ones already say a lot. */
+const SPOTS: readonly (readonly [number, number])[] = [
+  [0, 0.98], [0, 0.55], [0.8, 0.8], [-0.8, 0.8], [0, 0.08], [0.3, 0.3], [-0.3, 0.3], [0, 1.25], [0.3, 0.75], [-0.3, 0.75], [0, -0.2],
+  [0.3, 0.05], [-0.3, 0.05], [0.3, 0.98], [-0.3, 0.98], [0, 0.3], [0.8, 0.2], [-0.8, 0.2], [0, 0.75], [0.3, 0.5], [-0.3, 0.5],
+];
+const FLAT: typeof SPOTS = [[0, 0.22], [1.2, 0.22], [-1.2, 0.22], [0.6, 0.22], [-0.6, 0.22], [0, 0.6]];
+const AT_ONCE = 3;
+
+/**
+ * Whether any of a body can be seen. A few points each frame: it shows as soon as one is in sight, and
+ * hides only after all of them have been behind something. Through the gap of a staircase there may be
+ * just a pair of legs.
+ */
+export class Sight {
+  hidden = false;
+  private next = 0;
+  private misses = 0;
+
+  look(world: World, eye: Vec3, s: Vec3, height: number, standing: boolean): boolean {
+    const [dx, dz] = [s.x - eye.x, s.z - eye.z];
+    const l = Math.hypot(dx, dz) || 1;
+    const spots = standing ? SPOTS : FLAT;
+    for (let k = 0; k < AT_ONCE; k++) {
+      const [side, up] = spots[this.next % spots.length]!;
+      if (world.sees(eye, { x: s.x - (dz / l) * side, y: s.y + up * height, z: s.z + (dx / l) * side })) {
+        this.misses = 0;
+        // The same point first next time: it'll most likely still be in sight.
+        return (this.hidden = false);
+      }
+      this.next++;
+      this.misses++;
+    }
+    if (this.misses >= spots.length + AT_ONCE) this.hidden = true;
+    return this.hidden;
+  }
+}

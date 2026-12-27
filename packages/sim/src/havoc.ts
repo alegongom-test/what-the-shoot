@@ -1,7 +1,8 @@
-import { foeById } from './foes';
+import { ACID, foeById } from './foes';
 import { chestAt, eyeAt, rayBody, type Gadget, type GameEvent, type Match, type Player, type Projectile } from './match';
 import { hops } from './turrets';
 import { weaponById, type ProjectileSpec, type WeaponDef } from './weapons';
+import { MINES, TORNADO } from './streaks';
 import type { Vec3 } from './world';
 
 /** What the crazy weapons do: at the moment of the shot, and what they leave going on. */
@@ -67,7 +68,7 @@ export function unleash(m: Match, p: Player, def: WeaponDef, aim: Vec3): Traces 
   let hit = inCone(m, p, from, aim, c.reach, c.cone);
   if (c.kind === 'arc') {
     const first = [...hit].sort((a, b) => a.off * 20 + a.l * 0.1 - (b.off * 20 + b.l * 0.1))[0];
-    const chain = first ? hops(m, from, first.q, c.power, 6.5) : [];
+    const chain = first ? hops(m, from, first.q, c.power, 6.5, p) : [];
     if (chain.length) traces = chain.map((q) => ({ to: chestAt(q), n: null, surface: 'body' as const }));
     hit = chain.map((q) => ({ q, at: chestAt(q), l: 0, dir: aim, off: 0 }));
   }
@@ -80,7 +81,12 @@ export function unleash(m: Match, p: Player, def: WeaponDef, aim: Vec3): Traces 
   if (c.kind === 'slots') roll(m, p, def, hit, from);
   hit.forEach(({ q, at, l, dir }, n) => {
     const f = q.foe;
-    if (!f || c.kind === 'slots') return;
+    if (c.kind === 'slots') return;
+    // Against people, only when trying things out.
+    if (!f) {
+      if (c.kind === 'fire') Object.assign(q, { burn: Math.max(q.burn, c.time), harmBy: p.id });
+      return m.damage(p, q, def.damage * (c.kind === 'arc' ? 0.85 ** n : 1 - (0.4 * l) / c.reach), def.id, false, at, dir, true);
+    }
     const plan = Math.hypot(dir.x, dir.z) || 1;
     const flat = { x: dir.x / plan, y: 0, z: dir.z / plan };
     if (c.kind === 'fire') Object.assign(q, { burn: Math.max(q.burn, c.time), harmBy: p.id });
@@ -112,7 +118,7 @@ function roll(m: Match, p: Player, def: WeaponDef, hit: ReturnType<typeof inCone
   // The prize doesn't come for shooting at the sky.
   if (points && hit.length) m.brain?.earn(p, points);
   for (const { q, at, l, dir } of hit) {
-    if (times === 3 && !isBoss(q)) q.foe!.dance = Math.max(q.foe!.dance, def.crazy!.time);
+    if (times === 3 && q.foe && !isBoss(q)) q.foe.dance = Math.max(q.foe.dance, def.crazy!.time);
     m.damage(p, q, def.damage * (isBoss(q) ? Math.min(4, times) : times) * (1 - (0.6 * l) / def.crazy!.reach), def.id, false, at, dir, true);
     m.taint(p, q);
   }
@@ -148,6 +154,16 @@ export function flame(m: Match, p: Player, weapon: string, at: Vec3, time: numbe
   begin(m, 'flame', p.id, weapon, { x: at.x, y, z: at.z }, time);
 }
 
+/** Acid on the floor under a point. The oldest one dries up to make room. */
+export function puddle(m: Match, owner: string, at: Vec3) {
+  const all = m.gadgets.filter((g) => g.kind === 'acid');
+  if (all.some((g) => gap(g, at) < 0.8)) return;
+  const y = m.world.groundHeight(at.x, at.z, at.y + 0.3);
+  if (at.y - y > 5 || y === -Infinity) return;
+  if (all.length >= ACID.most) m.gadgets.splice(m.gadgets.indexOf(all[0]!), 1);
+  begin(m, 'acid', owner, 'acid', { x: at.x, y, z: at.z }, ACID.time, { speed: 0, gravity: 0, radius: ACID.radius, damage: ACID.damage, life: 0 });
+}
+
 function begin(m: Match, kind: Gadget['kind'], owner: string, weapon: string, at: Vec3, left: number, spec?: Projectile['spec']) {
   m.gadgets.push({ id: m.newId(), kind, owner, weapon, spec, x: at.x, y: at.y, z: at.z, yaw: 0, health: 1, left, wait: 0, think: 0, target: null, path: [] });
 }
@@ -156,7 +172,7 @@ export const PETARDO: ProjectileSpec = { speed: 9, gravity: 0, radius: 2, damage
 /** Off they go, up and all around, each one after somebody else while there are enough. */
 function swarm(m: Match, r: Projectile, owner: Player | null, spec: ProjectileSpec) {
   m.explode({ ...r, spec }, owner);
-  const near = m.players.filter((q) => q.foe && q.alive && gap(q, r) < 22).sort((a, b) => gap(a, r) - gap(b, r));
+  const near = m.players.filter((q) => (q.foe || (m.mode.lab && owner && m.enemies(owner, q))) && q.alive && gap(q, r) < 22).sort((a, b) => gap(a, r) - gap(b, r));
   const n = weaponById('traca').crazy!.power;
   const y = Math.min(m.world.ceilingHeight(r.x, r.z, r.y) - 0.2, r.y + 0.3);
   for (let i = 0; i < n; i++) {
@@ -179,7 +195,9 @@ export function land(m: Match, r: Projectile, owner: Player | null) {
 
 /** One step of what goes on by itself. True: it's over. */
 export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number): boolean {
-  const foes = m.players.filter((q) => q.foe && q.alive);
+  const foes = m.players.filter((q) => q.alive && (q.foe || (!!m.mode.lab && !!owner && m.enemies(owner, q))));
+  /** Rewards work against anybody. */
+  const rivals = () => (owner ? m.players.filter((q) => q.alive && q.down <= 0 && q.protectedFor <= 0 && m.enemies(owner, q)) : []);
   const end = () => {
     m.explode({ id: 0, owner: g.owner, weapon: g.weapon!, spec: g.spec!, x: g.x, y: g.y, z: g.z, vx: 0, vy: 0, vz: 0, age: 0, target: null }, owner);
     return true;
@@ -204,7 +222,7 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
         const c = chestAt(q);
         const l = gap(c, g);
         if (l > R || !m.blastReaches(g, c)) continue;
-        if (isBoss(q) || isEgg(q)) q.foe!.cold = Math.max(q.foe!.cold, 0.3);
+        if (q.foe && (isBoss(q) || isEgg(q))) q.foe.cold = Math.max(q.foe.cold, 0.3);
         else {
           const [dx, dz] = [g.x - q.x, g.z - q.z];
           const flat = Math.hypot(dx, dz) || 1;
@@ -214,7 +232,7 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
           q.vz = (dz / flat) * pull + (dx / flat) * 2;
           q.vy = Math.max(-2, Math.min(3, (g.y - c.y) * 4)) + m.gravity * dt;
           q.grounded = false;
-          Object.assign(q.foe!, { toss: 0.25, tossedBy: g.owner });
+          if (q.foe) Object.assign(q.foe, { toss: 0.25, tossedBy: g.owner });
         }
         if (bite && l < 1.6) m.damage(owner, q, 14, g.weapon!, false, c, { x: 0, y: 1, z: 0 }, true);
       }
@@ -225,8 +243,9 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
       for (const q of foes) {
         const c = chestAt(q);
         if (gap(c, g) > g.spec!.radius || !m.blastReaches(g, c)) continue;
-        if (isBoss(q)) q.foe!.cold = Math.max(q.foe!.cold, 0.3);
-        else q.foe!.dance = Math.max(q.foe!.dance, 0.3);
+        if (!q.foe) continue;
+        if (isBoss(q)) q.foe.cold = Math.max(q.foe.cold, 0.3);
+        else q.foe.dance = Math.max(q.foe.dance, 0.3);
       }
       return g.left <= 0 && end();
     case 'hen': {
@@ -252,6 +271,60 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
       const floor = m.world.groundHeight(g.x, g.z, g.y + 0.5);
       g.y = Math.max(floor, g.y - 9 * dt);
       return false;
+    }
+    case 'den':
+      return !owner?.ride;
+    case 'acid':
+      if (g.wait <= 0) {
+        g.wait = 0.5;
+        for (const q of m.players) {
+          if (q.foe || q.decoyOf || !q.alive || q.down > 0 || Math.hypot(q.x - g.x, q.z - g.z) > ACID.radius || Math.abs(q.y - g.y) > 0.5) continue;
+          m.damage(owner, q, ACID.damage, 'acid', false, chestAt(q), { x: 0, y: 1, z: 0 });
+          Object.assign(q, { poison: Math.max(q.poison, 1.2), harmBy: g.owner });
+        }
+      }
+      return g.left <= 0;
+    case 'mine':
+      if (g.wait <= 0 && rivals().some((q) => Math.hypot(q.x - g.x, q.z - g.z) < MINES.reach && q.y - g.y > -0.6 && q.y - g.y < 1)) return end();
+      return g.left <= 0 || !owner;
+    case 'tornado': {
+      const list = rivals();
+      if ((g.think -= dt) <= 0) {
+        g.think = 0.5;
+        const t = list.sort((a, b) => gap(a, g) - gap(b, g))[0];
+        g.target = t?.id ?? null;
+        g.path = t ? (m.prepared.nav.path(g, t)?.filter((w) => !w.lift) ?? []) : [];
+      }
+      while (g.path[0] && Math.hypot(g.path[0].x - g.x, g.path[0].z - g.z) < 0.25) g.path.shift();
+      const to = g.path[0] ?? m.player(g.target);
+      if (to) {
+        const [dx, dz] = [to.x - g.x, to.z - g.z];
+        const l = Math.hypot(dx, dz) || 1;
+        const s = Math.min(l, TORNADO.speed * dt);
+        const r = m.world.resolve(g.x + (dx / l) * s, g.z + (dz / l) * s, g.y + 0.45, g.y + 1.4, 0.25);
+        g.x = r.x;
+        g.z = r.z;
+      }
+      g.y = Math.max(m.world.groundHeight(g.x, g.z, g.y + 0.5), g.y - 9 * dt);
+      g.yaw += dt * 9;
+      const bite = g.wait <= 0;
+      if (bite) g.wait = 0.25;
+      for (const q of list) {
+        const [dx, dz] = [g.x - q.x, g.z - q.z];
+        const l = Math.hypot(dx, dz) || 1e-3;
+        if (l > TORNADO.radius || q.y - g.y > 3.2 || q.y - g.y < -1 || !m.blastReaches({ x: g.x, y: g.y + 1, z: g.z }, chestAt(q))) continue;
+        if (q.foe && (isBoss(q) || isEgg(q))) q.foe.cold = Math.max(q.foe.cold, 0.3);
+        else {
+          // Round and round, up to the top, and there it lets go.
+          q.vx = (dx / l) * 3 - (dz / l) * 5;
+          q.vz = (dz / l) * 3 + (dx / l) * 5;
+          q.vy = q.y - g.y < 2.6 ? 4.5 : Math.min(q.vy, 1);
+          q.grounded = false;
+          if (q.foe) Object.assign(q.foe, { toss: 0.25, tossedBy: g.owner });
+        }
+        if (bite) m.damage(owner, q, TORNADO.damage, 'tornado', false, chestAt(q), { x: 0, y: 1, z: 0 }, true);
+      }
+      return g.left <= 0 || !owner;
     }
     default:
       return true;

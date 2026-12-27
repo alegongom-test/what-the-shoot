@@ -87,7 +87,7 @@ onBeforeUnmount(() => {
         </section>
 
         <section>
-          <h2>{{ mode.teams ? 'Equipos' : settings.mode === 'practice' ? 'Maniquíes' : mode.coop ? 'Compañía' : mode.hide ? 'Jugadores' : 'Rivales' }}</h2>
+          <h2>{{ mode.teams ? 'Equipos' : mode.lab ? 'Maniquíes' : mode.coop ? 'Compañía' : mode.hide ? 'Jugadores' : 'Rivales' }}</h2>
           <BotsPicker alone />
         </section>
 

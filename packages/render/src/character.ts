@@ -56,6 +56,7 @@ const SHELLS = new Map<string, { near: Shell; light: BufferGeometry[] }>();
 const GHOST = new MeshBasicMaterial({ color: '#ff4a3a', transparent: true, opacity: 0.55, depthTest: false, depthWrite: false, fog: false });
 const SAME = new MeshStandardMaterial({ color: '#8b8f94', roughness: 0.75 });
 /** Not quite there: whoever is still choosing what to turn into. */
+const CLOAK = new MeshStandardMaterial({ color: '#cfe0e6', transparent: true, opacity: 0.07, roughness: 0.15, depthWrite: false });
 const FAINT = new MeshStandardMaterial({ color: '#a9e4ff', emissive: '#3f8fb8', emissiveIntensity: 0.5, transparent: true, opacity: 0.38, roughness: 0.4, depthWrite: false });
 
 /** Grip position in chest space for each way of holding: ready, aiming. */
@@ -120,6 +121,7 @@ export class Character {
     this.weapon = this.farGun = null;
     if (!id) return;
     this.weapon = buildWeapon(id, this.skin.weapon, mods);
+    this.weapon.group.visible = !this.cloaked;
     this.rig.bones.chest.add(this.weapon.group);
   }
 
@@ -184,6 +186,13 @@ export class Character {
   setSame(on: boolean) {
     this.wear(on ? SAME : null);
   }
+  /** Camouflaged: next to nothing for a rival, see-through for a mate. Otherwise as `setSame`. */
+  setCloak(who: 'foe' | 'mate' | null, same: boolean) {
+    this.wear(who === 'foe' ? CLOAK : who === 'mate' ? FAINT : same ? SAME : null);
+    if (this.weapon && who !== this.cloaked) this.weapon.group.visible = !who;
+    this.cloaked = who;
+  }
+  private cloaked: 'foe' | 'mate' | null = null;
   /** See-through, and without a weapon. */
   setFaint(on: boolean) {
     this.wear(on ? FAINT : null);

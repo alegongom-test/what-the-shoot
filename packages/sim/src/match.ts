@@ -1,13 +1,13 @@
 import type { Team } from '@wts/maps';
 import { Bot, type BotLevel } from './bot';
 import { Chat } from './chat';
-import { foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
-import { Horde, POINTS, type HordeState } from './horde';
+import { FEATHER, FLASK, foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
+import { freshHorde, Horde, POINTS, type HordeState } from './horde';
 import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, tollOf, type Form, type HuntState } from './props';
-import { land, PETARDO, stepHavoc, touched, unleash } from './havoc';
-import { type BoostKind, fullHealth, noBoosts, POWER, useOf } from './powers';
+import { land, PETARDO, puddle, stepHavoc, touched, unleash } from './havoc';
+import { type BoostKind, fullHealth, POWER, useOf } from './powers';
 import { deliver, noSale, priceOf } from './shop';
-import { buildById, stepTurrets, turretSpec } from './turrets';
+import { buildById, refundOf, stepTurrets, turretSpec } from './turrets';
 import { Wall, WALL, type BuiltKind, type WallRow } from './walls';
 import { modeById, ZONE_TIME, type ModeDef, type ModeId } from './modes';
 import { Rng } from './rng';
@@ -16,7 +16,8 @@ import type { PreparedMap } from './setup';
 import { cleanMods, MODS, permitted, weaponWith, type Loadout, type Locked } from './mods';
 import { fullRules, type RuleChanges, type Rules } from './rules';
 import { CRAZY } from './crazy';
-import { AMMO, DRONE, STATUS, STREAK_LEVELS, streakFor, streakById, type Ammo } from './streaks';
+import { dismount, drive, HIRED, hiredName, RIDES, type Ride, type RideKind } from './rides';
+import { AMMO, DRONE, MINES, PERK, QUAKE, STATUS, STREAK_LEVELS, streakFor, streakById, WASPS, type Ammo, type Perk } from './streaks';
 import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, LADDER, THROWABLES, throwableById, weaponById, WEAPONS, type ProjectileSpec, type WeaponDef } from './weapons';
 import { chance, WEAKER, type BreakState, type Piece } from './breaks';
 import { MEND } from './mend';
@@ -117,10 +118,15 @@ export interface Player extends Vec3 {
   bank: string[];
   ammo: Ammo | null;
   ammoFor: number;
+  perk: Perk | null;
+  perkFor: number;
   pulse: number;
   /** A running copy of that player, and the seconds it has left. */
   decoyOf: string | null;
   lasts: number;
+  /** What it's driving, and whether it only came to help: when it falls, it's gone (see rides.ts). */
+  ride: Ride | null;
+  hired: boolean;
   /** One of the undead, and how tall it is next to a person. */
   foe: FoeState | null;
   size: number;
@@ -188,7 +194,7 @@ export interface Projectile extends Vec3 {
 }
 
 /** What gadgets there are, drones and what the crazy weapons leave. The order matters for the network. */
-export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame'] as const;
+export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado', 'acid', 'den'] as const;
 export type GadgetKind = (typeof GADGETS)[number];
 /** Something that acts by itself for a player. */
 export interface Gadget extends Vec3 {
@@ -212,6 +218,7 @@ export interface Weather {
   moon: { left: number; owner: string; team: Team | null } | null;
   chaos: { left: number; owner: string; team: Team | null } | null;
   storm: { left: number; owner: string; team: Team | null } | null;
+  quake: { left: number; owner: string; team: Team | null } | null;
 }
 
 export interface PickupState extends Vec3 {
@@ -241,7 +248,7 @@ export type GameEvent =
   /** A shot at somebody who has just come back and can't be hurt yet. */
   | { type: 'block'; attacker: string; victim: string; at: Vec3 }
   | { type: 'bounce'; at: Vec3 }
-  | { type: 'hit'; attacker: string | null; victim: string; damage: number; head: boolean; at: Vec3; killed: boolean }
+  | { type: 'hit'; attacker: string | null; victim: string; weapon: string; damage: number; head: boolean; at: Vec3; killed: boolean }
   | { type: 'kill'; killer: string | null; victim: string; weapon: string; head: boolean; dir: Vec3; assists: string[] }
   | { type: 'explosion'; at: Vec3; radius: number; weapon: string }
   | { type: 'flash' | 'stick'; at: Vec3 }
@@ -273,8 +280,12 @@ export type GameEvent =
   | { type: 'up'; player: string; by: string | null }
   | { type: 'bought'; player: string; item: string }
   | { type: 'sold'; player: string; points: number }
+  /** Somebody would like a mate to take away what they built. */
+  | { type: 'ask'; player: string; owner: string; kind: BuiltKind; at: Vec3 }
   /** One freezes, one hits a wall flying, somebody stomps, a turret fires a missile, a crate comes. */
-  | { type: 'freeze' | 'crash' | 'stomp' | 'squash' | 'pop' | 'crate'; at: Vec3 }
+  | { type: 'freeze' | 'crash' | 'stomp' | 'squash' | 'pop' | 'crate' | 'aid'; at: Vec3 }
+  /** Somebody starts driving something, or stops. */
+  | { type: 'ride'; player: string; kind: RideKind; on: boolean; at: Vec3 }
   /** What came out of a shot of the slot machine, 0…3. */
   | { type: 'slots'; player: string; at: Vec3; roll: number }
   /** Something for everybody falls, or somebody takes it. */
@@ -302,6 +313,8 @@ const EYE = { stand: 1.65, crouch: 1.03 };
 export const SPEED = { run: 4.9, sprint: 6.6, crouch: 2.3, ads: 0.62, crawl: 0.9 };
 const GRAVITY = 16;
 export const JUMP = 5.5;
+/** Furthest a step can be pushed by what it bumps into. */
+const LEAP = 0.25;
 const REGEN = { delay: 6, rate: 14 };
 /** Seconds to come back: alone, and the least for whoever asks. Bots take something in between, or matches would be empty. */
 export const RESPAWN = { auto: 10, least: 3, bots: [3, 6], dummies: 1.5 } as const;
@@ -318,12 +331,16 @@ const MAX_QUEUE = 30;
 const EARSHOT = 28;
 const MOON = 0.35;
 const STORM: ProjectileSpec = { speed: 26, gravity: 0, radius: 2.4, damage: 55, life: 4 };
+const WASP: ProjectileSpec = { speed: 11, gravity: 0, radius: 1.5, damage: 50, life: 6, homing: 9, safe: true };
+const MINE: ProjectileSpec = { speed: 0, gravity: 0, radius: MINES.radius, damage: MINES.damage, life: 0 };
 const DECOYS = 3;
+/** Seconds until somebody can ask again for the same thing to be taken away. */
+const ASK_AGAIN = 8;
 /** Kills that don't count for the next reward: they come from one. */
-const BY_REWARD = new Set(['drone', 'storm', 'burn', 'poison', 'chaos', 'turret-gun', 'turret-rocket', 'turret-tesla', 'bait']);
+const BY_REWARD = new Set(['drone', 'storm', 'burn', 'poison', 'chaos', 'turret-gun', 'turret-rocket', 'turret-tesla', 'bait', 'carom', 'mine', 'wasp', 'quake', 'tornado']);
 
 /** How whatever flies under that name behaves. */
-export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : id === 'petardo' ? PETARDO : (turretSpec(id) ?? throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
+export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : id === 'feather' ? FEATHER : id === 'flask' ? FLASK : id === 'petardo' ? PETARDO : id === 'wasp' ? WASP : (turretSpec(id) ?? throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
 
 const tall = (crouch: number) => HEIGHT.stand + (HEIGHT.crouch - HEIGHT.stand) * crouch;
 export const heightOf = (p: { crouch: number; size?: number; form?: Form | null }) => p.form?.thing.h ?? tall(p.crouch) * (p.size ?? 1);
@@ -358,7 +375,7 @@ export class Match {
   readonly players: Player[] = [];
   readonly projectiles: Projectile[] = [];
   readonly gadgets: Gadget[] = [];
-  readonly weather: Weather = { moon: null, chaos: null, storm: null };
+  readonly weather: Weather = { moon: null, chaos: null, storm: null, quake: null };
   readonly locked: Locked;
   readonly rules: Rules;
   readonly pickups: PickupState[];
@@ -423,9 +440,9 @@ export class Match {
     this.zoneCount = map.zones.length;
     if (this.calm) return;
     if (this.mode.id === 'zone' && map.zones.length) this.nextZone(ZONE_TIME);
-    if (this.mode.coop) {
+    if (this.mode.coop || this.mode.lab) {
       if (!this.replica) this.brain = new Horde(this);
-      this.horde = this.brain?.state ?? { round: 0, phase: 'break', left: 0, foes: 0, boosts: noBoosts(), drops: [], crate: null };
+      this.horde = this.brain?.state ?? freshHorde();
     }
     if (this.mode.hide) {
       if (!this.replica) this.keeper = new Hunt(this, opts.hunter, opts.been);
@@ -438,7 +455,7 @@ export class Match {
     this.calm = this.over = false;
     this.time = 0;
     for (const l of this.world.lifts) l.reset();
-    if (this.mode.coop) this.horde = { round: 0, phase: 'break', left: 0, foes: 0, boosts: noBoosts(), drops: [], crate: null };
+    if (this.mode.coop || this.mode.lab) this.horde = freshHorde();
     if (this.mode.hide) this.hunt = freshHunt();
   }
 
@@ -453,7 +470,7 @@ export class Match {
     if (this.hunt) team = o.team ?? (this.hunt.phase === 'choose' ? 'b' : 'a');
     const p = this.create(o.id, o.name, team, o.loadout);
     if (o.bot) p.bot = new Bot(this, p, o.bot);
-    if (this.horde) p.points = Math.round(((this.mode.bosses ? POINTS.bosses : POINTS.start) * this.rules.money) / 100) + POINTS.late * Math.max(0, this.horde.round - 1);
+    if (this.mode.coop && this.horde) p.points = Math.round(((this.mode.bosses ? POINTS.bosses : POINTS.start) * this.rules.money) / 100) + POINTS.late * Math.max(0, this.horde.round - 1);
     this.spawn(p);
     return p;
   }
@@ -463,9 +480,9 @@ export class Match {
       id, name, bot: null, team, loadout, alive: false,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, grounded: true, sprinting: false,
       health: this.rules.health, base: this.rules.health, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
-      foe: null, size: 1, points: 0, down: 0, helped: 0, spare: false, mending: 0, mendKey: '', powers: [],
+      foe: null, ride: null, hired: false, size: 1, points: 0, down: 0, helped: 0, spare: false, mending: 0, mendKey: '', powers: [],
       form: null, swaps: 0, whistle: 0, hush: 0,
-      blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, pulse: 0, decoyOf: null, lasts: 0,
+      blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, perk: null, perkFor: 0, pulse: 0, decoyOf: null, lasts: 0,
       respawnIn: 0, protectedFor: 0, sinceHurt: 99, kills: 0, deaths: 0, assists: 0, score: 0, streak: 0, stride: 0,
       shots: 0, hurts: new Map(), queue: null, ack: 0, credit: 0, starved: 0,
       input: idleInput(), prevFire: false, prevJump: false, prevGrenade: false, prevPower: false, prevUse: false, prevCrouch: false, prevReload: false,
@@ -493,15 +510,30 @@ export class Match {
     const d = foeById(kind);
     const p = this.create(id, d.name, null, { primary: 'rifle', secondary: 'pistol' });
     p.foe = {
-      kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, from: { x: 0, z: 0 },
+      kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, thrown: 0, aloft: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, from: { x: 0, z: 0 },
       best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, shrunk: 0, climb: null, tossedBy: null,
     };
     Object.assign(p, { alive: true, size: d.size, health: d.health });
     p.weapons = [this.fresh(p, 'pistol')];
     return p;
   }
-  /** Those who really play. */
+  nextHired = 1;
+  /** One who comes to help, without a place yet. */
+  enlist(id: string): Player {
+    const p = this.create(id, hiredName(id), null, { primary: 'rifle', secondary: 'pistol' });
+    Object.assign(p, { hired: true, alive: true });
+    if (!this.replica) p.bot = new Bot(this, p, 'hard');
+    p.weapons = [this.fresh(p, 'rifle')];
+    return p;
+  }
+  get hired(): Player[] {
+    return this.players.filter((p) => p.hired && p.alive);
+  }
+  /** Those who really play, and them together with whoever came to help. */
   get people(): Player[] {
+    return this.players.filter((p) => !p.decoyOf && !p.foe && !p.hired);
+  }
+  get crew(): Player[] {
     return this.players.filter((p) => !p.decoyOf && !p.foe);
   }
 
@@ -522,7 +554,7 @@ export class Match {
 
   enemies(a: Player, b: Player) {
     if (this.calm || a === b || (a.decoyOf ?? a.id) === (b.decoyOf ?? b.id)) return false;
-    if (this.mode.coop) return !a.foe !== !b.foe;
+    if (this.mode.coop || a.hired || b.hired || (a.foe && b.foe)) return !a.foe !== !b.foe;
     if (this.hunt) return a.team !== b.team;
     // In the chaos, one side can't tell who's who.
     return !this.mode.teams || a.team !== b.team || (!!this.weather.chaos && this.weather.chaos.team === a.team);
@@ -566,7 +598,7 @@ export class Match {
     Object.assign(p, {
       alive: true, ...best.at, vx: 0, vy: 0, vz: 0, yaw: best.yaw, pitch: 0, crouch: 0, grounded: true,
       health: fullHealth(p), armor: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, lock: null,
-      blind: 0, burn: 0, poison: 0, slow: 0, harm: 0, run: 0, ammo: null, ammoFor: 0, pulse: 0, down: 0, helped: 0, mending: 0, protectedFor: PROTECTED, sinceHurt: 99, streak: 0,
+      blind: 0, burn: 0, poison: 0, slow: 0, harm: 0, run: 0, ammo: null, ammoFor: 0, perk: null, perkFor: 0, pulse: 0, down: 0, helped: 0, mending: 0, protectedFor: PROTECTED, sinceHurt: 99, streak: 0,
     });
     p.hurts.clear();
     p.input = { ...idleInput(), yaw: best.yaw };
@@ -650,7 +682,11 @@ export class Match {
         if (!p.alive || !this.brain) continue;
         this.brain.heal(p, dt);
         this.brain.think(p, dt);
-        if (p.alive && p.foe.kind !== 'egg' && p.foe.act !== 'climb') this.move(p, dt);
+        if (p.alive && p.foe.kind !== 'egg' && p.foe.act !== 'climb' && !p.foe.aloft) this.move(p, dt);
+        continue;
+      }
+      if (!p.alive && p.hired) {
+        this.gone.push(p.id);
         continue;
       }
       if (!p.alive) {
@@ -675,7 +711,7 @@ export class Match {
           p.input = i;
           this.act(p, dt);
         }
-      if (p.alive && !p.decoyOf && p.down <= 0 && !this.calm && !(this.hunt && isProp(p))) this.collect(p);
+      if (p.alive && !p.decoyOf && !p.ride && p.down <= 0 && !this.calm && !(this.hunt && isProp(p))) this.collect(p);
     }
     for (const id of this.gone.splice(0)) this.remove(id);
     for (const p of this.players.filter((q) => q.decoyOf && !q.alive)) this.remove(p.id);
@@ -730,6 +766,12 @@ export class Match {
     // On the ground one crawls and shoots, and that's all.
     if (p.down > 0) p.input = { ...p.input, crouch: true, jump: false, sprint: false, ads: false, grenade: false, knife: false, power: false, use: false };
     if (this.calm) p.input = { ...p.input, fire: false, ads: false, grenade: false, knife: false, power: false };
+    if (p.ride) {
+      drive(this, p, dt);
+      p.prevUse = p.input.use;
+      if (p.alive) this.arm(p, dt);
+      return;
+    }
     if (p.input.use && !p.prevUse && !this.replica) this.use(p);
     this.mend(p, dt);
     p.prevUse = p.input.use;
@@ -743,13 +785,26 @@ export class Match {
     const u = useOf(this, p);
     if (u?.kind === 'lift') u.lift.press(p, this.time);
     else if (u?.kind === 'crate') this.buy(p, 'x:crate');
+    else if (u?.kind === 'aid') this.buy(p, 'x:aid');
     else if (u?.kind === 'built') {
-      // What it's worth goes to whoever paid for it, if they're still here.
-      const owner = this.player(u.wall.owner) ?? p;
-      owner.points += u.refund;
-      this.dropWall(u.wall);
-      this.events.push({ type: 'wall', at: { x: u.wall.x, y: u.wall.y + 0.5, z: u.wall.z }, gone: true }, { type: 'sold', player: owner.id, points: u.refund });
+      const owner = this.player(u.wall.owner);
+      if (!owner || owner === p) return this.sell(u.wall, p);
+      // It's somebody else's: they decide. Not a word more for a while.
+      const key = `${p.id} ${u.wall.id}`;
+      if ((this.asked.get(key) ?? -Infinity) > this.time - ASK_AGAIN) return;
+      this.asked.set(key, this.time);
+      this.events.push({ type: 'ask', player: p.id, owner: owner.id, kind: u.wall.kind ?? 'wall', at: { x: u.wall.x, y: u.wall.y + 0.5, z: u.wall.z } });
+      // Bots don't mind.
+      if (owner.bot) this.sell(u.wall, owner);
     }
+  }
+  private asked = new Map<string, number>();
+  /** Takes away something built. What it's still worth goes to `owner`. */
+  private sell(w: Wall, owner: Player) {
+    const points = refundOf(w);
+    owner.points += points;
+    this.dropWall(w);
+    this.events.push({ type: 'wall', at: { x: w.x, y: w.y + 0.5, z: w.z }, gone: true }, { type: 'sold', player: owner.id, points });
   }
   /** Repairs what it looks at while the button is held. It can't shoot meanwhile, and a hit makes it start again. */
   private mend(p: Player, dt: number) {
@@ -930,6 +985,10 @@ export class Match {
   }
 
   // ---------- movement ----------
+  /** On wheels: the same as on foot. */
+  roll(p: Player, dt: number) {
+    this.move(p, dt);
+  }
   private move(p: Player, dt: number) {
     const i = p.input;
     const w = this.world;
@@ -953,7 +1012,8 @@ export class Match {
     let speed = p.sprinting ? SPEED.sprint : SPEED.run + (SPEED.crouch - SPEED.run) * p.crouch;
     if (p.down > 0) speed = SPEED.crawl;
     if (p.foe) speed = p.foe.speed;
-    else speed *= def.mobility * (p.powers.includes('legs') ? POWER.speed : 1) * (1 + (SPEED.ads - 1) * p.ads);
+    else if (p.ride) speed = RIDES[p.ride.kind].speed;
+    else speed *= def.mobility * (p.powers.includes('legs') ? POWER.speed : 1) * (p.perk === 'turbo' ? PERK.speed : 1) * (1 + (SPEED.ads - 1) * p.ads);
     if (p.slow > 0 && !(p.foe && foeById(p.foe.kind).boss)) speed *= STATUS.slow;
     if (p.foe && p.foe.cold > 0) speed *= 0.5;
     const sin = Math.sin(p.yaw);
@@ -968,7 +1028,8 @@ export class Match {
       // In front of a low fence, as much as it takes to get over it.
       const go = Math.hypot(tx, tz);
       const top = go > 0.5 && !p.foe ? w.vaultAhead(p, tx / go, tz / go) : null;
-      p.vy = top === null ? JUMP : Math.max(JUMP, Math.sqrt(2 * this.gravity * (top - p.y - 0.12)));
+      const jump = JUMP * (p.perk === 'turbo' ? PERK.jump : 1);
+      p.vy = top === null ? jump : Math.max(jump, Math.sqrt(2 * this.gravity * (top - p.y - 0.12)));
       p.grounded = false;
       this.events.push({ type: 'jump', player: p.id, at: pos(p) });
     }
@@ -983,7 +1044,16 @@ export class Match {
     for (let s = 0; s < n; s++) {
       const x0 = p.x;
       const z0 = p.z;
-      const q = w.resolve(x0 + (p.vx * dt) / n, z0 + (p.vz * dt) / n, p.y + step, p.y + height - 0.02);
+      const [x1, z1] = [x0 + (p.vx * dt) / n, z0 + (p.vz * dt) / n];
+      // In the air over a flight of stairs, its slope lifts the feet: sinking into it would throw the body out sideways.
+      const slope = p.grounded ? null : w.slopeUnder(x1, z1, p.y - 0.05, p.y + STEP);
+      if (slope !== null && slope > p.y) {
+        if (w.ceilingHeight(x1, z1, p.y + 0.9) < slope + height) continue;
+        p.y = slope;
+      }
+      const q = w.resolve(x1, z1, p.y + step, p.y + height - 0.02);
+      // Nothing moves a body further than it walked: that would take it to the other side of a wall.
+      if (Math.hypot(q.x - x1, q.z - z1) > LEAP && !w.resolve(x0, z0, p.y + step, p.y + height - 0.02).hit) continue;
       p.x = q.x;
       p.z = q.z;
       if (p.grounded) {
@@ -1424,9 +1494,12 @@ export class Match {
     const at = { x: r.x, y: r.y + 0.05, z: r.z };
     const R = r.spec.radius;
     if (r.spec.flash) return this.dazzle(at, R, owner);
-    const foes = r.weapon === 'spit' || r.weapon === 'rock';
+    const foes = ['spit', 'rock', 'feather', 'flask'].includes(r.weapon);
+    /** Nothing bursts: it only splashes. */
+    const soft = foes && r.weapon !== 'rock';
+    if (r.weapon === 'flask') puddle(this, r.owner, r);
     this.events.push({ type: 'explosion', at, radius: R, weapon: r.weapon });
-    if (r.weapon !== 'spit') this.shatter(at, R, r.spec.damage);
+    if (!soft) this.shatter(at, R, r.spec.damage);
     for (const b of this.world.boxes) {
       if (b.gone || (!b.pane && !b.loose)) continue;
       const c = { x: b.cx, y: (b.y0 + b.y1) / 2, z: b.cz };
@@ -1438,7 +1511,7 @@ export class Match {
     }
     for (const g of [...this.gadgets]) if (g.kind === 'drone' && Math.hypot(g.x - at.x, g.y - at.y, g.z - at.z) < R && (!owner || this.against(owner, g))) this.hitGadget(owner, g, r.spec.damage * 0.6, pos(g));
     for (const q of [...this.players]) {
-      if (!q.alive || (owner && q !== owner && !this.enemies(owner, q)) || (q === owner && r.weapon === 'storm') || (foes && q.foe) || (r.spec.safe && !q.foe)) continue;
+      if (!q.alive || (owner && q !== owner && !this.enemies(owner, q)) || (q === owner && r.weapon === 'storm') || (foes && q.foe) || (r.spec.safe && (q === owner || (!q.foe && !!this.mode.coop)))) continue;
       const c = chestAt(q);
       const d = Math.max(0, Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z) - 0.35);
       if (d >= R) continue;
@@ -1448,7 +1521,7 @@ export class Match {
       const l = Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z) || 1;
       const dir = { x: (c.x - at.x) / l, y: (c.y - at.y) / l, z: (c.z - at.z) / l };
       const heavy = !!q.foe && (q.foe.kind === 'egg' || !!foeById(q.foe.kind).boss);
-      const push = heavy || r.weapon === 'spit' ? 0 : 9 * k;
+      const push = heavy || soft ? 0 : 9 * k;
       q.vx += dir.x * push;
       q.vz += dir.z * push;
       if (k > 0.25 && push) {
@@ -1494,7 +1567,8 @@ export class Match {
         for (const k of ['burn', 'poison'] as const) if (p[k] > 0) this.damage(by, p, STATUS[k] / 2, k, false, chestAt(p), { x: 0, y: 1, z: 0 });
       }
     } else p.harm = 0;
-    for (const k of ['blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse'] as const) p[k] = Math.max(0, p[k] - dt);
+    for (const k of ['blind', 'burn', 'poison', 'slow', 'ammoFor', 'perkFor', 'pulse'] as const) p[k] = Math.max(0, p[k] - dt);
+    if (p.perkFor <= 0) p.perk = null;
   }
 
   /** One more kill in a row: maybe a reward. */
@@ -1533,6 +1607,41 @@ export class Match {
         for (const d of this.players) if (d.decoyOf === p.id) d.lasts = 0;
         for (let i = 0; i < DECOYS; i++) this.addDecoy(p);
         break;
+      case 'turbo':
+      case 'leech':
+      case 'carom':
+      case 'cloak':
+      case 'gold':
+        p.perk = s.id;
+        p.perkFor = s.time;
+        break;
+      case 'mines': {
+        const { nav } = this.prepared;
+        const turn = this.rng.next() * 6.28;
+        for (let i = 0; i < MINES.count; i++) {
+          const a = turn + (i * Math.PI * 2) / MINES.count;
+          const n = nav.nearest({ x: p.x + Math.cos(a) * 2.1, y: p.y, z: p.z + Math.sin(a) * 2.1 }, 1.2);
+          const at = n >= 0 ? nav.nodes[n]! : p;
+          this.gadgets.push({ id: this.nextProjectile++, kind: 'mine', owner: p.id, weapon: 'mine', spec: MINE, x: at.x, y: this.world.groundHeight(at.x, at.z, at.y + 0.4), z: at.z, yaw: a, health: 1, left: s.time, wait: MINES.wait, think: 0, target: null, path: [] });
+        }
+        break;
+      }
+      case 'wasps': {
+        const near = this.players.filter((q) => q.alive && q.protectedFor <= 0 && this.enemies(p, q)).map((q) => ({ q, l: far(p, q) * (this.world.sees(eyeAt(p), chestAt(q)) ? 1 : 4) })).sort((a, b) => a.l - b.l).slice(0, WASPS);
+        const o = eyeAt(p);
+        for (let i = 0; i < WASPS; i++) {
+          const a = (i / WASPS) * Math.PI * 2;
+          this.projectiles.push({ id: this.nextProjectile++, owner: p.id, weapon: 'wasp', spec: WASP, x: o.x, y: o.y + 0.1, z: o.z, vx: Math.cos(a) * 3.5, vy: 1.2, vz: Math.sin(a) * 3.5, age: -0.05 * i, target: near.length ? near[i % near.length]!.q.id : null });
+        }
+        break;
+      }
+      case 'tornado':
+        this.gadgets.push({ id: this.nextProjectile++, kind: 'tornado', owner: p.id, weapon: 'tornado', x: p.x, y: p.y, z: p.z, yaw: 0, health: 1, left: s.time, wait: 0.6, think: 0, target: null, path: [] });
+        break;
+      case 'quake':
+        this.weather.quake = all;
+        this.shakeAt = 0.6;
+        break;
       case 'chaos':
         this.weather.chaos = { ...all, team: p.team === 'a' ? 'b' : 'a' };
         break;
@@ -1551,7 +1660,8 @@ export class Match {
   private closed: boolean | null = null;
   private stepWeather(dt: number) {
     const w = this.weather;
-    for (const k of ['moon', 'chaos', 'storm'] as const) if (w[k] && (w[k].left -= dt) <= 0) w[k] = null;
+    for (const k of ['moon', 'chaos', 'storm', 'quake'] as const) if (w[k] && (w[k].left -= dt) <= 0) w[k] = null;
+    if (w.quake && (this.shakeAt -= dt) <= 0) this.tremble(this.player(w.quake.owner) ?? null);
     if (!w.storm) return;
     this.fallAt -= dt;
     if (this.fallAt > 0) return;
@@ -1568,6 +1678,20 @@ export class Match {
     const at = foe ? { x: foe.x + spread(), y: foe.y, z: foe.z + spread() } : node();
     const top = this.closed ? Math.min(at.y + 6, sky(at)) - 0.15 : at.y + 24;
     this.projectiles.push({ id: this.nextProjectile++, owner: w.storm.owner, weapon: 'storm', spec: STORM, x: at.x, y: top, z: at.z, vx: 0, vy: this.closed ? -5 : -STORM.speed, vz: 0, age: 0, target: null });
+  }
+
+  private shakeAt = 0;
+  /** One shake of the earthquake: whoever is in the air doesn't feel it. */
+  private tremble(owner: Player | null) {
+    this.shakeAt = QUAKE.every;
+    if (!owner) return;
+    let shown = 0;
+    for (const q of [...this.players]) {
+      if (!q.alive || !q.grounded || q.protectedFor > 0 || !this.enemies(owner, q)) continue;
+      if (shown++ < 6) this.events.push({ type: 'slam', at: pos(q), radius: 1.6 });
+      q.slow = Math.max(q.slow, QUAKE.slow);
+      this.damage(owner, q, QUAKE.damage, 'quake', false, pos(q), { x: 0, y: 1, z: 0 }, true);
+    }
   }
 
   /** Whether a gadget is on the other side. */
@@ -1663,8 +1787,17 @@ export class Match {
       return;
     }
     if (victim.decoyOf) {
-      if (attacker) this.events.push({ type: 'hit', attacker: attacker.id, victim: victim.id, damage: amount, head, at, killed: false });
+      if (attacker) this.events.push({ type: 'hit', attacker: attacker.id, victim: victim.id, weapon, damage: amount, head, at, killed: false });
       victim.alive = false;
+      return;
+    }
+    if (victim.ride) {
+      // What it's driving takes it all.
+      const { ride } = victim;
+      Object.assign(victim, { burn: 0, poison: 0 });
+      ride.health -= amount;
+      this.events.push({ type: 'hit', attacker: attacker?.id ?? null, victim: victim.id, weapon, damage: amount, head, at, killed: false });
+      if (ride.health <= 0) dismount(this, victim, true);
       return;
     }
     let dmg = victim.foe && this.brain ? this.brain.soften(victim, amount, weapon, head, dir, blast) : amount;
@@ -1675,7 +1808,13 @@ export class Match {
       victim.armor -= soak;
       dmg -= soak;
     }
+    // (Only what comes out of the weapon itself.)
+    const shot = !!attacker && attacker !== victim && isWeapon(weapon);
+    if (shot && attacker?.perk === 'gold') dmg = victim.foe && foeById(victim.foe.kind).boss ? dmg * 3 : Math.max(dmg, victim.health);
+    if (attacker?.perk === 'leech' && attacker !== victim && attacker.alive && attacker.down <= 0) attacker.health = Math.max(attacker.health, Math.min(fullHealth(attacker), attacker.health + Math.min(dmg, victim.health) * PERK.leech));
     if (victim.foe && attacker && !attacker.foe) this.brain?.earn(attacker, Math.min(dmg, victim.health) * POINTS.damage * (weapon.startsWith('turret') ? 0.5 : 1));
+    // While trying things out they hit, but nobody falls.
+    if (this.mode.lab && !victim.foe && (!attacker || attacker.foe)) dmg = Math.max(0, Math.min(dmg, victim.health - 1));
     victim.health -= dmg;
     victim.sinceHurt = 0;
     victim.mending = 0;
@@ -1685,11 +1824,12 @@ export class Match {
     }
     // Against the undead one falls first, and may get up again.
     if (victim.foe && attacker && !attacker.foe) touched(this, attacker, victim, dmg, weapon, victim.health <= 0, fullHealth(attacker));
-    const falls = victim.health <= 0 && !!this.brain && !victim.foe;
+    const falls = victim.health <= 0 && !!this.mode.coop && !!this.brain && !victim.foe && !victim.hired;
     const killed = victim.health <= 0 && !falls;
-    this.events.push({ type: 'hit', attacker: attacker?.id ?? null, victim: victim.id, damage: dmg, head, at, killed });
+    this.events.push({ type: 'hit', attacker: attacker?.id ?? null, victim: victim.id, weapon, damage: dmg, head, at, killed });
     if (attacker) victim.bot?.hurtBy(attacker);
     if (falls) this.brain!.fall(victim, attacker);
+    if (shot && attacker?.perk === 'carom') this.carom(attacker, victim, amount);
     if (!killed) return;
     victim.health = 0;
     victim.alive = false;
@@ -1706,7 +1846,7 @@ export class Match {
     if (attacker && attacker !== victim) {
       attacker.kills++;
       attacker.streak++;
-      if (!BY_REWARD.has(weapon)) this.reward(attacker);
+      if (!BY_REWARD.has(weapon) && attacker.perk !== 'gold') this.reward(attacker);
     }
     const assists: string[] = [];
     for (const [id, h] of victim.hurts) {
@@ -1715,10 +1855,22 @@ export class Match {
       p.assists++;
       assists.push(id);
     }
+    if (victim.hired) this.events.push({ type: 'poof', at: chestAt(victim) });
     this.events.push({ type: 'kill', killer: attacker?.id ?? null, victim: victim.id, weapon, head, dir, assists });
     if (victim.foe) this.brain?.killed(victim, attacker, head);
     this.keeper?.killed(victim, attacker);
     this.mode.onKill?.(this, attacker, victim, weapon);
+  }
+
+  /** From whoever has been hit to the closest one. */
+  private carom(by: Player, from: Player, damage: number) {
+    const o = chestAt(from);
+    const next = this.players.filter((q) => q !== from && q.alive && q.down <= 0 && this.enemies(by, q) && far(from, q) < PERK.hop && this.blastReaches(o, chestAt(q))).sort((a, b) => far(from, a) - far(from, b))[0];
+    if (!next) return;
+    const to = chestAt(next);
+    const l = far(o, to) || 1;
+    this.events.push({ type: 'arc', from: o, to: [to] });
+    this.damage(by, next, damage * PERK.carom, 'carom', false, to, { x: (to.x - o.x) / l, y: (to.y - o.y) / l, z: (to.z - o.z) / l });
   }
 
   // ---------- against the undead ----------
@@ -1731,8 +1883,8 @@ export class Match {
 
   /** Spends points. False if it can't be. */
   buy(p: Player, item: string): boolean {
-    const price = priceOf(item, p);
-    if (this.replica || this.over || !this.brain || !p.alive || p.down > 0 || price === null || p.points < price || noSale(this, p, item)) return false;
+    const price = this.mode.lab ? 0 : priceOf(item, p);
+    if (this.replica || this.over || !this.brain || !p.alive || p.down > 0 || p.ride || price === null || p.points < price || noSale(this, p, item)) return false;
     p.points -= price;
     deliver(this, p, item);
     this.events.push({ type: 'bought', player: p.id, item });
@@ -1861,6 +2013,8 @@ const far = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const pos = (p: Vec3): Vec3 => ({ x: p.x, y: p.y, z: p.z });
 const along = (o: Vec3, d: Vec3, t: number): Vec3 => ({ x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t });
 export const eyeAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + eyeOf(p), z: p.z });
+/** Camouflaged, and not giving itself away by shooting. */
+export const unseen = (p: Player) => p.perk === 'cloak' && p.cooldown <= 0;
 export const chestAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + heightOf(p) * 0.68, z: p.z });
 
 // ---------- body hits ----------

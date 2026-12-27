@@ -22,13 +22,13 @@ export const Result = z.object({
   assists: count,
   heads: count,
   shots: count,
-  hits: count,
+  landed: count.optional(),
   damage: count,
   streak: count,
   mends: count,
   round: count.max(10_000),
   bosses: count,
-  weapons: z.record(Word, z.object({ shots: count, kills: count })).refine((o) => Object.keys(o).length <= 80),
+  weapons: z.record(Word, z.object({ shots: count, kills: count })).refine((o) => Object.keys(o).length <= 120),
   left: z.boolean(),
 }) satisfies z.ZodType<MatchResult, unknown>;
 

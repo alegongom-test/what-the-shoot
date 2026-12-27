@@ -1,4 +1,4 @@
-import { applyLift, idleInput, Match, prepareMap, TICK, GADGETS, projectileSpec, type Gadget, type GameEvent, type Input, type Player, type PreparedMap, type Projectile } from '@wts/sim';
+import { applyLift, HIRED, idleInput, Match, prepareMap, TICK, GADGETS, projectileSpec, type Gadget, type GameEvent, type Input, type Player, type PreparedMap, type Projectile } from '@wts/sim';
 import { applyFoe, applyOwn, applyPlayer, applyScores, foeKind, packInput, readInput, type FoeRow, type MatchStart, type PlayerRow, type RosterEntry, type Snapshot } from './protocol';
 
 /** How far in the past the others are drawn, seconds: there have to be snapshots on both sides. */
@@ -176,6 +176,7 @@ export class OnlineMatch {
       case 'down':
       case 'bought':
       case 'sold':
+      case 'ride':
       case 'morph':
       case 'blow':
       case 'cramped':
@@ -185,6 +186,8 @@ export class OnlineMatch {
       case 'toll':
       case 'mend':
         return e.player === id;
+      case 'ask':
+        return e.player === id || e.owner === id;
       case 'up':
         return e.player === id || e.by === id;
       case 'zone':
@@ -216,11 +219,11 @@ export class OnlineMatch {
     const span = Math.max(1e-3, b.n - a.n);
     const k = Math.min(1, Math.max(0, (this.view - a.n) / span));
     const before = new Map(a.p.map((r) => [r[0], r] as [string, PlayerRow]));
-    // Decoys aren't in the list of people: they come and go with the snapshots.
-    for (const p of [...match.players]) if (p.decoyOf && !b.p.some((r) => r[0] === p.id)) match.remove(p.id);
+    // Decoys and hired helpers aren't in the list of people: they come and go with the snapshots.
+    for (const p of [...match.players]) if ((p.decoyOf || p.hired) && !b.p.some((r) => r[0] === p.id)) match.remove(p.id);
     for (const r of b.p) {
       const owner = r[0].includes('~') && match.player(r[0].split('~')[0]);
-      const p = match.player(r[0]) ?? (owner ? match.addDecoy(owner, r[0]) : undefined);
+      const p = match.player(r[0]) ?? (owner ? match.addDecoy(owner, r[0]) : r[0].startsWith(HIRED) ? match.enlist(r[0]) : undefined);
       if (p && p !== this.me) applyPlayer(match, p, before.get(r[0]) ?? r, r, k, span);
     }
     match.settle();

@@ -60,7 +60,8 @@ El modo **No muertos** es para entre 1 y 10 personas, en línea o sin conexión,
 - Antes de empezar se puede ver un anuncio y elegir una de tres armas normales al azar ([docs/anuncios.md](docs/anuncios.md)).
 - Se empieza con una pistola y 500 puntos. El daño, las bajas, las reanimaciones y las rondas superadas dan más.
 - Los puntos se gastan en la tienda (B, o su botón en móvil): armas, accesorios, munición, chaleco, granadas, mejoras para uno mismo, barricadas y torretas. Se puede abrir en cualquier momento, pero la partida no se detiene.
-- Solo aquí hay ocho **armas locas** (lanzallamas, agujero negro, gallinas que explotan…), con sus propios accesorios. Cuestan 5000 puntos, o 1500 en el baúl que aparece algunas rondas.
+- Solo aquí hay doce **armas locas** (lanzallamas, agujero negro, gallinas que explotan…), con sus propios accesorios. Cuestan 5000 puntos, o 1500 en el baúl que aparece algunas rondas. La Traca, 25.000 y solo en la tienda.
+- Desde la ronda 3 puede llegar una **caja de refuerzos** por 2000 puntos: un dron o un minitanque para conducir, o dos ayudantes.
 - A veces un no muerto deja un potenciador para todo el grupo: baja instantánea, munición infinita, ver a través de las paredes…
 - Quien cae tiene 20 segundos para que alguien se quede a su lado y le levante. Si no llega nadie, vuelve en la ronda siguiente. Si caen todos, se acaba.
 
@@ -129,6 +130,7 @@ packages/render          Gráficos: personajes, armas, mapa, luces, efectos
 
 - **Arma nueva**: datos en `packages/sim/src/weapons.ts` y modelo en `packages/render/src/weapons.ts`.
 - **Accesorio o recompensa**: `packages/sim/src/mods.ts` y `streaks.ts`.
+- **Mapa nuevo**: una función con el plano y una línea en `packages/maps/src/builtin.ts`. Guía completa: [docs/mapas.md](docs/mapas.md).
 - **Modo nuevo**: una entrada en `packages/sim/src/modes.ts`.
 - **No muerto nuevo**: datos en `packages/sim/src/foes.ts`, comportamiento en `horde.ts` y aspecto en `packages/render/src/undead.ts`.
 - **Objeto nuevo**: ficha en `packages/core/src/objects.ts` y modelo en `packages/three-builder/src/objects.ts`. Después, `npm run gen:hitboxes` para que las balas choquen con su forma.

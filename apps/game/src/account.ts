@@ -1,4 +1,4 @@
-import type { GlobalStats, MatchList, Profile, Ranking, RankingId, Report, ServiceInfo, Source, StoredMatch, Totals } from '@wts/account';
+import { medalsOf, plus, type GlobalStats, type MatchList, type Medal, type Profile, type Ranking, type RankingId, type Report, type ServiceInfo, type Source, type StoredMatch, type Totals } from '@wts/account';
 import type { MatchResult } from '@wts/sim';
 import { reactive } from 'vue';
 import { character, settings } from './settings';
@@ -200,6 +200,8 @@ export const latest = reactive({ state: 'none' as 'none' | 'sending' | 'kept' | 
 /** A match against bots has ended. With the service down, it's kept for whoever was here last. */
 export async function finished(result: MatchResult) {
   Object.assign(latest, { state: 'none', match: null });
+  seeMedals(result);
+  if (before) before = { ...before, local: plus(before.local, result) };
   const user = account.status === 'in' ? account.profile?.id : account.status === 'away' ? read<{ id: string }>(KNOWN)?.id : undefined;
   if (!user || result.mode === 'practice') return;
   latest.state = 'sending';
@@ -212,4 +214,48 @@ export async function finished(result: MatchResult) {
   else if ((read<Pending[]>(PENDING) ?? []).some((p) => p.report.id === report.id)) latest.state = 'waiting';
   else latest.state = 'none';
 }
+
+// ---------- medals ----------
+/** Just earned: they come up over whatever there is on screen, one after another, and stay in the list of that match. */
+export const medals = reactive({ fresh: [] as Medal[], match: [] as Medal[] });
+let before: { local: Totals; online: Totals } | null = null;
+let had = new Set<string>();
+const tellMedals = (now: { local: Totals; online: Totals }) => {
+  const won = medalsOf(now).filter((m) => !had.has(m.id));
+  for (const m of won) had.add(m.id);
+  medals.fresh.push(...won);
+  medals.match.push(...won);
+};
+/** A match begins: what one had until now. Without an account there are no medals. */
+export async function countMedals() {
+  medals.match = [];
+  before = null;
+  if (account.status !== 'in') return;
+  try {
+    // The last match may still be on its way.
+    await sending;
+    const now = await myStats();
+    if (!before) had = new Set(medalsOf(now).map((m) => m.id));
+    before = now;
+  } catch {
+    // They'll be in the account anyway.
+  }
+}
+/** Against bots, how the match is going. */
+export function seeMedals(r: MatchResult | null) {
+  if (before && r && r.mode !== 'practice') tellMedals({ ...before, local: plus(before.local, r) });
+}
+/** With people it's the server that counts, and it takes a moment. */
+export async function askMedals() {
+  for (const wait of [2500, 6000]) {
+    await new Promise((ok) => setTimeout(ok, wait));
+    if (!before || account.status !== 'in') return;
+    try {
+      tellMedals((before = await myStats()));
+    } catch {
+      return;
+    }
+  }
+}
+
 addEventListener('online', () => void (account.status === 'away' ? lookWho() : sendPending()));

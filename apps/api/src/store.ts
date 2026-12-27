@@ -1,5 +1,5 @@
 import {
-  KEPT, noTotals, oddities, RATIO_FROM, SKINS, worth, type GlobalStats, type Limits, type MatchList, type Ranking, type RankingId, type RankingRow, type Report, type Source, type StoredMatch, type Totals,
+  bestsOf, KEPT, noTotals, oddities, RATIO_FROM, SKINS, sumsOf, worth, type GlobalStats, type Limits, type MatchList, type Ranking, type RankingId, type RankingRow, type Report, type Source, type StoredMatch, type Totals,
 } from '@wts/account';
 import type { CharacterSkin } from '@wts/render/skin';
 import type { Db } from 'mongodb';
@@ -67,23 +67,8 @@ export async function addMatch(db: Db, user: string, source: Source, report: Rep
   }
   if (odd.length) await players(db).updateOne({ _id: user }, { $inc: { odd: 1 } });
   else {
-    const inc: Record<string, number> = {};
-    const add = (k: string, n: number) => n && (inc[`${source}.${k}`] = n);
-    add('matches', 1);
-    add('wins', +(r.won === true));
-    add('losses', +(r.won === false));
-    add('xp', doc.worth);
-    for (const k of ['seconds', 'kills', 'deaths', 'assists', 'heads', 'shots', 'hits', 'damage', 'mends', 'bosses'] as const) add(k, r[k]);
-    add(`modes.${r.mode}.n`, 1);
-    add(`modes.${r.mode}.wins`, +(r.won === true));
-    add(`maps.${r.map}.n`, 1);
-    add(`maps.${r.map}.wins`, +(r.won === true));
-    add(`maps.${r.map}.seconds`, r.seconds);
-    for (const [id, w] of Object.entries(r.weapons)) {
-      add(`weapons.${id}.kills`, w.kills);
-      add(`weapons.${id}.shots`, w.shots);
-    }
-    await players(db).updateOne({ _id: user }, { $inc: inc, $max: { last: at, [`${source}.streak`]: r.streak, [`${source}.round`]: r.round, [`${source}.bestKills`]: r.kills } });
+    const inside = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, n]) => [`${source}.${k}`, n]));
+    await players(db).updateOne({ _id: user }, { $inc: inside(sumsOf(r)), $max: { last: at, ...inside(bestsOf(r)) } });
   }
   await prune(db, user);
   return out(doc);

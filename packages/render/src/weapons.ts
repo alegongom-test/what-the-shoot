@@ -1,6 +1,6 @@
 import { loft, metricUVs, type Section } from '@wts/three-builder';
 import { modById } from '@wts/sim';
-import { DodecahedronGeometry, Box3, BufferGeometry, Color, ExtrudeGeometry, Group, LatheGeometry, Mesh, Shape, SphereGeometry, TorusGeometry, Vector2, type Material } from 'three';
+import { ConeGeometry, DodecahedronGeometry, Box3, BufferGeometry, Color, ExtrudeGeometry, Group, LatheGeometry, Mesh, Shape, SphereGeometry, TorusGeometry, Vector2, type Material } from 'three';
 import { MORE } from './arsenal';
 import { dress, MAD } from './locuras';
 import { cyl, place, rbox } from './body';
@@ -23,6 +23,8 @@ export interface WeaponModel {
 /** Profile of a rocket head: [radius, height], base first. */
 const WARHEAD = [[0.001, 0], [0.03, 0], [0.05, 0.02], [0.06, 0.06], [0.056, 0.085], [0.03, 0.15], [0.012, 0.19], [0, 0.2]];
 
+/** Those of what's driven are never in anybody's hands: this is only their picture. */
+const LIKE: Record<string, string> = { 'drone-gun': 'smg', 'tank-cannon': 'rocket-launcher', 'tank-gun': 'lmg' };
 const DESIGNS: Record<string, Design> = {
   ...MORE,
   ...MAD,
@@ -286,6 +288,22 @@ const DESIGNS: Record<string, Design> = {
       return { muzzle: v(0, 0, 0), left: v(0, 0, 0), leftHold: 'fist', sight: v(0, 0, 0), stance: 'pistol', length: 0.2 };
     },
   },
+  feather: {
+    color: '#6f4a86',
+    build: (g) => {
+      g.put('accent', new ConeGeometry(0.035, 0.42, 4).scale(1, 1, 0.3), [0, 0, -0.05], [-Math.PI / 2, 0, 0], '#6f4a86');
+      g.put('accent', new SphereGeometry(0.02, 6, 5), [0, 0, 0.16], [0, 0, 0], '#ff8ae0');
+      return { muzzle: v(0, 0, 0), left: v(0, 0, 0), leftHold: 'fist', sight: v(0, 0, 0), stance: 'pistol', length: 0.4 };
+    },
+  },
+  flask: {
+    color: '#b6ec3a',
+    build: (g) => {
+      g.put('accent', new SphereGeometry(0.1, 12, 9), [0, 0, 0], [0, 0, 0], '#b6ec3a');
+      g.put('accent', new SphereGeometry(0.045, 8, 6), [0, 0.13, 0], [0, 0, 0], '#dfe8e0');
+      return { muzzle: v(0, 0, 0), left: v(0, 0, 0), leftHold: 'fist', sight: v(0, 0, 0), stance: 'pistol', length: 0.3 };
+    },
+  },
   rock: {
     color: '#62666d',
     build: (g) => {
@@ -453,7 +471,7 @@ function geometryOf(id: string, mods: readonly string[] = []) {
   const key = mods.length ? `${id}+${mods.join('+')}` : id;
   let g = geometries.get(key);
   if (g) return g;
-  const d = DESIGNS[id] ?? DESIGNS.pistol!;
+  const d = DESIGNS[LIKE[id] ?? id] ?? DESIGNS.pistol!;
   const gun = new Gun(d.color);
   const own = d.build(gun);
   const original = new Set(gun.parts);
@@ -504,7 +522,7 @@ function geometryOf(id: string, mods: readonly string[] = []) {
 /** A weapon (or projectile) ready to be added to a scene, with its attachments. `paint` replaces its own colour. */
 export function buildWeapon(id: string, paint: Paint | null = null, mods: readonly string[] = []): WeaponModel {
   const g = geometryOf(id, mods);
-  const base = new Color((DESIGNS[id] ?? DESIGNS.pistol!).color);
+  const base = new Color((DESIGNS[LIKE[id] ?? id] ?? DESIGNS.pistol!).color);
   const material = (k: string): Material => {
     if (k !== 'paint') return sharedMaterial(k as 'metal' | 'plain' | 'gloss');
     // The own colour is in the vertices; divide it out under a paint job.
@@ -544,7 +562,7 @@ export function buildWeapon(id: string, paint: Paint | null = null, mods: readon
 }
 
 export const weaponAnchors = (id: string, mods: readonly string[] = []): Anchors => geometryOf(id, mods).anchors;
-const FLYING: Record<string, string> = { 'rocket-launcher': 'rocket', 'missile-launcher': 'missile', 'grenade-launcher': 'shell', flash: 'flash', sticky: 'sticky', storm: 'ember', spit: 'spit', rock: 'rock', sumidero: 'void', gallinero: 'hen', discoteca: 'disco', 'turret-rocket': 'missile', tirachinas: 'dart', enjambre: 'dart', traca: 'firework', petardo: 'banger' };
+const FLYING: Record<string, string> = { 'tank-cannon': 'shell', 'rocket-launcher': 'rocket', 'missile-launcher': 'missile', 'grenade-launcher': 'shell', flash: 'flash', sticky: 'sticky', storm: 'ember', spit: 'spit', rock: 'rock', feather: 'feather', flask: 'flask', sumidero: 'void', gallinero: 'hen', discoteca: 'disco', 'turret-rocket': 'missile', tirachinas: 'dart', enjambre: 'dart', traca: 'firework', petardo: 'banger', wasp: 'wasp' };
 /** Model that flies when a launcher fires or somebody throws something. */
 export const projectileModel = (weapon: string) => FLYING[weapon] ?? 'grenade';
 

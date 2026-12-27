@@ -228,13 +228,14 @@ export class Sound {
   private beat = 0;
   thing(kind: Exclude<GadgetKind, 'drone'>, at: Vec3, on = false) {
     if (kind === 'hen') return void ((!on || Math.random() < 0.3) && this.cluck(at));
-    if (on && kind === 'flame' && Math.random() < 0.6) return;
-    const out = this.out({ at, gain: kind === 'flame' ? 0.12 : 0.5 }, 24, 0.6);
+    if (kind === 'mine' || (on && kind === 'flame' && Math.random() < 0.6) || (on && kind === 'acid' && Math.random() < 0.8)) return;
+    const out = this.out({ at, gain: kind === 'flame' || kind === 'acid' ? 0.12 : 0.5 }, 24, 0.6);
     if (!out) return;
     if (kind === 'hole') {
       this.tone(out, { type: 'sawtooth', from: on ? 48 : 300, to: 42, time: 0.42, gain: 0.5 });
       this.hiss(out, { type: 'bandpass', from: 260, to: 900, q: 2, time: 0.36, gain: 0.7, attack: 0.1 });
-    } else if (kind === 'flame') this.hiss(out, { type: 'bandpass', from: 900 + Math.random() * 900, q: 0.8, time: 0.3, gain: 0.7, attack: 0.05 });
+    } else if (kind === 'tornado') this.hiss(out, { type: 'bandpass', from: 240, to: 620, q: 1.4, time: 0.42, gain: 1.4, attack: 0.12 });
+    else if (kind === 'flame' || kind === 'acid') this.hiss(out, { type: 'bandpass', from: 900 + Math.random() * 900, q: 0.8, time: 0.3, gain: 0.7, attack: 0.05 });
     else {
       // Four to the floor.
       const n = this.beat++ % 8;
@@ -290,9 +291,13 @@ export class Sound {
     this.tone(out, { type: 'square', from: 1500, time: 0.05, gain: 0.12, delay: 0.05 });
   }
   /** Rotors: a short stretch, to be repeated while it flies. */
-  hum(at: Vec3) {
-    const out = this.out({ at, gain: 0.16 }, 9, 0.34);
+  hum(at: Vec3, heavy = false) {
+    const out = this.out({ at, gain: heavy ? 0.22 : 0.16 }, heavy ? 16 : 9, 0.34);
     if (!out) return;
+    if (heavy) {
+      this.tone(out, { type: 'sawtooth', from: 58, to: 54, time: 0.34, gain: 0.8 });
+      return this.hiss(out, { type: 'bandpass', from: 320, q: 1.2, time: 0.34, gain: 0.5, attack: 0.05 });
+    }
     this.tone(out, { type: 'sawtooth', from: 172, to: 178, time: 0.34, gain: 0.5 });
     this.hiss(out, { type: 'bandpass', from: 900, q: 1.5, time: 0.34, gain: 0.35, attack: 0.05 });
   }

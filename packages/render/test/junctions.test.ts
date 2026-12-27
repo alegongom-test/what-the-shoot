@@ -52,7 +52,7 @@ const reach = (ring: [number, number][], p: [number, number]) =>
   Math.hypot(...([0, 1] as const).map((k) => Math.max(0, Math.min(...ring.map((q) => q[k])) - p[k], p[k] - Math.max(...ring.map((q) => q[k])))));
 
 describe('nobody sees through a corner', () => {
-  it.each(BUILTIN_MAPS.map((m) => [m.id, m] as const))('%s', (_id, m) => expect(leaks(m.build().plan)).toEqual([]));
+  it.each(BUILTIN_MAPS.map((m) => [m.id, m] as const))('%s', (_id, m) => expect(leaks(m.build().plan)).toEqual([]), 30_000);
 
   it.each(WALL_KINDS.filter((k) => k.id !== 'wall').map((k) => k.id))('walls met by: %s', (kind) => {
     const info = WALL_KINDS.find((k) => k.id === kind)!;

@@ -19,7 +19,9 @@ export interface Totals {
   assists: number;
   heads: number;
   shots: number;
-  hits: number;
+  /** Shots of the matches that know how many hit, and how many did. */
+  aimed: number;
+  landed: number;
   damage: number;
   mends: number;
   bosses: number;
@@ -30,7 +32,7 @@ export interface Totals {
   maps: Record<string, { n: number; wins: number; seconds: number }>;
   weapons: Record<string, { kills: number; shots: number }>;
 }
-export const noTotals = (): Totals => ({ matches: 0, wins: 0, losses: 0, seconds: 0, xp: 0, kills: 0, deaths: 0, assists: 0, heads: 0, shots: 0, hits: 0, damage: 0, mends: 0, bosses: 0, streak: 0, round: 0, bestKills: 0, modes: {}, maps: {}, weapons: {} });
+export const noTotals = (): Totals => ({ matches: 0, wins: 0, losses: 0, seconds: 0, xp: 0, kills: 0, deaths: 0, assists: 0, heads: 0, shots: 0, aimed: 0, landed: 0, damage: 0, mends: 0, bosses: 0, streak: 0, round: 0, bestKills: 0, modes: {}, maps: {}, weapons: {} });
 
 export interface Profile {
   id: string;

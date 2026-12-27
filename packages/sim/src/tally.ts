@@ -23,9 +23,9 @@ export interface MatchResult {
   deaths: number;
   assists: number;
   heads: number;
-  /** Bullets and the like spent, and how many times something was hit. */
+  /** Times it has pulled the trigger, and how many of those hit somebody. Missing in the oldest matches, that counted every wound. */
   shots: number;
-  hits: number;
+  landed?: number;
   damage: number;
   /** Most kills without falling. */
   streak: number;
@@ -42,7 +42,9 @@ interface Row {
   since: number;
   heads: number;
   shots: number;
-  hits: number;
+  landed: number;
+  /** Shots of each weapon that may still hit somebody: each one counts once, however many it hits. */
+  open: Record<string, number>;
   damage: number;
   run: number;
   streak: number;
@@ -62,7 +64,7 @@ export class Tally {
 
   /** Somebody starts playing. */
   enter(id: string) {
-    if (!this.rows.has(id)) this.rows.set(id, { since: this.match.time, heads: 0, shots: 0, hits: 0, damage: 0, run: 0, streak: 0, mends: 0, bosses: 0, weapons: {} });
+    if (!this.rows.has(id)) this.rows.set(id, { since: this.match.time, heads: 0, shots: 0, landed: 0, open: {}, damage: 0, run: 0, streak: 0, mends: 0, bosses: 0, weapons: {} });
   }
   private with(row: Row, weapon: string) {
     return (row.weapons[weapon] ??= { shots: 0, kills: 0 });
@@ -74,11 +76,17 @@ export class Tally {
         const r = this.rows.get(e.player);
         if (!r) continue;
         r.shots++;
+        // A bullet hits at once; what flies takes its time, and there may be several on their way.
+        r.open[e.weapon] = e.type === 'shot' ? 1 : (r.open[e.weapon] ?? 0) + 1;
         this.with(r, e.weapon).shots++;
       } else if (e.type === 'hit') {
         const r = e.attacker && e.attacker !== e.victim ? this.rows.get(e.attacker) : undefined;
         if (!r) continue;
-        r.hits++;
+        // Fire, turrets, drones and the like aren't aimed by anybody.
+        if (r.open[e.weapon]) {
+          r.open[e.weapon]!--;
+          r.landed++;
+        }
         r.damage += e.damage;
       } else if (e.type === 'kill') {
         const v = this.rows.get(e.victim);
@@ -106,7 +114,7 @@ export class Tally {
     const row = this.rows.get(id);
     const p = match.player(id);
     if (!row || !p || match.calm) return null;
-    const { since, run: _, ...counted } = row;
+    const { since, run: _, open: __, ...counted } = row;
     const all = match.players.filter((q) => !q.foe && !q.decoyOf);
     const winners = match.winners();
     return {

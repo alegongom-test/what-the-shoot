@@ -1,6 +1,7 @@
 import { eyeAt, forwardOf, type Match, type Player } from './match';
 import { mendable, type Mendable } from './mend';
 import type { Lift } from './lifts';
+import { AID, type Aid } from './rides';
 import { refundOf } from './turrets';
 import type { Wall } from './walls';
 import type { Vec3 } from './world';
@@ -68,14 +69,19 @@ export const CRATE = { chance: 0.4, from: 2, reach: 1.9 };
 export type Use =
   | { kind: 'lift'; lift: Lift; inside: boolean; floor: number }
   | { kind: 'crate'; crate: Crate }
-  | { kind: 'built'; wall: Wall; refund: number }
+  | { kind: 'aid'; aid: Aid }
+  /** `whose`: the mate who built it, and has to be asked. */
+  | { kind: 'built'; wall: Wall; refund: number; whose: Player | null }
   | { kind: 'mend'; what: Mendable };
 
 export function useOf(m: Match, p: Player): Use | null {
+  if (p.ride) return null;
   const lift = m.liftBy(p);
   if (lift?.inside) return { kind: 'lift', ...lift };
   const crate = m.horde?.crate;
   if (crate && p.down <= 0 && Math.abs(crate.y - p.y) < 1.4 && Math.hypot(crate.x - p.x, crate.z - p.z) < CRATE.reach) return { kind: 'crate', crate };
+  const aid = m.horde?.aid;
+  if (aid && p.down <= 0 && Math.abs(aid.y - p.y) < 1.4 && Math.hypot(aid.x - p.x, aid.z - p.z) < AID.reach) return { kind: 'aid', aid };
   if (lift) return { kind: 'lift', ...lift };
   if (p.down > 0) return null;
   let wall: Wall | null = null;
@@ -84,7 +90,10 @@ export function useOf(m: Match, p: Player): Use | null {
     const facing = -Math.sin(p.yaw) * (w.x - p.x) - Math.cos(p.yaw) * (w.z - p.z);
     if (facing > 0.2 && w.gap(p) < (wall?.gap(p) ?? 1.3)) wall = w;
   }
-  if (wall) return { kind: 'built', wall, refund: refundOf(wall) };
+  if (wall) {
+    const owner = m.player(wall.owner);
+    return { kind: 'built', wall, refund: refundOf(wall), whose: owner && owner !== p ? owner : null };
+  }
   const what = mendable(m, p, eyeAt(p), forwardOf(p.yaw, p.pitch));
   return what && { kind: 'mend', what };
 }

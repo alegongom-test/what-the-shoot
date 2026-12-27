@@ -27,7 +27,7 @@ beforeEach(async () => {
 });
 
 const result = (o: Partial<MatchResult> = {}): MatchResult => ({
-  mode: 'ffa', map: 'house', mapName: 'Casa', rules: {}, people: 1, players: 6, seconds: 300, won: true, place: 1, score: 12, kills: 12, deaths: 4, assists: 1, heads: 3, shots: 240, hits: 60, damage: 1500, streak: 5, mends: 0, round: 0, bosses: 0,
+  mode: 'ffa', map: 'house', mapName: 'Casa', rules: {}, people: 1, players: 6, seconds: 300, won: true, place: 1, score: 12, kills: 12, deaths: 4, assists: 1, heads: 3, shots: 240, landed: 60, damage: 1500, streak: 5, mends: 0, round: 0, bosses: 0,
   weapons: { rifle: { shots: 240, kills: 12 } }, left: false, ...o,
 });
 let n = 0;

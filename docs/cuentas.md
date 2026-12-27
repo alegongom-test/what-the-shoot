@@ -7,7 +7,7 @@
 - Tres huecos de personaje por cuenta. Guardar encima de otro pide un segundo clic.
 - Estadísticas, clasificaciones y partidas, siempre separadas en **en línea** y **contra bots**.
 - De cada jugador se guardan las últimas 100 partidas, las 10 mejores y 5 elegidas a mano.
-- Nivel y 15 medallas, que salen de las sumas: una medalla nueva también cuenta lo ya jugado.
+- Nivel y 35 medallas, que salen de las sumas: una medalla nueva también cuenta lo ya jugado. Al conseguir una, el juego avisa al momento.
 - Cifras de todos los jugadores, calculadas como mucho cada 15 minutos.
 
 ## Piezas

@@ -605,10 +605,10 @@ export class Effects {
           this.particles.emit({ at: r, n: 2, color: '#ff9a3d', speed: [0.2, 1], spread: 1, size: [0.35, 0.6], life: [0.12, 0.28], glow: 1, alpha: 0.8 });
           this.particles.emit({ at: r, n: 1, color: '#5a524c', speed: [0.1, 0.5], spread: 1, size: [0.3, 0.5], grow: 1.5, life: [0.5, 0.9], alpha: 0.35 });
         }
-      } else if (r.weapon === 'spit' || r.weapon === 'rock') {
+      } else if (r.weapon === 'spit' || r.weapon === 'rock' || r.weapon === 'flask') {
         o.rotation.x += dt * 5;
         o.rotation.z += dt * 3;
-        if (smoke && r.weapon === 'spit') this.particles.emit({ at: r, n: 1, color: '#a6d23c', speed: [0.1, 0.5], spread: 1, size: [0.04, 0.09], life: [0.2, 0.5], gravity: 6 });
+        if (smoke && r.weapon !== 'rock') this.particles.emit({ at: r, n: 1, color: '#a6d23c', speed: [0.1, 0.5], spread: 1, size: [0.04, 0.09], life: [0.2, 0.5], gravity: 6 });
       } else if (v.lengthSq() < 0.01) {
         // Stuck somewhere, about to go off.
         if (smoke && Math.floor(this.time * 6) % 2) this.particles.emit({ at: r, n: 1, color: '#ff3a2a', speed: [0, 0], spread: 1, size: [0.12, 0.16], life: [0.02, 0.04], glow: 1 });

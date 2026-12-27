@@ -87,14 +87,14 @@ export function stepTurrets(m: Match, dt: number) {
 }
 
 /** Where a ray goes that jumps from one to the closest next one, never back. */
-export function hops(m: Match, from: Vec3, first: Player, more: number, reach: number): Player[] {
+export function hops(m: Match, from: Vec3, first: Player, more: number, reach: number, by?: Player): Player[] {
   const out = [first];
   while (out.length <= more) {
     const last = chestAt(out[out.length - 1]!);
     let best: Player | null = null;
     let far = reach;
     for (const q of m.players) {
-      if (!q.foe || !q.alive || out.includes(q)) continue;
+      if (!(by ? m.enemies(by, q) : q.foe) || !q.alive || out.includes(q)) continue;
       const l = gap(last, chestAt(q));
       if (l < far && m.world.sees(last, chestAt(q))) {
         far = l;

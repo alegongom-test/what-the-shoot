@@ -1,10 +1,10 @@
 import type { MatchResult } from '@wts/sim';
 import { expect, it, vi } from 'vitest';
-import { levelOf, oddities, readLimits, worth } from '../src';
+import { levelOf, MEDALS, medalsOf, noTotals, oddities, plus, readLimits, worth } from '../src';
 import { makeTicket, readTicket, TICKET_MINUTES } from '../src/ticket';
 
 const match = (o: Partial<MatchResult> = {}): MatchResult => ({
-  mode: 'ffa', map: 'office', mapName: 'Oficina', rules: {}, people: 1, players: 6, seconds: 300, won: true, place: 1, score: 20, kills: 20, deaths: 8, assists: 2, heads: 5, shots: 400, hits: 120, damage: 2400, streak: 6, mends: 0, round: 0, bosses: 0,
+  mode: 'ffa', map: 'office', mapName: 'Oficina', rules: {}, people: 1, players: 6, seconds: 300, won: true, place: 1, score: 20, kills: 20, deaths: 8, assists: 2, heads: 5, shots: 400, landed: 120, damage: 2400, streak: 6, mends: 0, round: 0, bosses: 0,
   weapons: { rifle: { shots: 400, kills: 20 } }, left: false, ...o,
 });
 
@@ -42,4 +42,16 @@ it('la experiencia sube de nivel, y con personas vale más', () => {
   expect(levelOf(1500).level).toBe(3);
   expect(worth(match({ people: 2 }))).toBeGreaterThan(worth(match()));
   expect(worth(match({ mode: 'practice' }))).toBe(0);
+});
+
+it('hay 35 logros, sin repetir, y se sabe cuáles acaba de dar una partida', () => {
+  expect(new Set(MEDALS.map((m) => m.id)).size).toBe(35);
+  expect(new Set(MEDALS.map((m) => m.name)).size).toBe(35);
+  const none = { local: noTotals(), online: noTotals() };
+  expect(medalsOf(none)).toEqual([]);
+  const one = { ...none, local: plus(none.local, match({ streak: 12, kills: 110, weapons: { knife: { shots: 0, kills: 60 } } })) };
+  expect(medalsOf(one).map((m) => m.id).sort()).toEqual(['blade', 'first', 'massacre', 'streak']);
+  expect(none.local.matches).toBe(0);
+  const two = plus(one.local, match({ streak: 3 }));
+  expect(two).toMatchObject({ matches: 2, wins: 2, streak: 12, aimed: 800, landed: 240, maps: { office: { n: 2, wins: 2, seconds: 600 } } });
 });

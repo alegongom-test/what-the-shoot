@@ -45,10 +45,16 @@ const LOOKS: Record<Exclude<FoeKind, 'egg'>, Look[]> = {
   butcher: [{ tone: '#a98a7c', top: worn('#5c2a24', '#3f1b17', '#2a0e0b'), legs: plain('#2e2a2a'), hair: '#1d1713', feet: '#1c1614', models: { head: 'skull', foot: 'boot', hand: 'glove', arm: 'short' } }],
   matron: [{ tone: '#c3bfae', top: worn('#7f6a74', '#5d4a54', '#8f3140'), legs: worn('#6a5862', '#4c3e46'), hair: '#d9d5c6', models: { torso: 'jacket', arm: 'sleeve' } }],
   colossus: [{ tone: '#7c7f86', top: worn('#5f6369', '#474a50', '#33353a'), legs: plain('#3c3e44'), hair: '#4a4d53', gear: plain('#55585e'), models: { torso: 'armor', arm: 'pad', forearm: 'bracer', foot: 'boot' } }],
+  harpy: [{ tone: '#b7a3a8', top: worn('#4a3b52', '#33283a', '#1f1724'), legs: plain('#3a3040'), hair: '#1a1420', models: { torso: 'shirt', arm: 'short', shin: 'shorts', foot: 'bare' } }],
+  blight: [{ tone: '#93a85a', top: worn('#5a5a32', '#3c3d22', '#8fc23a'), legs: worn('#4a4630', '#33311f'), hair: '#3d4a1c', feet: '#23241a', models: { torso: 'jacket', arm: 'sleeve', hand: 'glove', foot: 'boot' } }],
+  chimera: [{ tone: '#b08a6a', top: worn('#6b4a34', '#4a3323', '#2c1d14'), legs: plain('#33261d'), hair: '#5a3018', models: { torso: 'shirt', arm: 'short', forearm: 'bracer', shin: 'shorts', foot: 'bare' } }],
+  cinder: [{ tone: '#b0563a', top: worn('#7a2a16', '#4f1a0d', '#ff7a1f'), legs: plain('#33201a'), hair: '#ff8a2e', models: { torso: 'shirt', arm: 'short', forearm: 'bracer', shin: 'shorts', foot: 'bare' } }],
+  venom: [{ tone: '#6f9a4a', top: worn('#35602c', '#23421e', '#9be04a'), legs: plain('#1f2c1c'), hair: '#a6e04a', models: { torso: 'shirt', arm: 'short', forearm: 'bracer', shin: 'shorts', foot: 'bare' } }],
+  jolt: [{ tone: '#7f93b8', top: worn('#2f4470', '#203050', '#8fe8ff'), legs: plain('#1c2536'), hair: '#bff2ff', models: { torso: 'shirt', arm: 'short', forearm: 'bracer', shin: 'shorts', foot: 'bare' } }],
 };
 /** How wide they are, compared with their height. */
-const WIDTH: Partial<Record<FoeKind, number>> = { bloater: 1.14, butcher: 1.16, colossus: 1.22, runner: 0.94, leaper: 0.88, climber: 0.86 };
-const EYES: Record<FoeKind, string> = { walker: '#ffe08a', runner: '#ff6a4a', spitter: '#c8ff4a', armored: '#ffb347', bloater: '#ff8ae0', egg: '#fff', leaper: '#4affc0', climber: '#b48aff', butcher: '#ff3a2a', matron: '#e0b3ff', colossus: '#6ad6ff' };
+const WIDTH: Partial<Record<FoeKind, number>> = { bloater: 1.14, butcher: 1.16, colossus: 1.22, runner: 0.94, blight: 1.2, chimera: 1.1, harpy: 0.92, leaper: 0.88, climber: 0.86 };
+const EYES: Record<FoeKind, string> = { walker: '#ffe08a', runner: '#ff6a4a', spitter: '#c8ff4a', armored: '#ffb347', bloater: '#ff8ae0', egg: '#fff', leaper: '#4affc0', climber: '#b48aff', butcher: '#ff3a2a', matron: '#e0b3ff', colossus: '#6ad6ff', harpy: '#ff5ad0', blight: '#d6ff3a', chimera: '#ffc83a', cinder: '#ffb03a', venom: '#c8ff5a', jolt: '#d8f8ff' };
 
 export function foeSkin(kind: Exclude<FoeKind, 'egg'>, n = 0): CharacterSkin {
   const l = LOOKS[kind][n % LOOKS[kind].length]!;
@@ -74,6 +80,17 @@ const ball = (r: number) => new SphereGeometry(r, 14, 10);
 const rock = (r: number) => new DodecahedronGeometry(r, 0);
 
 type On = 'head' | 'chest' | 'hips' | 'handR' | 'handL' | 'armL' | 'armR';
+/** A head to one side of the real one, and what grows on the back of the neck. */
+const snout = (s: number, c: string, glow: string) => [
+  chunk(ball(0.1), c, place(s * 0.21, 0.46, 0.05, [0, s * 0.35, 0], [0.9, 1.05, 1])), chunk(new BoxGeometry(0.09, 0.07, 0.12), c, place(s * 0.24, 0.42, 0.14, [0.1, s * 0.35, 0])),
+  ...[-1, 1].map((e) => chunk(ball(0.016), glow, place(s * 0.24 + e * 0.035, 0.485, 0.137))), ...[-1, 1].map((e) => chunk(new ConeGeometry(0.02, 0.12, 6), '#e6dcc4', place(s * 0.21 + e * 0.06, 0.57, 0, [-0.5, 0, -e * 0.4]))),
+];
+const mane = (c: string, d: string) => [0, 1, 2, 3, 4, 5, 6].map((i) => chunk(new ConeGeometry(0.045, 0.24, 6), i % 2 ? c : d, place(Math.sin((i - 3) * 0.5) * 0.12, 0.14 + Math.cos((i - 3) * 0.5) * 0.08, -0.07, [-0.9, 0, -(i - 3) * 0.45])));
+const horns = () => [-1, 1].map((s) => chunk(new ConeGeometry(0.03, 0.2, 7), '#e6dcc4', place(s * 0.08, 0.25, 0, [-0.35, 0, -s * 0.5])));
+const claws = () => [-0.03, 0, 0.03].map((x) => chunk(new ConeGeometry(0.013, 0.15, 6), '#efe9da', place(x, -0.17, 0.035, [Math.PI - 0.3, 0, 0])));
+/** One of the copies: the same beast with one head and its own colour. */
+const kin = (c: string, d: string) => () => ({ head: [...mane(c, d), ...horns()], handR: claws(), handL: claws(), chest: [0.34, 0.2, 0.06].map((y, i) => chunk(new ConeGeometry(0.04, 0.2 - i * 0.03, 6), c, place(0, y, -0.18, [-1.3, 0, 0]))) });
+
 const EXTRAS: Partial<Record<FoeKind, () => Partial<Record<On, Chunk[]>>>> = {
   bloater: () => ({
     chest: [
@@ -112,6 +129,27 @@ const EXTRAS: Partial<Record<FoeKind, () => Partial<Record<On, Chunk[]>>>> = {
     armR: [chunk(rock(0.1), '#6d7178', place(-0.03, -0.2, 0))],
     head: [chunk(rock(0.12), '#5a5e65', place(0, 0.17, -0.02))],
   }),
+  // (Its wings move: see WING.)
+  harpy: () => ({
+    head: [...[-2, -1, 0, 1, 2].map((i) => chunk(new ConeGeometry(0.028, 0.24, 5), i % 2 ? '#7a4f8f' : '#2a1f33', place(i * 0.035, 0.24, -0.06, [-0.6, 0, -i * 0.22]))), chunk(new ConeGeometry(0.03, 0.1, 6), '#e0b04a', place(0, 0.105, 0.125, [1.9, 0, 0]))],
+    handR: claws(),
+    handL: claws(),
+    hips: [-1, 0, 1].map((i) => chunk(new BoxGeometry(0.08, 0.36, 0.012), i ? '#3a2b45' : '#5a3f6b', place(i * 0.07, -0.1, -0.16, [0.5, 0, i * 0.2]))),
+  }),
+  blight: () => ({
+    chest: [
+      chunk(ball(0.24), '#7f9440', place(0, 0.2, -0.13, [0, 0, 0], [1.15, 1.2, 0.9])),
+      ...[[0.12, 0.36, -0.3, 0.07], [-0.12, 0.3, -0.32, 0.085], [0.04, 0.16, -0.35, 0.075], [-0.16, 0.12, -0.27, 0.055], [0.18, 0.18, -0.27, 0.06], [0.15, 0.24, 0.16, 0.045], [-0.1, 0.06, 0.18, 0.05]].map(([x, y, z, r]) => chunk(ball(r!), '#cdf04a', place(x!, y!, z!))),
+    ],
+    // Flasks on its belt.
+    hips: [-1, 0, 1].flatMap((i) => [chunk(ball(0.05), '#b6ec3a', place(i * 0.13, -0.06, 0.18)), chunk(new CylinderGeometry(0.017, 0.017, 0.06, 8), '#dfe8e0', place(i * 0.13, 0.005, 0.18))]),
+    head: [chunk(ball(0.055), '#b6ec3a', place(0.05, 0.1, 0.09)), chunk(ball(0.04), '#b6ec3a', place(-0.055, 0.06, 0.09))],
+    handR: [chunk(ball(0.06), '#b6ec3a', place(0, -0.13, 0.05)), chunk(new CylinderGeometry(0.02, 0.02, 0.07, 8), '#dfe8e0', place(0, -0.065, 0.05))],
+  }),
+  chimera: () => ({ chest: [...snout(1, '#8f4a30', '#ff7a1f'), ...snout(-1, '#5f8a44', '#b8ff4a'), ...[0.3, 0.16].map((y) => chunk(new ConeGeometry(0.045, 0.2, 6), '#5a3018', place(0, y, -0.18, [-1.3, 0, 0])))], head: [...mane('#8a4a22', '#5a3018'), ...horns()], handR: claws(), handL: claws() }),
+  cinder: kin('#ff8a2e', '#ffd25a'),
+  venom: kin('#8fd43a', '#d6ff6a'),
+  jolt: kin('#6fd0ff', '#e8fbff'),
 };
 const extras = new Map<FoeKind, Partial<Record<On, BufferGeometry>>>();
 function extrasOf(kind: FoeKind) {
@@ -122,6 +160,16 @@ function extrasOf(kind: FoeKind) {
   }
   return x;
 }
+
+/** One wing, from the shoulder outwards (+x): the bone and its feathers. */
+const WING = () => [
+  chunk(new BoxGeometry(0.5, 0.045, 0.045), '#5a3f6b', place(0.24, 0.06, 0, [0, 0, 0.28])), chunk(new BoxGeometry(0.5, 0.035, 0.035), '#5a3f6b', place(0.7, 0.06, 0, [0, 0, -0.28])),
+  ...Array.from({ length: 9 }, (_, i) => {
+    const l = 0.42 + Math.sin((i / 8) * 2.4) * 0.3;
+    return chunk(new BoxGeometry(0.105, l, 0.012), i % 3 === 0 ? '#6f4a86' : i % 2 ? '#33283a' : '#45344f', place(0.1 + i * 0.1, 0.06 + Math.sin((i / 8) * Math.PI) * 0.09 - l / 2, -0.01 - (i % 2) * 0.012, [0, 0, 0.05 + i * 0.055]));
+  }),
+];
+let wing: BufferGeometry | null = null;
 
 /** They cover the ones of the face (see `eyes` in body.ts). */
 const EYE = new SphereGeometry(0.0155, 8, 6).scale(1.1, 0.8, 0.7);
@@ -143,6 +191,10 @@ export class Undead extends Character {
   /** How far into it, 0…1. */
   private far01 = 0;
   private lit: Object3D[] = [];
+  /** What's on top of the body (see EXTRAS): it changes colour along with it. */
+  private added: Mesh[] = [];
+  private wings: Group[] = [];
+  private beat = 0;
   private egg: Group | null = null;
   private clock = Math.random() * 20;
   private limp = Math.random() - 0.5;
@@ -177,6 +229,20 @@ export class Undead extends Character {
       const o = new Mesh(geo, FLESH);
       o.castShadow = true;
       this.rig.bones[k as On].add(o);
+      this.added.push(o);
+    }
+    if (!foeById(kind).flies) return;
+    wing ??= mergeChunks(WING());
+    for (const s of [1, -1]) {
+      const joint = new Group();
+      joint.position.set(s * 0.1, 0.34, -0.15);
+      const o = new Mesh(wing, FLESH);
+      o.scale.x = s;
+      o.castShadow = true;
+      joint.add(o);
+      this.rig.bones.chest.add(joint);
+      this.wings.push(joint);
+      this.added.push(o);
     }
   }
 
@@ -190,7 +256,9 @@ export class Undead extends Character {
   /** What the crazy weapons do to them. */
   mad(s: { frozen: boolean; cold: boolean; dance: boolean; float: boolean }) {
     if (this.egg) return;
-    this.wear(s.frozen ? ICE : s.cold ? COLD : null);
+    const look = s.frozen ? ICE : s.cold ? COLD : null;
+    this.wear(look);
+    for (const o of this.added) o.material = look ?? FLESH;
     this.dancing = s.dance;
     this.lifted = s.float ? 1 : 0;
     this.stiff = s.frozen;
@@ -228,12 +296,27 @@ export class Undead extends Character {
       this.object.position.set(p.x, p.y, p.z);
       return;
     }
-    super.update(dt, p);
+    const up = this.wings.length > 0 && !this.dead && this.act !== 'stunned';
+    super.update(dt, up ? { ...p, grounded: false } : p);
+    if (this.wings.length) this.flap(dt, up);
     this.hang += ((this.dead ? 0 : this.lifted) - this.hang) * (1 - Math.exp(-dt * 8));
     if (this.hang > 0.02) {
       this.object.rotateX(Math.sin(this.clock * 2.1) * 0.5 * this.hang);
       this.object.rotateZ(Math.sin(this.clock * 1.6 + 1) * 0.6 * this.hang);
     }
+  }
+
+  /** Wide and beating in the air, swept back when it dives, hanging down on the floor. */
+  private flap(dt: number, up: boolean) {
+    const dive = this.act === 'dive' && this.far01 > 0.25;
+    this.beat += dt * (this.act === 'dive' ? 15 : 9);
+    const [lift, back] = !up ? [-0.75, 0.7] : dive ? [0.5, 1.05] : [0.12 + Math.sin(this.beat) * 0.6, 0.2 + Math.cos(this.beat) * 0.18];
+    const k = 1 - Math.exp(-dt * 18);
+    this.wings.forEach((w, i) => {
+      const s = i ? -1 : 1;
+      w.rotation.z += (s * lift - w.rotation.z) * k;
+      w.rotation.y += (s * back - w.rotation.y) * k;
+    });
   }
 
   /** Both arms at a place in front of the chest, mirrored. `apart`: how far from each other. */
@@ -307,6 +390,26 @@ export class Undead extends Character {
         head.rotation.x += -0.5 * r;
         return this.arms(0.36, 0.05, 0.05);
       }
+      case 'volley': {
+        const r = Math.abs(Math.sin(k * Math.PI * 3));
+        chest.rotation.y += Math.sin(k * Math.PI * 6) * 0.25;
+        return this.arms(mix(0.2, 0.5, r), mix(0.2, 0.55, r), mix(0.45, 0.1, r), 0.01);
+      }
+      case 'dive':
+        // Claws first.
+        chest.rotation.x += k < 0.25 ? -0.35 : 0.95;
+        head.rotation.x -= k < 0.25 ? 0 : 0.7;
+        return k < 0.25 ? this.arms(0.5, 0.6, 0.05, 0.02) : this.arms(0.13, 0.5, 0.5, 0.01);
+      case 'douse': {
+        const r = Math.abs(Math.sin(k * Math.PI * 3));
+        chest.rotation.x += 0.15 - 0.4 * r;
+        return this.arms(0.2, mix(0.25, 0.8, r), mix(0.5, 0.05, r), 0.01);
+      }
+      case 'spill': {
+        const r = raise(0.55);
+        chest.rotation.x += k > 0.6 ? 0.7 * (1 - smooth(clamp((k - 0.8) / 0.2))) : -0.35 * r;
+        return this.arms(mix(0.15, 0.55, r), mix(-0.1, 0.5, r), 0.2, 0.02);
+      }
       case 'windup':
         chest.rotation.x += 0.35 * smooth(k);
         head.rotation.x -= 0.4 * smooth(k);
@@ -340,7 +443,8 @@ export class Undead extends Character {
           // Clawing at the air.
           const s = Math.sin(this.clock * 11);
           this.arms(0.2, 0.3 + s * 0.08, 0.4, 0.1);
-        } else if (this.kind === 'bloater' || this.kind === 'armored') this.arms(0.36, 0.02, 0.16, 0.05);
+        } else if (this.kind === 'bloater' || this.kind === 'armored' || this.kind === 'blight') this.arms(0.36, 0.02, 0.16, 0.05);
+        else if (this.wings.length) this.arms(0.3, 0.2 + sway * 0.05, 0.3, 0.05);
         else this.arms(0.17 + this.limp * 0.04, 0.35, 0.49, 0.04);
     }
   }

@@ -2,7 +2,7 @@
 import { describeRules, modeById } from '@wts/sim';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { Game, type GameOptions } from '../engine/Game';
-import { account, keepMatch, latest } from '../account';
+import { account, keepMatch, latest, medals } from '../account';
 import { loadout, settings } from '../settings';
 import { keysOf, type Action } from '../engine/bindings';
 import { device, hint as press, padHint } from '../engine/device';
@@ -39,12 +39,12 @@ const help = computed(() => {
     ];
   return [
     ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('crouch'), 'agacharse'], [press('reload'), 'recargar'], [press('grenade'), 'granada'], [press('knife'), 'cuchillo'], [press('power'), 'recompensa'],
-    ...(uses.value.length ? [[press('use'), uses.value.join(', ')]] : []), ...(mode.value.coop ? [[press('shop'), 'tienda']] : []),
+    ...(uses.value.length ? [[press('use'), uses.value.join(', ')]] : []), ...(mode.value.coop ? [[press('shop'), 'tienda']] : mode.value.lab ? [[press('shop'), 'probar armas y demás']] : []),
     [device.pad ? press('next') : key('weapon1', 'weapon2', 'weapon3'), device.pad ? 'cambiar de arma' : 'armas'], [press('scoreboard'), 'marcador'], [press('chat'), 'mensajes'], ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
   ];
 });
 /** What its button is for, on this map and with these rules. */
-const uses = computed(() => [...(props.options.map.lifts.length ? ['ascensor'] : []), ...(mode.value.coop ? ['baúl', 'quitar barricada o torreta'] : []), ...(props.options.rules?.breaks && !mode.value.hide ? ['reparar (mantener)'] : [])]);
+const uses = computed(() => [...(props.options.map.lifts.length ? ['ascensor'] : []), ...(mode.value.coop ? ['baúl', 'quitar barricada o torreta'] : mode.value.lab ? ['quitar barricada o torreta'] : []), ...(props.options.rules?.breaks && !mode.value.hide ? ['reparar (mantener)'] : [])]);
 const wait = computed(() => props.options.online?.link.state.wait);
 const ready = computed(() => !!wait.value?.people.find((p) => p.id === props.options.online!.link.state.id)?.ready);
 const mode = computed(() => modeById(props.options.mode));
@@ -114,6 +114,7 @@ async function play(ready = true) {
     hint.value = 'El navegador aún no deja capturar el ratón: espera un segundo y pulsa otra vez.';
   }
 }
+watch(() => medals.fresh[0]?.id, (id) => id && game.value?.sound.earned());
 watch(() => settings.volume, (v) => game.value?.sound.setVolume(v));
 watch(loadout, (l, was) => (free.value || arming.value) && JSON.stringify(l) !== JSON.stringify(was) && game.value?.setLoadout(l));
 </script>
@@ -137,6 +138,7 @@ watch(loadout, (l, was) => (free.value || arming.value) && JSON.stringify(l) !==
           {{ keeping }}
         </p>
         <p v-else-if="options.online && account.status === 'in' && mode.id !== 'practice'" class="dim">La partida queda en «Cuenta», en tus partidas en línea.</p>
+        <p v-if="medals.match.length" class="medals"><b>{{ medals.match.length === 1 ? 'Logro conseguido' : 'Logros conseguidos' }}</b> {{ medals.match.map((m) => m.name).join(' · ') }}</p>
         <div class="buttons">
           <button v-if="!options.online" class="primary" @click="emit('again')">Otra partida</button>
           <button v-if="!options.online && latest.match" :aria-pressed="latest.match.saved" @click="keep">{{ latest.match.saved ? 'Partida guardada ✓' : 'Guardar esta partida' }}</button>
