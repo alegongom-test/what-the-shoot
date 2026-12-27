@@ -49,6 +49,8 @@ export interface Settings {
   open: boolean;
   /** Online: people needed to start. */
   min: number;
+  /** Online: seconds until it starts without those who aren't ready; 0 to wait for them. */
+  wait: number;
   /** What's different from usual in the matches one starts. */
   rules: RuleChanges;
   keys: Bindings;
@@ -90,6 +92,7 @@ const DEFAULTS: Settings = {
   coop: false,
   open: true,
   min: 2,
+  wait: 90,
   rules: {},
   keys: DEFAULT_KEYS,
   pad: DEFAULT_PAD,
@@ -98,7 +101,7 @@ const DEFAULTS: Settings = {
   level: 'normal',
   role: 'any',
 };
-export const LIMITS = { fov: [70, 120], sensitivity: [0.1, 5], aimSensitivity: [0.2, 2], touchSensitivity: [0.2, 3], headBob: [0, 1], volume: [0, 1], bots: [0, 23], allies: [0, 11], enemies: [1, 12], min: [1, 8], touchOpacity: [0.25, 1] } as const;
+export const LIMITS = { fov: [70, 120], sensitivity: [0.1, 5], aimSensitivity: [0.2, 2], touchSensitivity: [0.2, 3], headBob: [0, 1], volume: [0, 1], bots: [0, 23], allies: [0, 11], enemies: [1, 12], min: [1, 8], wait: [0, 600], touchOpacity: [0.25, 1] } as const;
 
 const KEY = 'wts:settings';
 const SKIN_KEY = 'wts:character';

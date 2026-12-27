@@ -1,4 +1,4 @@
-import { ACTS, BURST, FOES, foeById, ROCK, roundPlan, SLAM, SPIT, type FoeAct, type FoeKind, type FoeState } from './foes';
+import { ACTS, bossRound, BURST, FOES, foeById, ROCK, roundPlan, SLAM, SPIT, type FoeAct, type FoeKind, type FoeState } from './foes';
 import { FlowField } from './flow';
 import { chestAt, eyeAt, idleInput, type Match, type Player } from './match';
 import { burstAt, flame, toss, SHRUNK } from './havoc';
@@ -25,10 +25,10 @@ export interface HordeState {
 }
 
 /** Seconds before the first round, and between rounds. */
-export const BREAKS = { first: 12, next: 15 };
+export const BREAKS = { first: 12, bosses: 25, next: 15 };
 /** Seconds one lasts on the ground, those a mate needs to help, from how close, and the part of its health one gets up with. */
 export const DOWN = { time: 20, help: 3.5, reach: 1.8, health: 0.5, alone: 3 };
-export const POINTS = { start: 500, late: 300, damage: 0.5, head: 30, revive: 150, round: 100, perRound: 25 };
+export const POINTS = { start: 500, /** Enough for a good weapon: nothing small comes to earn them with. */ bosses: 2000, late: 300, damage: 0.5, head: 30, revive: 150, round: 100, perRound: 25 };
 /** How high its hands get, from its feet: hiding on a crate isn't enough. */
 const REACH_UP = 2.2;
 const EGGS = 6;
@@ -57,6 +57,7 @@ export class Horde {
 
   constructor(private m: Match) {
     this.field = new FlowField(m.prepared.nav);
+    if (m.mode.bosses) this.state.left = BREAKS.bosses;
     // Looked for now, and not in the middle of a round.
     void m.prepared.nav.ledges;
   }
@@ -98,9 +99,16 @@ export class Horde {
   /** Starts a round. */
   begin(round: number) {
     const { m, state } = this;
-    const plan = (this.plan = roundPlan(round, m.people.length));
-    this.queue = Array.from({ length: plan.count }, () => this.pick(round));
-    if (plan.boss) this.queue.unshift(plan.boss);
+    if (m.mode.bosses) {
+      const plan = (this.plan = bossRound(round, m.people.length));
+      this.queue = [...plan.bosses];
+      if (round === 1) for (const p of m.people) if (p.bot) this.shopping(p);
+    } else {
+      this.plan = roundPlan(round, m.people.length);
+      this.queue = Array.from({ length: this.plan.count }, () => this.pick(round));
+      if (this.plan.boss) this.queue.unshift(this.plan.boss);
+    }
+    const { plan } = this;
     Object.assign(state, { round, phase: 'fight', left: 0, foes: this.queue.length });
     this.spawnIn = 0.5;
     m.events.push({ type: 'round', round, boss: plan.boss });
@@ -112,7 +120,7 @@ export class Horde {
   }
   private cleared() {
     const { m, state } = this;
-    Object.assign(state, { phase: 'break', left: BREAKS.next, foes: 0, crate: null });
+    Object.assign(state, { phase: 'break', left: m.rules.rest, foes: 0, crate: null });
     m.events.push({ type: 'cleared', round: state.round });
     if (state.round + 1 >= CRATE.from && this.rnd < CRATE.chance) this.crate();
     for (const p of m.people) {

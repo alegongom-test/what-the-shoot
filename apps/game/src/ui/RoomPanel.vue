@@ -21,6 +21,8 @@ const copied = ref(false);
 const field = ref<HTMLInputElement>();
 const changing = ref(false);
 const maps = listMaps();
+const PEOPLE = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, name: String(i + 1) }));
+const WAITS = [0, 30, 60, 90, 120, 180, 300].map((n) => ({ id: n, name: n ? `Empezar a los ${n} s` : 'Esperar a todos' }));
 
 async function copy() {
   try {
@@ -59,7 +61,7 @@ const left = computed(() => (s.nextAt ? Math.max(0, Math.ceil((s.nextAt - now.va
     <WaitStatus v-if="s.wait" />
     <div class="row">
       <button v-if="me?.team && !s.coop && left === null" @click="link.send({ t: 'team' })">Cambiar de equipo</button>
-      <button v-if="host" :aria-expanded="changing" @click="changing = !changing">Cambiar modo o mapa</button>
+      <button v-if="host" :aria-expanded="changing" @click="changing = !changing">Cambiar la partida</button>
       <button v-if="host && left !== null && !changing" @click="link.next()">Volver ya</button>
     </div>
     <p v-if="s.error" class="error" role="alert">{{ s.error }}</p>
@@ -68,6 +70,9 @@ const left = computed(() => (s.nextAt ? Math.max(0, Math.ceil((s.nextAt - now.va
       <div class="field">Mapa<MapPicker v-model="settings.map" :maps="maps" small /></div>
       <BotsPicker />
       <RulesPicker />
+      <div class="field">Personas para empezar<Choice v-model="settings.min" label="Personas para empezar" :options="PEOPLE" /></div>
+      <div class="field">Si falta alguien por confirmar<Choice v-model="settings.wait" label="Si falta alguien por confirmar" :options="WAITS" /></div>
+      <label class="check"><input v-model="settings.open" type="checkbox" /> Pública: sale en la lista</label>
       <button class="primary" @click="link.next()">Preparar partida nueva para todos</button>
     </div>
   </section>

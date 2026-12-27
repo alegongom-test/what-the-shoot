@@ -61,7 +61,7 @@ const zoneText = computed(() => {
     <div v-if="hud.horde" class="score horde">
       <p class="round"><b>{{ hud.horde.phase === 'break' ? `Ronda ${hud.horde.round + 1} en ${hud.horde.left}` : `Ronda ${hud.horde.round}` }}</b></p>
       <p>{{ hud.horde.phase === 'break' ? '' : hud.horde.foes === 1 ? 'Queda 1' : `Quedan ${hud.horde.foes}` }}</p>
-      <div v-if="hud.horde.boss" class="boss" role="status"><span>{{ hud.horde.boss.name }}</span><i :style="{ width: `${hud.horde.boss.health}%` }" /></div>
+      <div v-for="b in hud.horde.bosses" :key="b.id" class="boss" :class="{ many: hud.horde.bosses.length > 2 }"><span>{{ b.name }}</span><i :style="{ width: `${b.health}%` }" /></div>
     </div>
     <div v-else-if="hud.hunt" class="score hunt">
       <p class="round"><b>{{ clock(hud.hunt.left) }}</b></p>
@@ -287,6 +287,14 @@ const zoneText = computed(() => {
   background: rgb(0 0 0 / 0.55);
   position: relative;
   margin-bottom: 20px;
+}
+.boss.many {
+  height: 6px;
+  margin-bottom: 15px;
+}
+.boss.many span {
+  top: 5px;
+  font-size: 12px;
 }
 .boss i {
   display: block;

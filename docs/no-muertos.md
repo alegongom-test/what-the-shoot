@@ -11,6 +11,21 @@ De 1 a 10 personas, en línea o sin conexión, con bots para completar el grupo.
 - **Daño por caída:** un no muerto que cae a más de 7 m/s pierde un 15 % de su vida por cada m/s de más. Los jefes, casi siete veces menos. La baja es de quien lo lanzó. A los saltarines no les duelen sus propios saltos.
 - **Vallas bajas:** las de los patios, los setos y las tapias bajas se saltan para atajar, en este modo y en todos. Solo las que no sirven para llegar a un sitio sin salida: las barandillas, y las vallas desde las que se alcanzaría un tejado, no las salta nadie en No muertos.
 
+## Solo jefes
+
+Es una variante del mismo modo (`bosses` en `modes.ts`). Todas las rondas son de jefes y no viene nadie más, salvo lo que salga de los huevos de La Matriarca.
+
+- Se empieza con 2000 puntos y 25 segundos para gastarlos.
+- Rondas 1 y 2, un jefe; 3 y 4, dos; así hasta seis. Se turnan los tres que hay.
+- Cada ronda tienen más vida: un 15 % más que en la primera por cada ronda, además de lo que ya sube en el modo normal.
+- Cada baja cuenta para las recompensas, en lugar de una de cada cinco.
+
+Con bots difíciles, uno solo llega a la ronda 3 o 5 y cuatro pasan de la 5.
+
+## Arma inicial
+
+Antes de empezar, en la pantalla de la partida o en la sala, se eligen la pistola y, si se quiere, una de tres armas normales sacadas al azar tras ver un anuncio. Se lleva en la mano mientras se pasea por el mapa y se puede cambiar hasta que empieza la partida. En línea las sortea el servidor. Quien entra con la partida empezada también puede.
+
 ## Tienda
 
 Se abre en cualquier momento, pero la partida no se detiene.
@@ -143,8 +158,12 @@ Se eligen al crear la partida, y quien entra ve un aviso con los que han cambiad
 | Barricadas | 8 | De 0 a 16 |
 | Torretas | 6 | De 0 a 10 |
 | Armas locas | Sí | Sí o no |
+| Arma inicial | Con anuncio | Solo pistola, con anuncio o sin anuncio |
+| Puntos al empezar | 100 % | Del 0 % al 400 % |
+| Descanso entre rondas | 15 s | De 5 a 40 s |
+| Destrucción | No | Muebles y barandillas, o todo |
 
-Los cuatro primeros están también en los demás modos donde tienen sentido.
+Los cuatro primeros están también en los demás modos donde tienen sentido. En ellos se pueden cambiar además los puntos para ganar (del 50 % al 300 %) y la duración (de 3 a 30 minutos).
 
 ## Bots
 

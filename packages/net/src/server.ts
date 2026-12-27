@@ -1,6 +1,6 @@
 import { BUILTIN_MAPS, GameMap, type Team } from '@wts/maps';
 import type { CharacterSkin } from '@wts/render/skin';
-import { checkMap, describeRules, heard, hidersFit, isHunter, Match, modeById, packLift, prepareMap, Tally, TICK, type GameEvent, type Loadout, type MatchResult, type PreparedMap } from '@wts/sim';
+import { checkMap, describeRules, heard, hidersFit, isHunter, Match, modeById, packLift, gifts, prepareMap, Tally, TICK, type GameEvent, type Loadout, type MatchResult, type PreparedMap } from '@wts/sim';
 import { botProfiles } from './profiles';
 import {
   ClientMessage, packFoe, packGadget, packOwn, packPlayer, packProjectile, PROTOCOL, readInput, secretRow, SNAPSHOT_EVERY, tidy, type MatchStart, type RoomSetup, type RosterEntry, type ServerMessage,
@@ -38,6 +38,10 @@ interface Member {
   ready: boolean;
   team: Team | null;
   loadout: Loadout;
+  /** Weapons drawn to start with, the chosen one and when they were drawn. */
+  gifts?: string[];
+  first?: string;
+  drawnAt?: number;
   send: (text: string) => void;
   /** Takes this browser out of the room. */
   expel: (why: string) => void;
@@ -61,6 +65,8 @@ export class Room {
   waiting = true;
   /** Seconds to the start, while it's counting. */
   left: number | null = null;
+  /** Seconds until it starts without those who aren't ready. */
+  private due: number | null = null;
   /** Seconds with nobody in. */
   empty = 0;
   private map!: GameMap;
@@ -108,9 +114,10 @@ export class Room {
     this.profile = botProfiles();
     this.restartIn = 0;
     this.waiting = true;
-    this.left = null;
+    this.left = this.due = null;
     for (const m of this.members.values()) {
       m.joined = m.ready = m.strolls = false;
+      m.gifts = m.first = undefined;
       this.assign(m);
     }
     this.fill(false);
@@ -129,7 +136,7 @@ export class Room {
   stroll(m: Member) {
     if (!this.hall || m.strolls) return;
     m.strolls = true;
-    this.hall.add({ id: m.id, name: m.name, team: m.team ?? undefined, loadout: m.loadout }).queue = [];
+    this.hall.add({ id: m.id, name: m.name, team: m.team ?? undefined, loadout: Room.bag(m) }).queue = [];
     this.tell({ t: 'join', p: this.entry(m) });
   }
   /** The team of somebody new: the one with fewer people. Who has one already keeps it. */
@@ -142,18 +149,53 @@ export class Room {
   private gather() {
     if (!this.waiting) return;
     const all = [...this.members.values()];
-    const can = all.length >= this.setup.min && all.every((m) => m.ready);
+    const enough = all.length >= this.setup.min;
+    const can = enough && all.every((m) => m.ready);
+    this.due = enough && this.setup.wait ? (this.due ?? this.setup.wait) : null;
     this.left = can ? (this.left ?? COUNTDOWN) : null;
-    this.tell({ t: 'wait', people: all.map(({ id, name, team, ready }) => ({ id, name, team, ready })), left: this.left });
+    this.tell({ t: 'wait', people: all.map(({ id, name, team, ready }) => ({ id, name, team, ready })), left: this.left, due: this.due });
   }
   private start() {
     this.waiting = false;
-    this.left = null;
+    this.left = this.due = null;
     this.hall = null;
     for (const l of this.match.world.lifts) l.reset();
     this.tell({ t: 'go' });
-    for (const m of this.members.values()) this.play(m);
+    // Whoever wasn't ready comes in when they say so.
+    for (const m of this.members.values()) {
+      if (m.ready) this.play(m);
+      // Until then the rest don't see it standing around, as they did while waiting.
+      else if (m.strolls) this.tell({ t: 'gone', id: m.id, name: m.name, human: false });
+    }
     this.fill();
+  }
+  /** What somebody brings, with the first weapon out of those the server drew. */
+  private static bag = (m: Member): Loadout => ({ ...m.loadout, first: m.first });
+  /** Three weapons to start with one of them. With an advert before, there may be others; the browser is trusted about having shown it. */
+  gifts(m: Member) {
+    const { gift } = this.match.rules;
+    if (!this.match.mode.coop || !gift || m.joined) return;
+    const now = Date.now();
+    if (!m.gifts || (gift === 1 && now - (m.drawnAt ?? 0) > 5000)) {
+      m.gifts = gifts(this.match.locked);
+      m.drawnAt = now;
+      m.first = undefined;
+      this.rearm(m);
+    }
+    m.send(JSON.stringify({ t: 'gifts', list: m.gifts, first: m.first ?? null } satisfies ServerMessage));
+  }
+  first(m: Member, weapon: string | null) {
+    if (m.joined || !m.gifts || (weapon && !m.gifts.includes(weapon))) return;
+    m.first = weapon ?? undefined;
+    this.rearm(m);
+    m.send(JSON.stringify({ t: 'gifts', list: m.gifts, first: weapon } satisfies ServerMessage));
+  }
+  /** While waiting one already carries what one will start with. */
+  private rearm(m: Member) {
+    const p = this.hall?.player(m.id);
+    if (!p) return;
+    p.loadout = Room.bag(m);
+    if (this.match.mode.loadout === 'shop') this.hall!.outfit(p);
   }
   unready(m: Member) {
     m.ready = false;
@@ -186,6 +228,7 @@ export class Room {
   enter(m: Member) {
     this.members.set(m.id, m);
     m.joined = m.ready = m.strolls = false;
+    m.gifts = m.first = undefined;
     m.team = null;
     if (!this.host) this.host = m.id;
     if (this.waiting) {
@@ -232,7 +275,7 @@ export class Room {
       if (b) this.drop(b, '', false);
     }
     m.joined = true;
-    const p = this.match.add({ id: m.id, name: m.name, team: m.team ?? undefined, loadout: m.loadout });
+    const p = this.match.add({ id: m.id, name: m.name, team: m.team ?? undefined, loadout: Room.bag(m) });
     p.queue = [];
     this.tally.enter(m.id);
     this.tell({ t: 'join', p: this.entry(m) });
@@ -300,7 +343,8 @@ export class Room {
   setLoadout(m: Member, l: Loadout) {
     m.loadout = l;
     const p = this.match.player(m.id);
-    if (p) p.loadout = l;
+    if (p) p.loadout = Room.bag(m);
+    this.rearm(m);
   }
 
   private drop(id: string, name: string, human: boolean) {
@@ -344,6 +388,7 @@ export class Room {
     this.empty = 0;
     if (this.waiting) {
       if (this.left !== null && (this.left -= TICK) <= 0) return this.start();
+      if (this.due !== null && (this.due = Math.max(0, this.due - TICK)) <= 0 && this.left === null && [...this.members.values()].some((m) => m.ready)) return this.start();
       this.hall!.step();
       if (++this.ticks % SNAPSHOT_EVERY === 0) this.snapshot();
       return;
@@ -516,6 +561,10 @@ export class Lobby {
           return room?.say(me, m.phrase);
         case 'unready':
           return room?.unready(me);
+        case 'gifts':
+          return room?.gifts(me);
+        case 'first':
+          return room?.first(me, m.weapon);
         case 'kick':
           if (room?.host === id && m.id !== id) room.members.get(m.id)?.expel('Quien creó la partida te ha sacado de ella.');
           return;

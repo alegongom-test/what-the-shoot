@@ -120,6 +120,8 @@ export const bitsToMods = (bits: number): string[] => (bits ? MODS.filter((_, i)
 export interface Loadout {
   primary: string;
   secondary: string;
+  /** Against the undead: what one starts with besides the pistol (see gifts). */
+  first?: string;
   /** Attachments of each weapon, by its id. */
   mods?: Record<string, string[]>;
   /** What the grenade button throws. */

@@ -30,6 +30,7 @@ Para jugar con otras personas hay que iniciar sesión; sin cuenta se juega contr
 1. Elige modo, mapa y bots en el menú y pulsa **Jugar online** y **Crear partida**.
 2. Comparte el enlace o el código de 4 letras. Si la partida es **Pública**, también sale en la lista de partidas abiertas; si es **Privada**, solo se entra con el código o el enlace.
 3. Cada persona pulsa **Listo**. Con el mínimo de personas (2, se puede cambiar al crear la partida) y todas listas, empieza una cuenta atrás de 10 segundos. Si entra alguien, se corta y vuelve a 10 cuando confirme. Mientras tanto se puede **Pasear por el mapa**, con los bots: nadie dispara ni recibe daño, y al empezar todo vuelve a cero.
+   Si alguien no confirma, a los 90 segundos empieza con quien esté listo y el resto puede entrar después. Ese tiempo se cambia, o se quita, al crear la partida.
 4. Cada persona que entra ocupa el sitio de un bot, y al irse lo recupera un bot. Con la partida empezada se puede entrar directamente. Quien la creó elige la siguiente y puede sacar a alguien que no responda.
 
 En la misma red basta con abrir la dirección de red que muestra la consola. `localhost` solo funciona en tu ordenador, y el cortafuegos de Windows puede pedir permiso para Node.
@@ -54,6 +55,8 @@ Uno busca y el resto toma la forma de un objeto del mapa y se esconde. Si aguant
 
 El modo **No muertos** es para entre 1 y 10 personas, en línea o sin conexión, y los bots pueden completar el grupo. Las rondas son cada vez más duras y cada 5 viene un jefe.
 
+- **Solo jefes** es la variante sin relleno: una ronda de jefes tras otra, con 2000 puntos para empezar.
+- Antes de empezar se puede ver un anuncio y elegir una de tres armas normales al azar ([docs/anuncios.md](docs/anuncios.md)).
 - Se empieza con una pistola y 500 puntos. El daño, las bajas, las reanimaciones y las rondas superadas dan más.
 - Los puntos se gastan en la tienda (B, o su botón en móvil): armas, accesorios, munición, chaleco, granadas, mejoras para uno mismo, barricadas y torretas. Se puede abrir en cualquier momento, pero la partida no se detiene.
 - Solo aquí hay ocho **armas locas** (lanzallamas, agujero negro, gallinas que explotan…), con sus propios accesorios. Cuestan 5000 puntos, o 1500 en el baúl que aparece algunas rondas.
@@ -102,7 +105,7 @@ Si los fogonazos molestan, **Destello suave**, en Ajustes, hace que las cegadora
 
 ## Modificadores
 
-Al crear una partida se puede cambiar la munición máxima, las granadas, la vida y las recompensas, y en No muertos también cuántas barricadas y torretas caben y si hay armas locas. **Destrucción** hace que se rompan los muebles y barandillas o todo el escenario, con huecos en paredes y suelos por los que se ve y se dispara. Se repara mirando de cerca lo roto y manteniendo el botón de acción 2 segundos: gratis, y por 50 puntos en No muertos. Quien entra ve un aviso con lo que ha cambiado: en la lista de salas, en la espera, al empezar y en la pausa. La lista está en `packages/sim/src/rules.ts`.
+Al crear una partida se puede cambiar cuántos puntos hacen falta para ganar, la duración, la munición máxima, las granadas, la vida y las recompensas, y en No muertos también el arma y los puntos con los que se empieza, el descanso entre rondas, cuántas barricadas y torretas caben y si hay armas locas. **Destrucción** hace que se rompan los muebles y barandillas o todo el escenario, con huecos en paredes y suelos por los que se ve y se dispara. Se repara mirando de cerca lo roto y manteniendo el botón de acción 2 segundos: gratis, y por 50 puntos en No muertos. Quien entra ve un aviso con lo que ha cambiado: en la lista de salas, en la espera, al empezar y en la pausa. La lista está en `packages/sim/src/rules.ts`.
 
 ## Estructura
 

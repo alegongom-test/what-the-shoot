@@ -398,13 +398,15 @@ export class Match {
     this.mode = modeById(opts.mode);
     // Up on a railing one would get to places the undead can't reach.
     world.guard(!!this.mode.coop);
-    this.scoreLimit = opts.scoreLimit ?? this.mode.scoreLimit;
-    this.timeLimit = opts.timeLimit ?? this.mode.timeLimit;
+    this.scoreLimit = opts.scoreLimit ?? 0;
+    this.timeLimit = opts.timeLimit ?? 0;
     this.seed = opts.seed ?? 1;
     this.replica = !!opts.replica;
     this.calm = !!opts.calm;
     this.chat = new Chat(this);
     this.rules = fullRules(opts.rules, this.mode);
+    if (opts.scoreLimit === undefined) this.scoreLimit = this.mode.loadout === 'ladder' ? this.mode.scoreLimit : Math.round((this.mode.scoreLimit * this.rules.goal) / 100);
+    if (opts.timeLimit === undefined) this.timeLimit = this.mode.timeLimit && this.rules.time * 60;
     world.allowBreaks(this.rules.breaks);
     const { crazy } = this.rules;
     // An explosion would search a whole room at once.
@@ -451,7 +453,7 @@ export class Match {
     if (this.hunt) team = o.team ?? (this.hunt.phase === 'choose' ? 'b' : 'a');
     const p = this.create(o.id, o.name, team, o.loadout);
     if (o.bot) p.bot = new Bot(this, p, o.bot);
-    if (this.horde) p.points = POINTS.start + POINTS.late * Math.max(0, this.horde.round - 1);
+    if (this.horde) p.points = Math.round(((this.mode.bosses ? POINTS.bosses : POINTS.start) * this.rules.money) / 100) + POINTS.late * Math.max(0, this.horde.round - 1);
     this.spawn(p);
     return p;
   }
@@ -572,13 +574,20 @@ export class Match {
     if (this.mode.loadout === 'ladder') this.give(p, [LADDER[Math.min(LADDER.length - 1, Math.max(0, p.score))]!]);
     else if (this.mode.loadout === 'shop') {
       // One starts with little and keeps what one has bought.
-      if (!p.weapons.length) this.give(p, [permitted(l.secondary, this.locked)]);
+      if (!p.weapons.length) this.outfit(p);
     } else this.give(p, [l.primary, l.secondary].map((id) => permitted(id, this.locked)), l.mods);
     const allowed = THROWABLES.filter((t) => !this.locked.has(t.id));
     p.throwable = (allowed.find((t) => t.id === l.throwable) ?? allowed[0])?.id ?? GRENADE;
     p.grenades = this.mode.loadout !== 'ladder' && allowed.length ? this.rules.nades : 0;
     p.bot?.reset();
     this.events.push({ type: 'spawn', player: p.id });
+  }
+
+  /** Against the undead: what one starts with. It can be chosen again until the match starts. */
+  outfit(p: Player) {
+    const { first, secondary } = p.loadout;
+    const gift = first && this.rules.gift && isWeapon(first) && !this.locked.has(first) && !weaponById(first).crazy ? [first] : [];
+    this.give(p, [...gift, permitted(secondary, this.locked)]);
   }
 
   /** Replaces what a player carries. */

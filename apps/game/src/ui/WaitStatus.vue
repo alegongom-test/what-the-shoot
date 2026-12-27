@@ -10,6 +10,7 @@ const timer = setInterval(() => (now.value = performance.now()), 100);
 onBeforeUnmount(() => clearInterval(timer));
 
 const left = computed(() => (s.wait?.startAt ? Math.max(0, Math.ceil((s.wait.startAt - now.value) / 1000)) : null));
+const due = computed(() => (left.value === null && s.wait?.dueAt ? Math.max(0, Math.ceil((s.wait.dueAt - now.value) / 1000)) : null));
 const text = computed(() => {
   const people = s.wait?.people ?? [];
   if (left.value !== null) return 'La partida empieza en';
@@ -21,7 +22,7 @@ const text = computed(() => {
 </script>
 
 <template>
-  <p class="wait" :class="{ big }" role="status">{{ text }} <b v-if="left !== null">{{ left }}</b></p>
+  <p class="wait" :class="{ big }" role="status">{{ text }} <b v-if="left !== null">{{ left }}</b><small v-if="due !== null">{{ due ? `Empieza en ${due} s con quien esté listo` : 'Empieza en cuanto alguien esté listo' }}</small></p>
 </template>
 
 <style scoped>
@@ -41,5 +42,9 @@ const text = computed(() => {
 }
 b {
   font-variant-numeric: tabular-nums;
+}
+small {
+  display: block;
+  font-weight: 400;
 }
 </style>

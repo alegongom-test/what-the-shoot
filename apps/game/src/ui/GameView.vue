@@ -9,7 +9,9 @@ import { device, hint as press, padHint } from '../engine/device';
 import { num } from './figures';
 import Arsenal from './Arsenal.vue';
 import ChatPanel from './ChatPanel.vue';
+import GiftPanel from './GiftPanel.vue';
 import Hud from './Hud.vue';
+import SampleAd from './SampleAd.vue';
 import RespawnPanel from './RespawnPanel.vue';
 import RoomPanel from './RoomPanel.vue';
 import Scoreboard from './Scoreboard.vue';
@@ -61,6 +63,8 @@ async function keep() {
   }
 }
 const free = computed(() => mode.value.loadout === 'free');
+/** Before playing against the undead, what one starts with can still be chosen. */
+const arming = computed(() => mode.value.loadout === 'shop' && !!hud.value?.waiting);
 
 onMounted(async () => {
   // Let the loading screen appear before the heavy work.
@@ -111,7 +115,7 @@ async function play(ready = true) {
   }
 }
 watch(() => settings.volume, (v) => game.value?.sound.setVolume(v));
-watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(was) && game.value?.setLoadout(l));
+watch(loadout, (l, was) => (free.value || arming.value) && JSON.stringify(l) !== JSON.stringify(was) && game.value?.setLoadout(l));
 </script>
 
 <template>
@@ -149,9 +153,9 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
           <p v-if="!started || wait" class="dim">{{ mode.name }}. {{ mode.description }}</p>
           <p v-if="rules.length" class="rules"><b>Partida con modificadores</b> {{ rules.join(' · ') }}</p>
           <div class="buttons">
-            <button class="primary big" data-pad-menu :data-pad-back="started && !showSettings ? '' : null" @click="play(!ready)">{{ wait ? (ready ? 'Volver' : 'Listo') : started ? 'Seguir' : game.touch && !device.pad ? 'Toca para empezar' : 'Empezar' }}</button>
+            <button class="primary big" data-pad-menu :data-pad-back="started && !showSettings ? '' : null" @click="play(!ready)">{{ wait ? (ready ? 'Volver' : 'Listo') : started ? (hud.waiting ? 'Entrar en la partida' : 'Seguir') : game.touch && !device.pad ? 'Toca para empezar' : 'Empezar' }}</button>
             <button v-if="wait && !ready" @click="play(false)">Pasear por el mapa</button>
-            <button v-if="ready" @click="options.online!.link.send({ t: 'unready' })">Ya no estoy listo</button>
+            <button v-if="ready" @click="game.unready()">Ya no estoy listo</button>
             <button :data-pad-back="showSettings ? '' : null" @click="showSettings = !showSettings">Ajustes</button>
             <button @click="emit('leave')">{{ started || options.online ? 'Salir de la partida' : 'Volver' }}</button>
           </div>
@@ -159,9 +163,10 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
           <RoomPanel v-if="options.online && !showSettings" />
           <SettingsPanel v-if="showSettings" in-game />
           <template v-else>
-            <div v-if="free" class="load">
-              <Arsenal compact :teams="mode.teams" :hunt="!!mode.hide" :locked="game.match.locked" />
-              <small v-if="started && !wait">Los cambios llegan al reaparecer.</small>
+            <GiftPanel v-if="arming" :game="game" :online="options.online?.link" />
+            <div v-if="free || arming" class="load">
+              <Arsenal compact :shop="arming" :teams="mode.teams" :hunt="!!mode.hide" :locked="game.match.locked" />
+              <small v-if="started && !wait && !arming">Los cambios llegan al reaparecer.</small>
             </div>
             <Scoreboard v-if="started && !wait" :hud="hud" :mode="mode" plain />
             <p v-else-if="device.pad || !game.touch" class="keys"><template v-for="([k, what], i) in help" :key="what">{{ i ? ' · ' : '' }}<b>{{ k }}</b> {{ what }}</template></p>
@@ -170,6 +175,7 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
       </div>
     </template>
     <div v-else class="loading"><h2>{{ options.map.name }}</h2><p class="dim">Preparando el mapa…</p></div>
+    <SampleAd />
   </div>
 </template>
 

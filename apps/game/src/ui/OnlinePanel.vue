@@ -9,6 +9,8 @@ import Choice from './Choice.vue';
 /** Create a match with what's chosen in the menu, or join somebody else's. */
 defineProps<{ map: string }>();
 const PEOPLE = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, name: String(i + 1) }));
+/** What to do about those who aren't ready. */
+const WAITS = [0, 30, 60, 90, 120, 180, 300].map((n) => ({ id: n, name: n ? `Empezar a los ${n} s` : 'Esperar a todos' }));
 const code = ref('');
 const s = link.state;
 const mode = computed(() => modeById(settings.mode));
@@ -44,7 +46,8 @@ onBeforeUnmount(() => clearInterval(timer));
         <span class="dim">{{ settings.open ? 'Sale en la lista y puede entrar cualquiera.' : 'No sale en la lista: solo se entra con el código o el enlace.' }}</span>
       </div>
       <div class="min">Personas para empezar<Choice v-model="settings.min" label="Personas para empezar" :options="PEOPLE" /></div>
-      <p class="dim">Empieza 10 segundos después de que todos estén listos.</p>
+      <div class="min">Si falta alguien por confirmar<Choice v-model="settings.wait" label="Si falta alguien por confirmar" :options="WAITS" /></div>
+      <p class="dim">Con todos listos, empieza en 10 segundos.{{ settings.wait ? ' Quien no esté listo a tiempo puede entrar después.' : '' }} Los modificadores se cambian en el menú o desde la sala.</p>
       <button class="primary" :disabled="s.status !== 'on'" @click="attempt(link.create())">Crear partida</button>
     </section>
 

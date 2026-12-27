@@ -23,6 +23,9 @@ const showOnline = ref(false);
 const showAccount = ref(false);
 const wide = ref(innerWidth > 1080);
 const mode = computed(() => modeById(settings.mode));
+/** Ways of playing the same thing go under one button. */
+const family = computed(() => mode.value.of ?? mode.value.id);
+const variants = computed(() => MODES.filter((m) => m.id === family.value || m.of === family.value));
 const map = computed(() => maps.value.find((m) => m.id === settings.map) ?? maps.value[0]);
 
 function refresh() {
@@ -70,8 +73,11 @@ onBeforeUnmount(() => {
         <section>
           <h2>Modo</h2>
           <div class="modes">
-            <button v-for="m in MODES" :key="m.id" :class="{ on: settings.mode === m.id }" @click="settings.mode = m.id">{{ m.name }}</button>
+            <button v-for="m in MODES.filter((x) => !x.of)" :key="m.id" :class="{ on: family === m.id }" :aria-pressed="family === m.id" @click="family === m.id || (settings.mode = m.id)">{{ m.name }}</button>
           </div>
+          <span v-if="variants.length > 1" class="seg variants" role="group" aria-label="Variante">
+            <button v-for="m in variants" :key="m.id" :class="{ on: settings.mode === m.id }" :aria-pressed="settings.mode === m.id" @click="settings.mode = m.id">{{ m.short }}</button>
+          </span>
           <p class="about">{{ mode.description }}</p>
         </section>
 
@@ -174,6 +180,9 @@ main {
 section > h2 {
   font-size: 18px;
   margin-bottom: 10px;
+}
+.variants {
+  margin-top: 10px;
 }
 .about {
   color: var(--dim);

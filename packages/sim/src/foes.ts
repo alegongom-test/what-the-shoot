@@ -48,6 +48,13 @@ export const foeById = (id: FoeKind) => BY_ID.get(id)!;
 export const BOSSES: FoeKind[] = ['butcher', 'matron', 'colossus'];
 export const BOSS_EVERY = 5;
 
+/** The rounds of nothing but bosses: which ones come, one more every two rounds, and how tough they are. */
+export function bossRound(round: number, people: number) {
+  const usual = roundPlan(round, people);
+  const count = Math.min(6, 1 + Math.floor((round - 1) / 2));
+  return { ...usual, bosses: Array.from({ length: count }, (_, i) => BOSSES[(round - 1 + i) % BOSSES.length]!), boss: BOSSES[(round - 1) % BOSSES.length]!, again: 0.25 * (round - 1), count: 0, every: 4 };
+}
+
 /**
  * What a foe is doing, and how long it takes, in seconds. The order matters for the network.
  * `windup`: about to charge. `fuse`: dead and about to burst.

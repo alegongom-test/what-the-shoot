@@ -34,6 +34,12 @@ export const crazyForSale = (locked?: Locked) => CRAZY.filter((w) => !locked?.ha
 export const weaponsForSale = (locked?: Locked) => WEAPONS.filter((w) => !locked?.has(w.id)).sort((a, b) => weaponPrice(a.id) - weaponPrice(b.id));
 export const modsForSale = (weapon: string, locked?: Locked): ModDef[] => modsFor(weapon).filter((m) => !locked?.has(m.id));
 
+/** Three weapons to choose the first one from, never a crazy one. `rnd`: 0…1. */
+export function gifts(locked?: Locked, rnd: () => number = Math.random): string[] {
+  const left = WEAPONS.filter((w) => w.slot === 'primary' && !locked?.has(w.id)).map((w) => w.id);
+  return Array.from({ length: Math.min(3, left.length) }, () => left.splice(Math.floor(rnd() * left.length), 1)[0]!);
+}
+
 /** The weapon of an item, and the place it would take. */
 const split = (item: string) => {
   const [id = '', at] = item.slice(2).split('@');

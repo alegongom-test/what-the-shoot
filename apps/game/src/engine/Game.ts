@@ -81,6 +81,8 @@ const newHud = () => ({
   paused: true,
   /** Walking around while the match doesn't start. */
   calm: false,
+  /** Not playing yet (see Game.waiting). */
+  waiting: true,
   /** Paused because the pad has gone away. */
   padLost: false,
   over: false,
@@ -115,7 +117,7 @@ const newHud = () => ({
   /** Powers bought. */
   powers: [] as string[],
   /** Against the undead: the round, the boss there is, and how the player is. `helping`: a mate it's lifting, and how far it's got. */
-  horde: null as null | { round: number; phase: 'break' | 'fight'; left: number; foes: number; points: number; boss: { name: string; health: number } | null; down: number; helped: number; alone: boolean; spare: boolean; helping: { name: string; done: number } | null },
+  horde: null as null | { round: number; phase: 'break' | 'fight'; left: number; foes: number; points: number; bosses: { id: string; name: string; health: number }[]; down: number; helped: number; alone: boolean; spare: boolean; helping: { name: string; done: number } | null },
   /** Hide and seek: how it's going, and how the player is doing at it. */
   hunt: null as null | {
     phase: 'choose' | 'hunt' | 'reveal'; left: number; hidden: number; total: number; hunter: boolean; won: 'hunters' | 'props' | null;
@@ -416,6 +418,8 @@ export class Game {
     this.online!.begin();
     this.earned = null;
     this.hud.calm = false;
+    // It has started without this player: at the door, with the menu to come in.
+    if (!this.ready) this.pause();
     this.tellRules();
   }
   private told = false;
@@ -539,7 +543,14 @@ export class Game {
     this.hud.paused = this.hud.padLost = false;
     this.tellRules();
     const { online } = this.opts;
+    if (online && ready && (this.match.calm || !this.online!.joined)) this.ready = true;
     if (online && ready && (this.match.calm || !this.online!.joined)) online.link.send({ t: 'ready', loadout: { ...this.me.loadout } });
+  }
+  private ready = false;
+  /** Online, before the start: it isn't time yet. */
+  unready() {
+    this.ready = false;
+    this.opts.online?.link.send({ t: 'unready' });
   }
   pause() {
     if (this.hud.over) return;
@@ -619,9 +630,24 @@ export class Game {
     if (this.online) this.opts.online!.link.send({ t: 'buy', item });
     else this.match.buy(this.me, item);
   }
+  /** Not playing yet: before the start or, online, at the door of a match that's already going. */
+  get waiting() {
+    return this.online ? this.match.calm || !this.online.joined : this.match.time === 0;
+  }
+  /** Against bots: the first weapon out of those drawn. Online the server hands it over. */
+  setFirst(weapon: string | null) {
+    if (this.online || !this.waiting) return;
+    this.me.loadout.first = weapon ?? undefined;
+    this.match.outfit(this.me);
+  }
+  /** While an advert is on. */
+  hush(quiet: boolean) {
+    this.sound.setVolume(quiet ? 0 : settings.volume);
+  }
   /** Weapons for the next life. */
   setLoadout(l: Loadout) {
     Object.assign(this.me.loadout, l);
+    if (!this.online && this.match.mode.loadout === 'shop' && this.waiting) this.match.outfit(this.me);
     if (this.online) this.opts.online!.link.send({ t: 'loadout', loadout: { ...l } });
   }
 
@@ -1606,6 +1632,7 @@ export class Game {
     hud.armor = Math.ceil(me.armor);
     hud.alive = me.alive;
     hud.calm = match.calm;
+    hud.waiting = this.waiting;
     hud.respawnIn = Math.max(0, Math.ceil(me.respawnIn));
     hud.backIn = me.alive ? 0 : match.hunt ? hud.respawnIn : Math.max(0, Math.ceil(me.respawnIn - (RESPAWN.auto - RESPAWN.least)));
     hud.shielded = me.alive && me.protectedFor > 0;
@@ -1715,13 +1742,13 @@ export class Game {
       setTimeout(() => (hud.gains = hud.gains.filter((g) => g.id !== id)), 900);
     }
     this.earned = me.score;
-    const boss = match.players.find((p) => p.foe && p.alive && foeById(p.foe.kind).boss);
+    const bosses = match.players.filter((p) => p.foe && p.alive && foeById(p.foe.kind).boss);
     const near = (p: Player) => Math.hypot(p.x - me.x, p.z - me.z) < 2.2 && Math.abs(p.y - me.y) < 1.3;
     const mate = me.alive && me.down <= 0 ? match.people.find((p) => p !== me && p.alive && p.down > 0 && p.helped > 0 && near(p)) : undefined;
     const next: Hud['horde'] = {
       round: h.round, phase: h.phase, left: Math.ceil(h.left), foes: h.foes, points: me.points, spare: me.spare, down: Math.ceil(me.down), helped: Math.round(me.helped * 100),
       alone: me.spare && !match.people.some((p) => p !== me && p.alive && p.down <= 0 && near(p)),
-      boss: boss ? { name: boss.name, health: Math.ceil((boss.health / boss.foe!.max) * 100) } : null, helping: mate ? { name: mate.name, done: Math.round(mate.helped * 100) } : null,
+      bosses: bosses.map((b) => ({ id: b.id, name: b.name, health: Math.ceil((b.health / b.foe!.max) * 100) })), helping: mate ? { name: mate.name, done: Math.round(mate.helped * 100) } : null,
     };
     const key = JSON.stringify(next);
     if (key === this.hordeKey) return;

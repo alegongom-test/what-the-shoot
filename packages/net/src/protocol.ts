@@ -8,7 +8,7 @@ import { z } from 'zod';
  * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
  * through the schemas below, inputs through `readInput`.
  */
-export const PROTOCOL = 11;
+export const PROTOCOL = 12;
 /** Steps of the simulation between snapshots: 30 per second. */
 export const SNAPSHOT_EVERY = 2;
 /** Path of the WebSocket on the server. */
@@ -30,6 +30,8 @@ export const RoomSetup = z.object({
   open: z.boolean(),
   /** People needed for a match to start. */
   min: z.number().int().min(1).max(8),
+  /** Seconds until it starts with whoever is ready, once there are enough people. 0 or nothing: it waits for all of them. */
+  wait: z.number().int().min(0).max(600).optional(),
   /** What's different from usual (see RULES). */
   rules: z.record(z.string().max(12), z.unknown()).transform((o) => cleanRules(o)).optional(),
 });
@@ -54,6 +56,9 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('join'), code: z.string().max(12) }),
   z.object({ t: z.literal('ready'), loadout: LoadoutMsg }),
   z.object({ t: z.literal('unready') }),
+  /** Against the undead, before playing: asks for three weapons, and chooses one of them to start with (null: only the pistol). */
+  z.object({ t: z.literal('gifts') }),
+  z.object({ t: z.literal('first'), weapon: z.string().max(24).nullable() }),
   /** Before the match: appears on the map to walk around it. */
   z.object({ t: z.literal('stroll') }),
   /** One of the quick messages. */
@@ -146,7 +151,9 @@ export type ServerMessage =
   | { t: 'gone'; id: string; name: string; human: boolean }
   | { t: 'host'; id: string }
   /** Before the match: who's here, and the seconds left once everybody is ready. */
-  | { t: 'wait'; people: Waiter[]; left: number | null }
+  | { t: 'wait'; people: Waiter[]; left: number | null; /** Seconds until it starts without those who aren't ready. */ due: number | null }
+  /** The weapons one may start with, and the chosen one. */
+  | { t: 'gifts'; list: string[]; first: string | null }
   /** Somebody says a quick message. Without a name: one of those who hide, and nobody is told which. */
   | { t: 'say'; from: string | null; phrase: string }
   /** It starts. */

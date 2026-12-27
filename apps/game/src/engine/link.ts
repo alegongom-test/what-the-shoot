@@ -37,7 +37,9 @@ export class Link {
     /** When the next match starts (performance.now), once this one is over. */
     nextAt: 0,
     /** Before the match: who's ready, and when it starts (performance.now) once everybody is. */
-    wait: null as null | { people: Waiter[]; startAt: number },
+    wait: null as null | { people: Waiter[]; startAt: number; /** When it starts without those who aren't ready. */ dueAt: number },
+    /** Weapons to choose the first one from. */
+    gifts: null as null | { list: string[]; first: string | null },
     min: 2,
     open: true,
     ping: 0,
@@ -121,7 +123,7 @@ export class Link {
       case 'match':
         this.start = m;
         this.listener = null;
-        Object.assign(s, { code: m.code, host: m.host, nextAt: 0, wait: null, error: '', coop: m.setup.coop, min: m.setup.min, open: m.setup.open });
+        Object.assign(s, { code: m.code, host: m.host, nextAt: 0, wait: null, gifts: null, error: '', coop: m.setup.coop, min: m.setup.min, open: m.setup.open });
         this.count();
         this.onStart(m);
         break;
@@ -141,8 +143,11 @@ export class Link {
         this.listener?.gone(m.id);
         break;
       case 'wait':
-        s.wait = { people: m.people, startAt: m.left === null ? 0 : performance.now() + m.left * 1000 };
+        s.wait = { people: m.people, startAt: m.left === null ? 0 : performance.now() + m.left * 1000, dueAt: m.due === null ? 0 : performance.now() + m.due * 1000 };
         s.people = m.people.map(({ id, name, team }) => ({ id, name, team }));
+        break;
+      case 'gifts':
+        s.gifts = { list: m.list, first: m.first };
         break;
       case 'say':
         this.listener?.say(m.from, m.phrase);
@@ -182,7 +187,7 @@ export class Link {
   private forget() {
     this.start = null;
     this.listener = null;
-    Object.assign(this.state, { code: '', host: '', people: [], nextAt: 0, wait: null });
+    Object.assign(this.state, { code: '', host: '', people: [], nextAt: 0, wait: null, gifts: null });
   }
 
   /** Who one is. Name and clothes may have changed since the last time. */
@@ -226,10 +231,10 @@ export class Link {
 
 /** What's chosen in the menu, for the server. Maps made in the editor travel whole. */
 function chosen(): { setup: RoomSetup; map?: unknown } {
-  const { mode, map, level, bots, allies, enemies, coop, open, min } = settings;
+  const { mode, map, level, bots, allies, enemies, coop, open, min, wait } = settings;
   const rules = cleanRules(settings.rules, modeById(mode));
   const builtin = BUILTIN_MAPS.some((m) => m.id === map);
-  return { setup: { mode, map: builtin ? map : '', level, bots, allies, enemies, coop, open, min, rules }, ...(builtin ? {} : { map: loadMap(map) }) };
+  return { setup: { mode, map: builtin ? map : '', level, bots, allies, enemies, coop, open, min, wait, rules }, ...(builtin ? {} : { map: loadMap(map) }) };
 }
 
 export const link = new Link();

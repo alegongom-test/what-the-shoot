@@ -4,7 +4,7 @@ import type { ModeDef } from './modes';
  * Changes to a match its host may make. All of them are numbers out of a short list, so that a menu
  * can offer them and a server can check them without knowing what they do.
  */
-export type RuleId = 'ammo' | 'nades' | 'health' | 'streaks' | 'walls' | 'turrets' | 'crazy' | 'breaks';
+export type RuleId = 'ammo' | 'nades' | 'health' | 'streaks' | 'walls' | 'turrets' | 'crazy' | 'breaks' | 'goal' | 'time' | 'money' | 'rest' | 'gift';
 export type Rules = Record<RuleId, number>;
 /** The unusual ones: what's missing stays as always. */
 export type RuleChanges = Partial<Rules>;
@@ -27,6 +27,11 @@ const fights = (m: ModeDef) => !m.hide;
 const coop = (m: ModeDef) => !!m.coop;
 
 export const RULES: readonly RuleDef[] = [
+  { id: 'goal', name: 'Puntos para ganar', values: [50, 75, 100, 150, 200, 300], usual: 100, label: percent, tell: (v) => `Se gana con el ${percent(v)} de los puntos`, fits: (m) => m.scoreLimit > 0 && m.loadout !== 'ladder' },
+  { id: 'time', name: 'Duración', values: [3, 5, 10, 15, 20, 30], usual: 10, label: (v) => `${v} min`, tell: (v) => `${v} minutos como mucho`, fits: (m) => m.timeLimit > 0 },
+  { id: 'gift', name: 'Arma inicial', values: [0, 1, 2], usual: 1, label: (v) => ['Solo pistola', 'Con anuncio', 'Sin anuncio'][v] ?? '', tell: (v) => (v ? 'Arma inicial a elegir sin anuncio' : 'Se empieza solo con la pistola'), fits: coop },
+  { id: 'money', name: 'Puntos al empezar', values: [0, 50, 100, 200, 400], usual: 100, label: percent, tell: (v) => (v ? `Se empieza con el ${percent(v)} de los puntos` : 'Se empieza sin puntos'), fits: coop },
+  { id: 'rest', name: 'Descanso entre rondas', values: [5, 10, 15, 25, 40], usual: 15, label: (v) => `${v} s`, tell: (v) => `${v} s entre rondas`, fits: coop },
   { id: 'ammo', name: 'Munición máxima', values: [25, 50, 75, 100, 150, 200], usual: 100, label: percent, tell: (v) => `Munición al ${percent(v)}`, fits: (m) => !m.infiniteAmmo },
   { id: 'nades', name: 'Granadas', values: [0, 1, 2, 3, 4, 6], usual: 2, label: String, tell: (v) => (v === 0 ? 'Sin granadas' : v === 1 ? '1 granada' : `${v} granadas`), fits: (m) => fights(m) && m.loadout !== 'ladder' },
   { id: 'health', name: 'Vida', values: [50, 75, 100, 150, 200], usual: 100, label: percent, tell: (v) => `Vida al ${percent(v)}`, fits: fights },
