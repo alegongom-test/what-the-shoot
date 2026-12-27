@@ -74,8 +74,8 @@ describe('las rondas', () => {
     expect(roundPlan(4, 1).count).toBeGreaterThan(roundPlan(1, 1).count);
     expect(roundPlan(4, 10).count).toBeGreaterThan(roundPlan(4, 1).count * 3);
     expect(roundPlan(60, 10).alive).toBe(30);
-    expect([5, 10, 15, 20].map((r) => roundPlan(r, 1).boss)).toEqual([...BOSSES, BOSSES[0]]);
-    expect(roundPlan(20, 1).again).toBe(1);
+    expect([...BOSSES, BOSSES[0]].map((_, i) => roundPlan(5 * (i + 1), 1).boss)).toEqual([...BOSSES, BOSSES[0]]);
+    expect(roundPlan(5 * (BOSSES.length + 1), 1).again).toBe(1);
     expect(roundPlan(7, 1).boss).toBeNull();
   });
 

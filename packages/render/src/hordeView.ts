@@ -1,6 +1,6 @@
 import { BOOSTS, muzzleOf, type BoostKind, type Crate, type Drop, type Gadget, type HordeState, type Vec3, type Wall } from '@wts/sim';
 import {
-  AdditiveBlending, BoxGeometry, type BufferGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3, type Object3D,
+  AdditiveBlending, BoxGeometry, type BufferGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3, type Object3D,
 } from 'three';
 import type { Effects } from './effects';
 import { sharedMaterial } from './materials';
@@ -79,6 +79,7 @@ export class HordeView {
   private cone = new ConeGeometry(0.55, 4, 14, 1, true).translate(0, -2, 0);
   /** One turn of a whirlwind, open on one side so that it can be seen spinning. */
   private swirl = new CylinderGeometry(1.15, 0.85, 1, 26, 1, true, 0, 5);
+  private pool = new CircleGeometry(1, 30).rotateX(-Math.PI / 2);
   private bolts: InstancedMesh;
   private live: { from: Vector3; to: Vector3; left: number }[] = [];
   /** The way of a red hot needle, for a moment. */
@@ -319,6 +320,11 @@ export class HordeView {
         const lights: Mesh[] = [];
         if (model) all.add(model.group);
         if (g.kind === 'mine') all.add(this.mesh('mine', MINE));
+        if (g.kind === 'acid') for (const [r, c, o] of [[1, '#6f9a1e', 0.5], [0.8, '#a9dc2e', 0.55], [0.45, '#d6ff5a', 0.5]] as const) {
+          const disc = new Mesh(this.pool, new MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false }));
+          disc.position.y = 0.012 + r * 0.004;
+          lights.push(disc);
+        }
         if (g.kind === 'tornado') for (let i = 0; i < 6; i++) {
           const o = new Mesh(this.swirl, glow(i % 2 ? '#e8eef2' : '#a9b7c2', 0.13));
           o.position.y = 0.25 + i * 0.5;
@@ -363,6 +369,20 @@ export class HordeView {
           t.all.rotation.y += dt * 1.6;
           if (puff && Math.random() < 0.5) e.emit({ at: g, n: 1, color: PARTY[Math.floor(Math.random() * 6)]!, speed: [2, 5], spread: 1, size: [0.05, 0.1], life: [0.4, 0.9], glow: 1, drag: 1 });
           break;
+        case 'acid': {
+          // It spreads out at once, and its edge never keeps still.
+          const wide = Math.max(0.2, t.lights[0]!.scale.x + (((g.spec?.radius || 2.1) - t.lights[0]!.scale.x) * (1 - Math.exp(-dt * 6))));
+          t.lights.forEach((o, i) => {
+            const r = wide * [1, 0.8, 0.45][i]!;
+            o.scale.set(r * (1 + Math.sin(this.time * 2 + i + g.id) * 0.04), 1, r * (1 + Math.cos(this.time * 1.7 + i + g.id) * 0.04));
+            o.position.x = Math.sin(g.id + i) * 0.12 * i;
+          });
+          if (puff && Math.random() < 0.7) {
+            const [a, r] = [Math.random() * 6.28, Math.sqrt(Math.random()) * wide];
+            e.emit({ at: { x: g.x + Math.cos(a) * r, y: g.y + 0.04, z: g.z + Math.sin(a) * r }, n: 1, color: Math.random() < 0.5 ? '#d6ff5a' : '#9bd42a', dir: { x: 0, y: 1, z: 0 }, speed: [0.2, 0.9], spread: 0.2, size: [0.05, 0.13], grow: 0.5, life: [0.4, 0.9], alpha: 0.6 });
+          }
+          break;
+        }
         case 'mine':
           // It blinks, so that whoever looks where they step can see it.
           if (puff && Math.floor(this.time * 20 + g.id) % 22 === 0) e.emit({ at: { x: g.x, y: g.y + 0.1, z: g.z }, n: 1, color: '#ff3a2a', speed: [0, 0], spread: 1, size: [0.09, 0.12], life: [0.12, 0.2], glow: 1 });
@@ -399,7 +419,7 @@ export class HordeView {
   dispose() {
     this.root.removeFromParent();
     for (const g of this.made.values()) g.dispose();
-    for (const g of [this.halo, this.column, this.cone, this.swirl, this.bolts.geometry]) g.dispose();
+    for (const g of [this.halo, this.column, this.cone, this.swirl, this.pool, this.bolts.geometry]) g.dispose();
     this.root.traverse((o: Object3D) => {
       if (o instanceof Mesh && o.material instanceof MeshBasicMaterial) o.material.dispose();
     });

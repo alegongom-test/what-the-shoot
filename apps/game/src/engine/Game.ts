@@ -184,6 +184,9 @@ const BOSS_TIPS: Partial<Record<FoeKind, string>> = {
   butcher: 'esquiva su embestida; si choca, queda aturdido',
   matron: 'rompe sus huevos o se curará',
   colossus: 'salta cuando golpee el suelo',
+  harpy: 'apártate cuando se lance en picado; si falla, queda aturdida en el suelo',
+  blight: 'no pises el ácido y no te quedes quieto',
+  chimera: 'al morir se divide en tres: una quema, otra envenena y otra aturde',
 };
 const NEWS: Record<number, string> = {
   3: 'Llegan los corredores: rápidos y frágiles',
@@ -458,7 +461,7 @@ export class Game {
     const holes = this.view.rehearse();
     if (holes) undo.push(holes);
     // One of each of the undead: from then on, more of them cost next to nothing.
-    const horde = this.match.mode.coop ? FOES.flatMap((f) => [0, 1, 2].slice(0, f.id === 'walker' ? 3 : f.id === 'runner' ? 2 : 1).map((n) => new Undead(f.id, n))) : [];
+    const horde = this.match.horde ? FOES.flatMap((f) => [0, 1, 2].slice(0, f.id === 'walker' ? 3 : f.id === 'runner' ? 2 : 1).map((n) => new Undead(f.id, n))) : [];
     for (const u of horde) this.scene.add(u.object);
     if (this.match.horde) undo.push(this.crazy.rehearse());
     horde[0]?.mad({ frozen: true, cold: false, dance: false, float: false });
@@ -927,8 +930,12 @@ export class Game {
           this.onKill(e);
           break;
         case 'explosion': {
-          if (e.weapon === 'spit') {
-            effects.splat(e.at, 0.8);
+          if (e.weapon === 'feather') {
+            effects.splat(e.at, 0.3, '#8f6aa8');
+            break;
+          }
+          if (e.weapon === 'spit' || e.weapon === 'flask') {
+            effects.splat(e.at, e.weapon === 'spit' ? 0.8 : 1.5);
             sound.splat(e.at, this.muffled(e.at));
             break;
           }
@@ -1760,7 +1767,7 @@ export class Game {
     }
     this.earned = me.score;
     if (!match.mode.coop) return;
-    const bosses = match.players.filter((p) => p.foe && p.alive && foeById(p.foe.kind).boss);
+    const bosses = match.players.filter((p) => p.foe && p.alive && (foeById(p.foe.kind).boss || foeById(p.foe.kind).kin));
     const near = (p: Player) => Math.hypot(p.x - me.x, p.z - me.z) < 2.2 && Math.abs(p.y - me.y) < 1.3;
     const mate = me.alive && me.down <= 0 ? match.people.find((p) => p !== me && p.alive && p.down > 0 && p.helped > 0 && near(p)) : undefined;
     const next: Hud['horde'] = {

@@ -1,6 +1,6 @@
 import { loft, metricUVs, type Section } from '@wts/three-builder';
 import { modById } from '@wts/sim';
-import { DodecahedronGeometry, Box3, BufferGeometry, Color, ExtrudeGeometry, Group, LatheGeometry, Mesh, Shape, SphereGeometry, TorusGeometry, Vector2, type Material } from 'three';
+import { ConeGeometry, DodecahedronGeometry, Box3, BufferGeometry, Color, ExtrudeGeometry, Group, LatheGeometry, Mesh, Shape, SphereGeometry, TorusGeometry, Vector2, type Material } from 'three';
 import { MORE } from './arsenal';
 import { dress, MAD } from './locuras';
 import { cyl, place, rbox } from './body';
@@ -286,6 +286,22 @@ const DESIGNS: Record<string, Design> = {
       return { muzzle: v(0, 0, 0), left: v(0, 0, 0), leftHold: 'fist', sight: v(0, 0, 0), stance: 'pistol', length: 0.2 };
     },
   },
+  feather: {
+    color: '#6f4a86',
+    build: (g) => {
+      g.put('accent', new ConeGeometry(0.035, 0.42, 4).scale(1, 1, 0.3), [0, 0, -0.05], [-Math.PI / 2, 0, 0], '#6f4a86');
+      g.put('accent', new SphereGeometry(0.02, 6, 5), [0, 0, 0.16], [0, 0, 0], '#ff8ae0');
+      return { muzzle: v(0, 0, 0), left: v(0, 0, 0), leftHold: 'fist', sight: v(0, 0, 0), stance: 'pistol', length: 0.4 };
+    },
+  },
+  flask: {
+    color: '#b6ec3a',
+    build: (g) => {
+      g.put('accent', new SphereGeometry(0.1, 12, 9), [0, 0, 0], [0, 0, 0], '#b6ec3a');
+      g.put('accent', new SphereGeometry(0.045, 8, 6), [0, 0.13, 0], [0, 0, 0], '#dfe8e0');
+      return { muzzle: v(0, 0, 0), left: v(0, 0, 0), leftHold: 'fist', sight: v(0, 0, 0), stance: 'pistol', length: 0.3 };
+    },
+  },
   rock: {
     color: '#62666d',
     build: (g) => {
@@ -544,7 +560,7 @@ export function buildWeapon(id: string, paint: Paint | null = null, mods: readon
 }
 
 export const weaponAnchors = (id: string, mods: readonly string[] = []): Anchors => geometryOf(id, mods).anchors;
-const FLYING: Record<string, string> = { 'rocket-launcher': 'rocket', 'missile-launcher': 'missile', 'grenade-launcher': 'shell', flash: 'flash', sticky: 'sticky', storm: 'ember', spit: 'spit', rock: 'rock', sumidero: 'void', gallinero: 'hen', discoteca: 'disco', 'turret-rocket': 'missile', tirachinas: 'dart', enjambre: 'dart', traca: 'firework', petardo: 'banger', wasp: 'wasp' };
+const FLYING: Record<string, string> = { 'rocket-launcher': 'rocket', 'missile-launcher': 'missile', 'grenade-launcher': 'shell', flash: 'flash', sticky: 'sticky', storm: 'ember', spit: 'spit', rock: 'rock', feather: 'feather', flask: 'flask', sumidero: 'void', gallinero: 'hen', discoteca: 'disco', 'turret-rocket': 'missile', tirachinas: 'dart', enjambre: 'dart', traca: 'firework', petardo: 'banger', wasp: 'wasp' };
 /** Model that flies when a launcher fires or somebody throws something. */
 export const projectileModel = (weapon: string) => FLYING[weapon] ?? 'grenade';
 

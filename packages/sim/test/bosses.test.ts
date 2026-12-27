@@ -24,6 +24,13 @@ it('en Solo jefes no aparece nada más, y cada vez vienen más', () => {
   expect(foes).toHaveLength(1);
   expect(foeById(foes[0]!.foe!.kind).boss).toBe(true);
   expect([1, 2, 3, 5, 30].map((r) => bossRound(r, 1).bosses.length)).toEqual([1, 1, 2, 3, 6]);
+  // They take turns in a different order each time.
+  const order = (seed: number) => {
+    const o = new Match(map, { mode: 'bosses', seed });
+    o.brain!.begin(11);
+    return (o.brain as unknown as { queue: string[] }).queue.join();
+  };
+  expect(new Set([1, 2, 3, 4, 5, 6].map(order)).size).toBeGreaterThan(3);
   expect(bossRound(8, 1).again).toBeGreaterThan(bossRound(2, 1).again);
 });
 

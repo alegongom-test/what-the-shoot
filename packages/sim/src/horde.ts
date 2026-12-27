@@ -1,7 +1,7 @@
-import { ACTS, bossRound, BURST, FOES, foeById, ROCK, roundPlan, SLAM, SPIT, type FoeAct, type FoeKind, type FoeState } from './foes';
+import { ACTS, bossRound, BOSSES, BURST, FEATHER, FLASK, FOES, foeById, KIN, ROCK, roundPlan, SLAM, SPIT, type FoeAct, type FoeKind, type FoeState } from './foes';
 import { FlowField } from './flow';
-import { chestAt, eyeAt, idleInput, unseen, type Match, type Player } from './match';
-import { burstAt, flame, toss, SHRUNK } from './havoc';
+import { chestAt, eyeAt, HEIGHT, idleInput, unseen, type Match, type Player } from './match';
+import { burstAt, flame, puddle, toss, SHRUNK } from './havoc';
 import { CRAZY } from './crazy';
 import { boostById, BOOSTS, CRATE, DROP, noBoosts, POWER, POWERS, type BoostKind, type Boosts, type Crate, type Drop } from './powers';
 import { carryOf, modsForSale, priceOf, weaponsForSale } from './shop';
@@ -63,9 +63,15 @@ export class Horde {
   private spawnIn = 0;
   private fieldIn = 0;
   private nextId = 1;
+  /** Whose turn it is among the bosses. */
+  private order = [...BOSSES];
 
   constructor(private m: Match) {
     this.field = new FlowField(m.prepared.nav);
+    for (let i = this.order.length - 1; i > 0; i--) {
+      const j = Math.floor(this.rnd * (i + 1));
+      [this.order[i], this.order[j]] = [this.order[j]!, this.order[i]!];
+    }
     if (m.mode.bosses) this.state.left = BREAKS.bosses;
     // Looked for now, and not in the middle of a round.
     if (!m.mode.lab) void m.prepared.nav.ledges;
@@ -118,11 +124,11 @@ export class Horde {
   begin(round: number) {
     const { m, state } = this;
     if (m.mode.bosses) {
-      const plan = (this.plan = bossRound(round, m.people.length));
+      const plan = (this.plan = bossRound(round, m.people.length, this.order));
       this.queue = [...plan.bosses];
       if (round === 1) for (const p of m.people) if (p.bot) this.shopping(p);
     } else {
-      this.plan = roundPlan(round, m.people.length);
+      this.plan = roundPlan(round, m.people.length, this.order);
       this.queue = Array.from({ length: this.plan.count }, () => this.pick(round));
       if (this.plan.boss) this.queue.unshift(this.plan.boss);
     }
@@ -437,12 +443,12 @@ export class Horde {
     const d = foeById(kind);
     const p = m.addFoe(`z${this.nextId++}`, kind);
     const people = Math.max(1, m.people.length);
-    const max = Math.round(d.health * (d.boss ? (0.55 + 0.45 * people) * (1 + 0.6 * plan.again) * Math.min(1.5, plan.health) : plan.health));
+    const max = Math.round(d.health * (d.boss || d.kin ? (0.55 + 0.45 * people) * (1 + 0.6 * plan.again) * Math.min(1.5, plan.health) : plan.health));
     Object.assign(p, { x: at.x, y: at.y, z: at.z, health: max, yaw: this.rnd * 6.28 });
     const near = this.prey[0];
     if (near) p.yaw = yawTo(p, near);
     p.input = { ...idleInput(), yaw: p.yaw };
-    Object.assign(p.foe!, { max, pace: (d.boss ? 1 + (plan.pace - 1) * 0.5 : plan.pace) * (0.88 + this.rnd * 0.24), force: plan.force, wait: 0.6, special: d.jumps || d.climbs ? 0.4 + this.rnd : 4 + this.rnd * 2, think: this.rnd * 0.1, hatch: 12 });
+    Object.assign(p.foe!, { max, pace: (d.boss || d.kin ? 1 + (plan.pace - 1) * 0.5 : plan.pace) * (0.88 + this.rnd * 0.24), force: plan.force, wait: 0.6, special: d.jumps || d.climbs ? 0.4 + this.rnd : 4 + this.rnd * 2, think: this.rnd * 0.1, hatch: 12 });
     return p;
   }
 
@@ -462,7 +468,11 @@ export class Horde {
     }
     p.size = d.size * (f.shrunk > 0 ? SHRUNK[d.boss ? 'boss' : 'size'] : 1);
     if (f.shrunk > 0 && !d.boss && this.underfoot(p)) return;
-    if (this.helpless(p, f, dt)) return;
+    if (this.helpless(p, f, dt)) {
+      // Whatever stops its wings brings it down.
+      f.aloft = false;
+      return;
+    }
     // Dazzled: they don't know where to go.
     if (p.blind > 0.4 && !d.boss) {
       this.act(f, 'walk');
@@ -470,6 +480,7 @@ export class Horde {
     }
     const prey = this.m.player(f.target);
     const target = prey?.alive && prey.down <= 0 ? prey : null;
+    if (d.flies) return this.fly(p, f, target, dt);
     if (f.act !== 'walk') {
       this.during(p, f, target, dt);
       if (f.t >= ACTS[f.act]) this.act(f, 'walk');
@@ -513,7 +524,7 @@ export class Horde {
   }
 
   private act(f: FoeState, act: FoeAct) {
-    Object.assign(f, { act, t: 0, done: false });
+    Object.assign(f, { act, t: 0, done: false, thrown: 0 });
   }
   private turn(p: Player, yaw: number, dt: number, speed: number) {
     const a = wrap(yaw - p.yaw);
@@ -536,8 +547,10 @@ export class Horde {
       f.target = q.id;
     }
     const q = m.player(f.target);
-    const way = field.ahead(p);
-    if (q && best < 6 && Math.abs(q.y - p.y) < 0.6 && m.prepared.nav.straight(p, q)) f.to = { x: q.x, y: q.y, z: q.z };
+    // (Those that fly look for their way on the floor under them.)
+    const feet = f.aloft ? { x: p.x, y: m.world.groundHeight(p.x, p.z, p.y + 0.3), z: p.z } : p;
+    const way = field.ahead(feet);
+    if (q && best < 6 && Math.abs(q.y - feet.y) < 0.6 && m.prepared.nav.straight(feet, q)) f.to = { x: q.x, y: q.y, z: q.z };
     else f.to = way?.to ?? (q && best < 10 ? { x: q.x, y: q.y, z: q.z } : f.to);
     if (foeById(f.kind).climbs) this.upTheWall(p, f, q ?? null, way?.left ?? Infinity);
     // A dancing puppet is worth going out of one's way.
@@ -620,6 +633,10 @@ export class Horde {
         if (l < 5 && Math.abs(t.y - p.y) < 1.5) return start('slam', 5);
         if (l < 6 || l > 28 || !this.clear(p, t)) return false;
         return start('throw', 4.5);
+      case 'blight':
+        if (f.special > 0 || Math.abs(t.y - p.y) > 5) return false;
+        if (l < 4) return start('spill', 6);
+        return l < 20 && this.clear(p, t) && start('douse', 4);
       default:
         return false;
     }
@@ -714,6 +731,22 @@ export class Horde {
       case 'lay':
         if (once(0.9)) this.lay(p);
         return;
+      case 'douse':
+        // One where they're going, and the others where they could run away to.
+        while (t && f.thrown < 3 && f.t > 0.35 + f.thrown * 0.2) {
+          const a = f.thrown++ ? (f.thrown === 2 ? 1 : -1) * (1.1 + this.rnd * 0.5) : null;
+          const back = yawTo(t, p);
+          this.hurl(p, t, 'flask', FLASK, 0.6, a === null ? undefined : { x: -Math.sin(back + a) * 2.8, z: -Math.cos(back + a) * 2.8 });
+        }
+        return;
+      case 'spill':
+        if (!once(0.7)) return;
+        m.events.push({ type: 'slam', at: { x: p.x, y: p.y, z: p.z }, radius: 1.5 });
+        for (let k = 0; k < 6; k++) {
+          const at = { x: p.x + Math.cos(k * 1.047) * 2.6, y: p.y + 0.4, z: p.z + Math.sin(k * 1.047) * 2.6 };
+          if (m.world.sees({ x: p.x, y: p.y + 0.6, z: p.z }, at)) puddle(m, p.id, at);
+        }
+        return;
       case 'throw':
         if (once(0.62) && t) this.hurl(p, t, 'rock', ROCK, 0.5);
         return;
@@ -730,6 +763,126 @@ export class Horde {
           q.grounded = false;
         }
     }
+  }
+
+  // ---------- on the wing ----------
+  /** Up there it keeps its distance and throws feathers, until it comes down on somebody. If it misses, it stays on the floor for a moment. */
+  private fly(p: Player, f: FoeState, t: Player | null, dt: number) {
+    const { m } = this;
+    const d = foeById(f.kind);
+    if (f.act === 'stunned') {
+      f.aloft = false;
+      f.speed = 0;
+      if (f.t < 1.9) return;
+      this.act(f, 'walk');
+    }
+    f.aloft = true;
+    p.grounded = false;
+    const quick = f.pace * (f.cold > 0 ? 0.5 : 1) * (f.shrunk > 0 ? SHRUNK.speed : 1);
+    // (Once it comes down, it doesn't change its mind.)
+    if (f.act !== 'dive' && (f.think -= dt) <= 0) {
+      f.think += 0.1;
+      if (this.look(p, f)) return;
+    }
+    const l = t ? flat(p, t) : Infinity;
+    const seen = !!t && this.clear(p, t);
+    const roar = (act: FoeAct) => {
+      this.act(f, act);
+      m.events.push({ type: 'roar', player: p.id, at: eyeAt(p) });
+    };
+    if (f.act === 'dive') {
+      if (f.t < 0.55) {
+        // Up a little, looking at whoever it is: time to get out of the way.
+        if (t) this.turn(p, yawTo(p, t), dt, 9);
+        p.yaw = p.input.yaw;
+        f.to = t ? { x: t.x, y: t.y, z: t.z } : f.to;
+        return void this.glide(p, 0, 0.9, 0, dt);
+      }
+      const to = f.to ?? p;
+      const [dx, dy, dz] = [to.x - p.x, to.y + 0.1 - p.y, to.z - p.z];
+      const far = Math.hypot(dx, dy, dz) || 1;
+      if (far > 0.4 && !f.done) {
+        f.done = true;
+        f.from = { x: dx / far, z: dz / far };
+        f.best = dy / far;
+      }
+      const s = 14 * quick;
+      const free = this.glide(p, f.from.x * s, f.best * s, f.from.z * s, dt);
+      const hit = this.prey.find((q) => flat(p, q) < 1.25 && Math.abs(q.y - p.y) < 1.5);
+      if (hit) {
+        this.strike(p, hit, d.damage * 1.3 * f.force, 'swoop', 9);
+        Object.assign(f, { special: 4, wait: 1.2, best: Infinity });
+        return this.act(f, 'walk');
+      }
+      if (free && f.t < ACTS.dive) return;
+      Object.assign(f, { special: 3.5, best: Infinity, aloft: false });
+      m.events.push({ type: 'slam', at: { x: p.x, y: p.y, z: p.z }, radius: 1 });
+      return this.act(f, 'stunned');
+    }
+    if (f.act === 'volley') {
+      while (t && f.thrown < 3 && f.t > 0.3 + f.thrown * 0.17) {
+        f.thrown++;
+        this.hurl(p, t, 'feather', FEATHER, 0.35 * f.thrown);
+      }
+      if (f.t >= ACTS.volley) this.act(f, 'walk');
+    } else if (seen && f.special <= 0 && l > 2.5 && l < 13 && Math.abs(t!.y - p.y) < 4) return roar('dive');
+    else if (seen && f.wait <= 0 && l < 20) {
+      f.wait = 2.6;
+      this.act(f, 'volley');
+    }
+    if (t && (seen || l < 6)) this.turn(p, yawTo(p, t), dt, 6);
+    else if (f.to) this.turn(p, yawTo(p, f.to), dt, 6);
+    p.yaw = p.input.yaw;
+    // Around them when it sees them; by where people walk when it doesn't.
+    let [x, z] = [0, 0];
+    if (seen && t) {
+      const side = Math.sin(f.special * 0.9) > 0 ? 1 : -1;
+      const [ux, uz] = [(t.x - p.x) / (l || 1), (t.z - p.z) / (l || 1)];
+      const near = l > 8 ? 1 : l < 5 ? -0.8 : 0;
+      [x, z] = [ux * near - uz * side * 0.6, uz * near + ux * side * 0.6];
+    } else if (f.to) {
+      const far = flat(p, f.to);
+      if (far > 0.1) [x, z] = [(f.to.x - p.x) / far, (f.to.z - p.z) / far];
+    }
+    const s = d.speed * quick;
+    this.glide(p, x * s, (this.height(p, x, z, f.to?.y ?? null) - p.y) * 3, z * s, dt);
+  }
+  /** How high to go: over people, under the roof, and lower to go through a door. */
+  private height(p: Player, x: number, z: number, way: number | null): number {
+    const { world } = this.m;
+    const floor = world.groundHeight(p.x, p.z, p.y + 0.3);
+    const tall = HEIGHT.stand + 0.05;
+    let top = Math.min((floor === -Infinity ? p.y : floor) + 2.4, world.ceilingHeight(p.x, p.z, p.y + 0.9) - tall);
+    if (way !== null) top = Math.max(top, Math.min(way + 0.3, world.ceilingHeight(p.x, p.z, p.y + 0.9) - tall));
+    for (const k of [0.5, 1, 1.5]) {
+      const [ax, az] = [p.x + x * k, p.z + z * k];
+      const g = world.groundHeight(ax, az, p.y + 0.5);
+      if (g !== -Infinity) top = Math.min(top, Math.max(g + 0.1, world.ceilingHeight(ax, az, g + 1) - tall));
+    }
+    return Math.max(top, floor === -Infinity ? top : floor + 0.1);
+  }
+  /** Moves a body through the air. False: something is in its way. */
+  private glide(p: Player, vx: number, vy: number, vz: number, dt: number): boolean {
+    const { world } = this.m;
+    vy = Math.max(-14, Math.min(3.5, vy));
+    const n = Math.max(1, Math.ceil((Math.hypot(vx, vz) * dt) / 0.1));
+    const [x0, z0] = [p.x, p.z];
+    let free = true;
+    for (let s = 0; s < n; s++) {
+      const [x, z] = [p.x + (vx * dt) / n, p.z + (vz * dt) / n];
+      const q = world.resolve(x, z, p.y + 0.3, p.y + HEIGHT.stand - 0.05);
+      if (q.hit) free = false;
+      if (Math.hypot(q.x - x, q.z - z) > 0.25) break;
+      p.x = q.x;
+      p.z = q.z;
+    }
+    const y = p.y + vy * dt;
+    const floor = world.groundHeight(p.x, p.z, p.y + 0.35);
+    const top = world.ceilingHeight(p.x, p.z, p.y + 0.9) - HEIGHT.stand;
+    p.y = Math.max(floor === -Infinity ? 0 : floor, vy > 0 ? Math.max(p.y, Math.min(y, top)) : y);
+    if (vy < -1 && p.y > y + 1e-4) free = false;
+    Object.assign(p, { vx: (p.x - x0) / dt, vy: 0, vz: (p.z - z0) / dt });
+    return free;
   }
 
   /** Up, and then across. Its body goes by where a walking one couldn't: nothing else moves it meanwhile. */
@@ -795,6 +948,17 @@ export class Horde {
     t.vx += dir.x * push;
     t.vz += dir.z * push;
     this.m.damage(p, t, damage * (p.foe!.shrunk > 0 ? SHRUNK.force : 1), weapon, false, chestAt(t), dir);
+    if (t.alive && t.down <= 0 && !t.decoyOf && t.protectedFor <= 0) {
+      // The one with three heads takes turns.
+      const { kind } = p.foe!;
+      const as = kind === 'chimera' ? KIN[Math.floor(this.rnd * KIN.length)] : kind;
+      if (as === 'cinder') Object.assign(t, { burn: Math.max(t.burn, 3), harmBy: p.id });
+      else if (as === 'venom') Object.assign(t, { poison: Math.max(t.poison, 5), harmBy: p.id });
+      else if (as === 'jolt') {
+        this.m.events.push({ type: 'arc', from: chestAt(p), to: [chestAt(t)] });
+        Object.assign(t, { blind: Math.max(t.blind, 0.9), slow: Math.max(t.slow, 2) });
+      }
+    }
     if (t.powers.includes('thorns') && !t.decoyOf) {
       this.m.events.push({ type: 'arc', from: chestAt(t), to: [chestAt(p)] });
       toss(p, { x: -dir.x, y: 0, z: -dir.z }, 9, 3.5, t, 0.8);
@@ -802,10 +966,10 @@ export class Horde {
     }
   }
   /** Throws something to where somebody is going to be. */
-  private hurl(p: Player, t: Player, weapon: string, spec: ProjectileSpec, lead: number) {
+  private hurl(p: Player, t: Player, weapon: string, spec: ProjectileSpec, lead: number, off = { x: 0, z: 0 }) {
     const from = eyeAt(p);
     const time = Math.hypot(t.x - from.x, t.z - from.z) / spec.speed;
-    const to = { x: t.x + t.vx * time * lead, y: chestAt(t).y - 0.3 + 0.5 * spec.gravity * time * time, z: t.z + t.vz * time * lead };
+    const to = { x: t.x + off.x + t.vx * time * lead, y: chestAt(t).y - 0.3 + 0.5 * spec.gravity * time * time, z: t.z + off.z + t.vz * time * lead };
     const l = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) || 1;
     this.m.launch(p, weapon, spec, { x: (to.x - from.x) / l, y: (to.y - from.y) / l, z: (to.z - from.z) / l }, 0.5, null);
   }
@@ -856,6 +1020,18 @@ export class Horde {
     if (by && !by.foe) this.earn(by, d.bounty + (head ? POINTS.head : 0));
     if (d.boss) for (const q of this.m.people) if (q !== by) this.earn(q, d.bounty);
     if (f.kind !== 'egg' && !this.m.mode.lab && this.dropIn <= 0 && !this.state.drops.length && this.rnd < DROP.chance) this.drop(BOOSTS[Math.floor(this.rnd * BOOSTS.length)]!.id, p);
+    if (f.kind === 'chimera') {
+      // Three out of one.
+      const { nav } = this.m.prepared;
+      this.m.events.push({ type: 'poof', at: chestAt(p) });
+      KIN.forEach((kind, i) => {
+        const a = p.yaw + (i * Math.PI * 2) / 3;
+        const near = nav.nodes[nav.nearest({ x: p.x + Math.cos(a) * 1.4, y: p.y, z: p.z + Math.sin(a) * 1.4 }, 1)];
+        const at = near && this.m.world.sees(chestAt(p), { x: near.x, y: near.y + 1, z: near.z }) ? near : p;
+        // Not from thin air, if it was in the middle of a jump.
+        this.bring(kind, { x: at.x, y: at.y, z: at.z }).grounded = p.grounded || at !== p;
+      });
+    }
     if (f.kind !== 'bloater') return;
     f.killer = by?.id ?? null;
     this.act(f, 'fuse');
@@ -865,6 +1041,9 @@ export class Horde {
   remains(p: Player, dt: number): boolean {
     const f = p.foe!;
     f.t += dt;
+    // Nothing holds it up there any more.
+    const floor = f.aloft ? this.m.world.groundHeight(p.x, p.z, p.y + 0.3) : -Infinity;
+    if (floor !== -Infinity) p.y = Math.max(floor, p.y - 9 * dt);
     if (f.act === 'fuse' && !f.done && f.t >= ACTS.fuse) {
       f.done = true;
       p.lasts = 0;

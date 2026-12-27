@@ -1,10 +1,10 @@
 import type { Team } from '@wts/maps';
 import { Bot, type BotLevel } from './bot';
 import { Chat } from './chat';
-import { foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
+import { FEATHER, FLASK, foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
 import { freshHorde, Horde, POINTS, type HordeState } from './horde';
 import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, tollOf, type Form, type HuntState } from './props';
-import { land, PETARDO, stepHavoc, touched, unleash } from './havoc';
+import { land, PETARDO, puddle, stepHavoc, touched, unleash } from './havoc';
 import { type BoostKind, fullHealth, POWER, useOf } from './powers';
 import { deliver, noSale, priceOf } from './shop';
 import { buildById, refundOf, stepTurrets, turretSpec } from './turrets';
@@ -190,7 +190,7 @@ export interface Projectile extends Vec3 {
 }
 
 /** What gadgets there are, drones and what the crazy weapons leave. The order matters for the network. */
-export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado'] as const;
+export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado', 'acid'] as const;
 export type GadgetKind = (typeof GADGETS)[number];
 /** Something that acts by itself for a player. */
 export interface Gadget extends Vec3 {
@@ -334,7 +334,7 @@ const ASK_AGAIN = 8;
 const BY_REWARD = new Set(['drone', 'storm', 'burn', 'poison', 'chaos', 'turret-gun', 'turret-rocket', 'turret-tesla', 'bait', 'carom', 'mine', 'wasp', 'quake', 'tornado']);
 
 /** How whatever flies under that name behaves. */
-export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : id === 'petardo' ? PETARDO : id === 'wasp' ? WASP : (turretSpec(id) ?? throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
+export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : id === 'feather' ? FEATHER : id === 'flask' ? FLASK : id === 'petardo' ? PETARDO : id === 'wasp' ? WASP : (turretSpec(id) ?? throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
 
 const tall = (crouch: number) => HEIGHT.stand + (HEIGHT.crouch - HEIGHT.stand) * crouch;
 export const heightOf = (p: { crouch: number; size?: number; form?: Form | null }) => p.form?.thing.h ?? tall(p.crouch) * (p.size ?? 1);
@@ -504,7 +504,7 @@ export class Match {
     const d = foeById(kind);
     const p = this.create(id, d.name, null, { primary: 'rifle', secondary: 'pistol' });
     p.foe = {
-      kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, from: { x: 0, z: 0 },
+      kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, thrown: 0, aloft: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, from: { x: 0, z: 0 },
       best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, shrunk: 0, climb: null, tossedBy: null,
     };
     Object.assign(p, { alive: true, size: d.size, health: d.health });
@@ -661,7 +661,7 @@ export class Match {
         if (!p.alive || !this.brain) continue;
         this.brain.heal(p, dt);
         this.brain.think(p, dt);
-        if (p.alive && p.foe.kind !== 'egg' && p.foe.act !== 'climb') this.move(p, dt);
+        if (p.alive && p.foe.kind !== 'egg' && p.foe.act !== 'climb' && !p.foe.aloft) this.move(p, dt);
         continue;
       }
       if (!p.alive) {
@@ -1457,9 +1457,12 @@ export class Match {
     const at = { x: r.x, y: r.y + 0.05, z: r.z };
     const R = r.spec.radius;
     if (r.spec.flash) return this.dazzle(at, R, owner);
-    const foes = r.weapon === 'spit' || r.weapon === 'rock';
+    const foes = ['spit', 'rock', 'feather', 'flask'].includes(r.weapon);
+    /** Nothing bursts: it only splashes. */
+    const soft = foes && r.weapon !== 'rock';
+    if (r.weapon === 'flask') puddle(this, r.owner, r);
     this.events.push({ type: 'explosion', at, radius: R, weapon: r.weapon });
-    if (r.weapon !== 'spit') this.shatter(at, R, r.spec.damage);
+    if (!soft) this.shatter(at, R, r.spec.damage);
     for (const b of this.world.boxes) {
       if (b.gone || (!b.pane && !b.loose)) continue;
       const c = { x: b.cx, y: (b.y0 + b.y1) / 2, z: b.cz };
@@ -1481,7 +1484,7 @@ export class Match {
       const l = Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z) || 1;
       const dir = { x: (c.x - at.x) / l, y: (c.y - at.y) / l, z: (c.z - at.z) / l };
       const heavy = !!q.foe && (q.foe.kind === 'egg' || !!foeById(q.foe.kind).boss);
-      const push = heavy || r.weapon === 'spit' ? 0 : 9 * k;
+      const push = heavy || soft ? 0 : 9 * k;
       q.vx += dir.x * push;
       q.vz += dir.z * push;
       if (k > 0.25 && push) {
@@ -1765,7 +1768,7 @@ export class Match {
     if (attacker?.perk === 'leech' && attacker !== victim && attacker.alive && attacker.down <= 0) attacker.health = Math.max(attacker.health, Math.min(fullHealth(attacker), attacker.health + Math.min(dmg, victim.health) * PERK.leech));
     if (victim.foe && attacker && !attacker.foe) this.brain?.earn(attacker, Math.min(dmg, victim.health) * POINTS.damage * (weapon.startsWith('turret') ? 0.5 : 1));
     // While trying things out they hit, but nobody falls.
-    if (this.mode.lab && !victim.foe && attacker?.foe) dmg = Math.max(0, Math.min(dmg, victim.health - 1));
+    if (this.mode.lab && !victim.foe && (!attacker || attacker.foe)) dmg = Math.max(0, Math.min(dmg, victim.health - 1));
     victim.health -= dmg;
     victim.sinceHurt = 0;
     victim.mending = 0;

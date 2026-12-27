@@ -1,4 +1,4 @@
-import { foeById } from './foes';
+import { ACID, foeById } from './foes';
 import { chestAt, eyeAt, rayBody, type Gadget, type GameEvent, type Match, type Player, type Projectile } from './match';
 import { hops } from './turrets';
 import { weaponById, type ProjectileSpec, type WeaponDef } from './weapons';
@@ -154,6 +154,16 @@ export function flame(m: Match, p: Player, weapon: string, at: Vec3, time: numbe
   begin(m, 'flame', p.id, weapon, { x: at.x, y, z: at.z }, time);
 }
 
+/** Acid on the floor under a point. The oldest one dries up to make room. */
+export function puddle(m: Match, owner: string, at: Vec3) {
+  const all = m.gadgets.filter((g) => g.kind === 'acid');
+  if (all.some((g) => gap(g, at) < 0.8)) return;
+  const y = m.world.groundHeight(at.x, at.z, at.y + 0.3);
+  if (at.y - y > 5 || y === -Infinity) return;
+  if (all.length >= ACID.most) m.gadgets.splice(m.gadgets.indexOf(all[0]!), 1);
+  begin(m, 'acid', owner, 'acid', { x: at.x, y, z: at.z }, ACID.time, { speed: 0, gravity: 0, radius: ACID.radius, damage: ACID.damage, life: 0 });
+}
+
 function begin(m: Match, kind: Gadget['kind'], owner: string, weapon: string, at: Vec3, left: number, spec?: Projectile['spec']) {
   m.gadgets.push({ id: m.newId(), kind, owner, weapon, spec, x: at.x, y: at.y, z: at.z, yaw: 0, health: 1, left, wait: 0, think: 0, target: null, path: [] });
 }
@@ -262,6 +272,16 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
       g.y = Math.max(floor, g.y - 9 * dt);
       return false;
     }
+    case 'acid':
+      if (g.wait <= 0) {
+        g.wait = 0.5;
+        for (const q of m.players) {
+          if (q.foe || q.decoyOf || !q.alive || q.down > 0 || Math.hypot(q.x - g.x, q.z - g.z) > ACID.radius || Math.abs(q.y - g.y) > 0.5) continue;
+          m.damage(owner, q, ACID.damage, 'acid', false, chestAt(q), { x: 0, y: 1, z: 0 });
+          Object.assign(q, { poison: Math.max(q.poison, 1.2), harmBy: g.owner });
+        }
+      }
+      return g.left <= 0;
     case 'mine':
       if (g.wait <= 0 && rivals().some((q) => Math.hypot(q.x - g.x, q.z - g.z) < MINES.reach && q.y - g.y > -0.6 && q.y - g.y < 1)) return end();
       return g.left <= 0 || !owner;
