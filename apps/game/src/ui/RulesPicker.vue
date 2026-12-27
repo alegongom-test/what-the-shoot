@@ -26,11 +26,13 @@ function set(id: RuleId, v: number, usual: number) {
 <style scoped>
 .rules {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
   gap: 10px;
 }
 .list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
   gap: 8px 22px;
   max-width: 760px;
 }
