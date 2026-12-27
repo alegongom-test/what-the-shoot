@@ -4,7 +4,7 @@ import { Chat } from './chat';
 import { FEATHER, FLASK, foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
 import { freshHorde, Horde, POINTS, type HordeState } from './horde';
 import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, tollOf, type Form, type HuntState } from './props';
-import { land, PETARDO, puddle, stepHavoc, touched, unleash } from './havoc';
+import { land, PETARDO, puddle, stepHavoc, throughPortal, touched, unleash } from './havoc';
 import { type BoostKind, fullHealth, POWER, useOf } from './powers';
 import { deliver, noSale, priceOf } from './shop';
 import { buildById, refundOf, stepTurrets, turretSpec } from './turrets';
@@ -196,7 +196,7 @@ export interface Projectile extends Vec3 {
 }
 
 /** What gadgets there are, drones and what the crazy weapons leave. The order matters for the network. */
-export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado', 'acid', 'den'] as const;
+export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado', 'acid', 'den', 'portal'] as const;
 export type GadgetKind = (typeof GADGETS)[number];
 /** Something that acts by itself for a player. */
 export interface Gadget extends Vec3 {
@@ -213,6 +213,8 @@ export interface Gadget extends Vec3 {
   think: number;
   target: string | null;
   path: Vec3[];
+  /** The other mouth of a portal; `yaw` is where the first one looks. */
+  far?: Vec3;
 }
 
 /** Rewards that change the match for everybody. `team`: whose they are; in chaos, who suffers it. */
@@ -275,7 +277,10 @@ export type GameEvent =
   | { type: 'step'; player: string; at: Vec3; loud: boolean }
   | { type: 'jump'; player: string; at: Vec3 }
   /** `what`: not somebody's feet but something thrown, that begins there. */
-  | { type: 'land'; player: string; at: Vec3; what?: Exclude<ProjectileSpec['land'], 'swarm'> }
+  | { type: 'land'; player: string; at: Vec3; what?: Exclude<ProjectileSpec['land'], 'swarm'> | 'portal' }
+  /** Goes through a portal, or a portal can't be opened there. */
+  | { type: 'warp'; player: string; at: Vec3 }
+  | { type: 'fizzle'; player: string; at: Vec3 }
   | { type: 'spawn'; player: string }
   | { type: 'pickup'; player: string; id: string; kind: PickupState['kind']; weapon?: string }
   /** The undead: a round starts or ends, somebody falls or gets up, a boss announces something or hits the ground. */
@@ -1032,6 +1037,11 @@ export class Match {
     const cos = Math.cos(p.yaw);
     const tx = (-sin * f + cos * r) * speed;
     const tz = (-cos * f - sin * r) * speed;
+    const out = this.gadgets.length ? throughPortal(this, p, tx, tz) : null;
+    if (out) {
+      Object.assign(p, out);
+      this.events.push({ type: 'warp', player: p.id, at: chestAt(p) });
+    }
     const k = 1 - Math.exp(-dt * (p.grounded ? 14 : 3));
     p.vx += (tx - p.vx) * k;
     p.vz += (tz - p.vz) * k;
@@ -1251,7 +1261,7 @@ export class Match {
       this.launch(p, def.id, def.projectile, this.aimRay(p, this.spreadOf(p), rng), 0.5, p.lock);
       this.events.push({ type: 'launch', player: p.id, weapon: def.id, from });
     } else if (def.crazy) {
-      this.events.push({ type: 'shot', player: p.id, weapon: def.id, from, traces: unleash(this, p, def, this.aimRay(p, this.spreadOf(p) * 0.3, rng)) });
+      this.events.push({ type: 'shot', player: p.id, weapon: def.id, from, traces: unleash(this, p, def, this.aimRay(p, this.spreadOf(p) * 0.3, rng), state) });
     } else {
       const traces: Extract<GameEvent, { type: 'shot' }>['traces'] = [];
       const spread = this.spreadOf(p);

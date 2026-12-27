@@ -355,9 +355,9 @@ export function applyFoe(p: Player, a: FoeRow, b: FoeRow, k: number, span: numbe
 export type ProjectileRow = [number, string, string, number, number, number, number, number, number];
 export const packProjectile = (p: Projectile): ProjectileRow => [p.id, p.owner, p.weapon, round(p.x, 100), round(p.y, 100), round(p.z, 100), round(p.vx, 10), round(p.vy, 10), round(p.vz, 10)];
 
-/** id, owner, x, y, z, yaw, kind, radius */
-export type GadgetRow = [number, string, number, number, number, number, number, number];
-export const packGadget = (g: Gadget): GadgetRow => [g.id, g.owner, round(g.x, 100), round(g.y, 100), round(g.z, 100), round(g.yaw, 100), GADGETS.indexOf(g.kind), round(g.spec?.radius ?? 0, 10)];
+/** id, owner, x, y, z, yaw, kind, radius; of a portal, also the other mouth and the seconds left */
+export type GadgetRow = [number, string, number, number, number, number, number, number, ...number[]];
+export const packGadget = (g: Gadget): GadgetRow => [g.id, g.owner, ...[g.x, g.y, g.z].map((v) => round(v, g.far ? 1e3 : 100)) as [number, number, number], round(g.yaw, g.far ? 1e4 : 100), GADGETS.indexOf(g.kind), round(g.spec?.radius ?? 0, 10), ...(g.far ? [round(g.far.x, 1e3), round(g.far.y, 1e3), round(g.far.z, 1e3), round(g.left, 10)] : [])];
 
 /** Short numbers: millimetres are enough for effects. */
 export const tidy = (v: unknown) => JSON.stringify(v, (_k, x: unknown) => (typeof x === 'number' ? round(x, 1000) : x));

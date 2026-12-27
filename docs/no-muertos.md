@@ -59,6 +59,7 @@ Se abre en cualquier momento, pero la partida no se detiene.
 | Ametralladoras | 2000 |
 | Lanzadores | 2600 |
 | Armas locas | 5000 |
+| Abrepuertas | 2500 |
 | Accesorio normal | 500 |
 | Accesorio loco | 1200 |
 
@@ -84,6 +85,14 @@ Solo existen en este modo. No hacen daño a los compañeros.
 | Tragaperras (escopeta) | Cada disparo es una tirada: normal (46 %), doble (30 %), triple con baile (17 %) o premio gordo (7 %), con 12 veces el daño y 300 puntos |
 | Ensartador (francotirador) | Aguja de 210 que atraviesa paredes y a todos los que pille en fila. Gana un 35 % de fuerza con cada uno |
 | Traca (lanzamisiles) | Cohete que suelta siete petardos de 62, y cada uno busca a un enemigo. Cuesta **25.000** y no sale en el baúl |
+
+**Abrepuertas** (pistola, 2500 puntos): abre un portal en una pared durante 10 segundos.
+
+- Se pasa andando hacia él, en los dos sentidos. Pasan las personas; los no muertos y los bots, no, ni tampoco las balas.
+- Lleva 2 tiros y 6 de reserva, y solo hace 20 de daño a quien pille en medio.
+- Cada persona puede tener dos abiertos. El tercero cierra el más antiguo.
+- Al otro lado tiene que haber sitio para estar de pie, a la misma altura y a menos de 2,4 m. Si no lo hay, avisa y no gasta el tiro. Así nadie sale del mapa.
+- No sale en el baúl.
 
 ### Baúl
 

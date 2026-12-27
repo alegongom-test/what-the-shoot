@@ -1,7 +1,7 @@
 import { detectRooms, emptyPlanContent, footprintToWalls, rectFootprint } from '@wts/core';
 import { BUILTIN_MAPS, newMap } from '@wts/maps';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { chestAt, DEARER, idleInput, Match, prepareMap, priceOf, STUFFING, TICK, unseen, VEIL, type FoeKind, type GameEvent, type Player } from '../src';
+import { chestAt, DEARER, idleInput, Match, portalAt, prepareMap, priceOf, STUFFING, TICK, unseen, VEIL, type FoeKind, type GameEvent, type Player } from '../src';
 
 const c = emptyPlanContent();
 c.footprint = rectFootprint(30, 12);
@@ -148,5 +148,112 @@ describe('los recogibles', () => {
       seen.add(`${u.x},${u.z}`);
     }
     expect(seen.size).toBeGreaterThan(3);
+  });
+});
+
+describe('el arma de portales', () => {
+  // Two rooms with a thin wall between them, and a door far from where the shots go.
+  const plan = emptyPlanContent();
+  plan.footprint = rectFootprint(20, 10);
+  plan.walls = footprintToWalls(plan.footprint, plan.walls, { thickness: 0.2 });
+  const [top, bottom] = [{ id: 'top', p: [10, 0] as [number, number] }, { id: 'bottom', p: [10, 7.5] as [number, number] }];
+  plan.walls = { nodes: [...plan.walls.nodes, top, bottom], edges: [...plan.walls.edges, { id: 'mid', a: 'top', b: 'bottom', thickness: 0.15 }] };
+  plan.rooms = detectRooms(plan.walls);
+  const two = prepareMap(newMap('dos', 'Dos', plan));
+  let g: Match;
+  let p: Player;
+  let got: GameEvent[];
+  const step = (s: number, each?: () => void) => {
+    for (let t = 0; t < s; t += TICK) {
+      g.brain!.state.left = 99;
+      each?.();
+      g.step();
+      got.push(...g.drain());
+    }
+  };
+  const shootAt = (yaw: number) => {
+    p.input = { ...idleInput(), yaw, ads: true, fire: true };
+    p.ads = 1;
+    p.cooldown = p.reloading = p.swapping = 0;
+    p.prevFire = false;
+    step(TICK);
+    p.input = { ...idleInput(), yaw };
+    step(TICK);
+  };
+  const EAST = -Math.PI / 2;
+  const portals = () => g.gadgets.filter((x) => x.kind === 'portal');
+  beforeEach(() => {
+    g = new Match(two, { mode: 'horde', seed: 3 });
+    p = g.add({ id: 'p', name: 'P', loadout: { primary: 'rifle', secondary: 'pistol' } });
+    got = [];
+    g.give(p, []);
+    Object.assign(p, { weapons: [g.fresh(p, 'portales')], current: 0, x: 6, y: 0, z: -3, vx: 0, vz: 0, protectedFor: 0 });
+  });
+  it('abre un paso de diez segundos, de ida y de vuelta', () => {
+    shootAt(EAST);
+    expect(portals()).toHaveLength(1);
+    expect(p.weapons[0]!.mag).toBe(1);
+    step(1.6, () => Object.assign(p.input, { forward: 1 }));
+    expect(p.x).toBeGreaterThan(10.3);
+    expect(got.filter((e) => e.type === 'warp')).toHaveLength(1);
+    // Standing still, or walking away, nobody goes back.
+    step(0.5, () => Object.assign(p.input, { forward: 0 }));
+    expect(p.x).toBeGreaterThan(10.3);
+    step(1.8, () => Object.assign(p.input, { forward: 1, yaw: Math.PI / 2 }));
+    expect(p.x).toBeLessThan(9.7);
+    expect(got.filter((e) => e.type === 'warp')).toHaveLength(2);
+    step(7);
+    expect(portals()).toHaveLength(0);
+    step(2, () => Object.assign(p.input, { forward: 1, yaw: EAST }));
+    expect(p.x).toBeLessThan(9.8);
+  });
+  it('los no muertos no pasan, y a quien pille en medio le duele poco', () => {
+    const f = g.brain!.bring('walker', { x: 8, y: 0, z: -3 });
+    f.foe!.frozen = 0.5;
+    const { health } = f;
+    f.foe!.frozen = 0;
+    shootAt(EAST);
+    expect(health - f.health).toBeGreaterThan(10);
+    expect(health - f.health).toBeLessThan(35);
+    expect(portals()).toHaveLength(1);
+    // Pushed right against it for a while.
+    p.x = 14;
+    step(3, () => (f.vx = 3));
+    expect(got.some((e) => e.type === 'warp')).toBe(false);
+  });
+  it('hacia fuera del mapa no se abre, ni se gasta el tiro', () => {
+    shootAt(Math.PI / 2);
+    expect(portals()).toHaveLength(0);
+    expect(p.weapons[0]!.mag).toBe(2);
+    expect(got.some((e) => e.type === 'fizzle')).toBe(true);
+  });
+  it('como mucho dos a la vez por persona', () => {
+    p.weapons[0]!.mag = 9;
+    for (const z of [-2, -4, -6]) {
+      p.z = z;
+      shootAt(EAST);
+    }
+    expect(portals()).toHaveLength(2);
+    expect(portals().map((x) => Math.round(x.z))).toEqual([-4, -6]);
+  });
+  it('en todos los mapas lleva siempre a un sitio al que se puede llegar andando', () => {
+    for (const { build } of BUILTIN_MAPS.filter((x) => ['submarine', 'castle', 'flat', 'freighter'].includes(x.id))) {
+      const prepared = prepareMap(build());
+      const m = new Match(prepared, { mode: 'horde', seed: 1 });
+      let n = 0;
+      for (let i = 0; i < prepared.nav.mainNodes.length; i += 41) {
+        const o = prepared.nav.nodes[prepared.nav.mainNodes[i]!]!;
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI) / 4;
+          const way = portalAt(m, { x: o.x, y: o.y + 1.6, z: o.z }, { x: Math.sin(a), y: 0, z: Math.cos(a) }, 26);
+          if (!way) continue;
+          n++;
+          const out = { x: way.b.x - Math.sin(way.yaw) * 0.38, y: way.b.y, z: way.b.z - Math.cos(way.yaw) * 0.38 };
+          expect(prepared.nav.reachable(out)).toBe(true);
+          expect(m.world.fits(out.x, out.z, out.y, 1.8)).toBe(true);
+        }
+      }
+      expect(n).toBeGreaterThan(10);
+    }
   });
 });

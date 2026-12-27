@@ -5,7 +5,7 @@ import { applyFoe, applyOwn, applyPlayer, applyScores, foeKind, packInput, readI
 const DELAY = { min: 0.07, max: 0.3 };
 const DEFAULT_LOADOUT = { primary: 'rifle', secondary: 'pistol' };
 /** What the own player does is played at once, without waiting for the server to tell. */
-const FORESEEN = new Set(['shot', 'launch', 'dry', 'reload', 'swap', 'throw', 'stab', 'jump', 'land', 'step']);
+const FORESEEN = new Set(['shot', 'launch', 'dry', 'reload', 'swap', 'throw', 'stab', 'jump', 'land', 'step', 'warp']);
 
 /**
  * A match on a server, seen from one player. It keeps a replica of it: the own player moves right away
@@ -185,6 +185,7 @@ export class OnlineMatch {
       case 'cramped':
       case 'dare':
       case 'slots':
+      case 'fizzle':
       case 'whistle':
       case 'toll':
       case 'mend':
@@ -269,7 +270,7 @@ export class OnlineMatch {
     (this.match.gadgets as Gadget[]).splice(0, Infinity, ...b.g.map((r): Gadget => {
       const f = was.get(r[0]) ?? r;
       const at = (i: 2 | 3 | 4) => f[i] + (r[i] - f[i]) * k;
-      return { id: r[0], kind: GADGETS[r[6]] ?? 'drone', owner: r[1], spec: { speed: 0, gravity: 0, damage: 0, life: 0, radius: r[7] }, x: at(2), y: at(3), z: at(4), yaw: r[5], health: 1, left: 1, wait: 0, think: 0, target: null, path: [] };
+      return { id: r[0], kind: GADGETS[r[6]] ?? 'drone', owner: r[1], spec: { speed: 0, gravity: 0, damage: 0, life: 0, radius: r[7] }, x: at(2), y: at(3), z: at(4), yaw: r[5], health: 1, left: r[11] ?? 1, ...(r.length > 8 ? { far: { x: r[8]!, y: r[9]!, z: r[10]! } } : {}), wait: 0, think: 0, target: null, path: [] };
     }));
   }
 

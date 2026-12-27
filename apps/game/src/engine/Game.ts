@@ -1197,6 +1197,15 @@ export class Game {
           effects.poof(e.at);
           sound.poof(e.at);
           break;
+        case 'warp':
+          sound.warp(e.player === me.id ? undefined : e.at);
+          this.crazy.warp(e.at);
+          break;
+        case 'fizzle':
+          if (e.player !== me.id) break;
+          sound.dry();
+          this.notice('Ahí no hay salida', 'Dispara a una pared con sitio al otro lado. No has gastado el tiro', 2400);
+          break;
         case 'cramped':
           if (e.player !== me.id) break;
           sound.dry();

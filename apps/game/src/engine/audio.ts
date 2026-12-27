@@ -200,6 +200,11 @@ export class Sound {
         this.tone(out, { type: 'sawtooth', from: 2600 * v, to: 190, time: 0.34, gain: 0.5 });
         this.tone(out, { from: 95, to: 40, time: 0.3, gain: 1 });
         break;
+      case 'portal':
+        this.tone(out, { from: 240 * v, to: 980, time: 0.22, gain: 0.5 });
+        this.tone(out, { type: 'triangle', from: 1960, to: 490, time: 0.3, gain: 0.3, delay: 0.05 });
+        this.hiss(out, { type: 'bandpass', from: 600, to: 3600, q: 3, time: 0.25, gain: 0.5 });
+        break;
       case 'swarm':
         this.hiss(out, { from: 1500, to: 300, time: 0.2, gain: 1 });
         this.tone(out, { from: 520 * v, to: 2300, time: 0.42, gain: 0.35 });
@@ -234,6 +239,9 @@ export class Sound {
     if (kind === 'hole') {
       this.tone(out, { type: 'sawtooth', from: on ? 48 : 300, to: 42, time: 0.42, gain: 0.5 });
       this.hiss(out, { type: 'bandpass', from: 260, to: 900, q: 2, time: 0.36, gain: 0.7, attack: 0.1 });
+    } else if (kind === 'portal') {
+      if (on) this.tone(out, { type: 'triangle', from: 96 + Math.random() * 8, to: 108, time: 0.36, gain: 0.16 });
+      else [196, 294, 440].forEach((f, i) => this.tone(out, { from: f, to: f * 2, time: 0.4, gain: 0.35, delay: i * 0.05 }));
     } else if (kind === 'tornado') this.hiss(out, { type: 'bandpass', from: 240, to: 620, q: 1.4, time: 0.42, gain: 1.4, attack: 0.12 });
     else if (kind === 'flame' || kind === 'acid') this.hiss(out, { type: 'bandpass', from: 900 + Math.random() * 900, q: 0.8, time: 0.3, gain: 0.7, attack: 0.05 });
     else {
@@ -243,6 +251,13 @@ export class Sound {
       this.hiss(out, { type: 'highpass', from: 7000, time: 0.04, gain: 0.3, delay: 0.14 });
       this.tone(out, { type: 'sawtooth', from: [110, 110, 131, 110, 147, 131, 98, 98][n]!, time: 0.11, gain: 0.3, delay: 0.14 });
     }
+  }
+  /** Somebody goes through a portal. */
+  warp(at?: Vec3) {
+    const out = this.out({ at, gain: 0.5 }, 26, 0.7);
+    if (!out) return;
+    this.hiss(out, { type: 'bandpass', from: 3200, to: 500, q: 2.5, time: 0.22, gain: 0.9 });
+    this.tone(out, { from: 880, to: 330, time: 0.2, gain: 0.4 });
   }
   freeze(at: Vec3) {
     const out = this.out({ at, gain: 0.45 }, 24, 0.5);

@@ -1,5 +1,5 @@
 import { PRESETS } from '@wts/render/skin';
-import { chestAt, idleInput, TICK, type GameEvent, type Input } from '@wts/sim';
+import { chestAt, idleInput, TICK, type GameEvent, type Input, portalAt } from '@wts/sim';
 import { describe, expect, it } from 'vitest';
 import { OnlineMatch, PROTOCOL, type ClientMessage, type MatchStart, type RoomInfo, type RoomSetup, type ServerMessage } from '../src';
 import { Lobby, type Peer } from '../src/server';
@@ -113,6 +113,48 @@ describe('contra los no muertos, en línea', () => {
     c.send({ t: 'rooms' });
     run(0.4);
     expect(c.rooms[0]!.rules).toEqual(['Munición al 50 %', 'Vida al 150 %', 'Sin armas locas']);
+  });
+
+  it('por un portal se pasa sin tirones, y todos ven los dos lados', () => {
+    const { play, run } = net();
+    const { people: [a, b], match } = play(['Ana', 'Leo']);
+    const me = match.player(a!.id)!;
+    const { nav } = match.prepared;
+    // Somewhere in front of a wall with something behind.
+    let yaw = 0;
+    const from = nav.mainNodes.map((i) => nav.nodes[i]!).find((n) => [0, 1, 2, 3].some((k) => {
+      yaw = (k * Math.PI) / 2;
+      const d = { x: -Math.sin(yaw), y: 0, z: -Math.cos(yaw) };
+      const way = portalAt(match, { x: n.x, y: n.y + 1.6, z: n.z }, d, 3);
+      return !!way && Math.hypot(way.a.x - n.x, way.a.z - n.z) > 1.5 && nav.straight(n, { x: way.a.x - d.x * 0.5, y: n.y, z: way.a.z - d.z * 0.5 });
+    }))!;
+    Object.assign(me, { x: from.x, y: from.y, z: from.z, weapons: [match.fresh(me, 'portales')], current: 0, vx: 0, vz: 0 });
+    a!.input = { ...idleInput(), yaw };
+    run(0.5);
+    a!.input = { ...idleInput(), yaw, fire: true };
+    run(0.1);
+    a!.input = { ...idleInput(), yaw };
+    run(0.4);
+    const [portal] = match.gadgets;
+    expect(portal?.kind).toBe('portal');
+    for (const c of [a!, b!]) {
+      const seen = c.online.match.gadgets.find((g) => g.kind === 'portal')!;
+      expect(seen.yaw).toBeCloseTo(portal!.yaw, 3);
+      expect(Math.hypot(seen.far!.x - portal!.far!.x, seen.far!.z - portal!.far!.z)).toBeLessThan(0.01);
+      expect(seen.left).toBeGreaterThan(5);
+    }
+    a!.input = { ...idleInput(), yaw, forward: 1 };
+    a!.online.takeShift();
+    let worst = 0;
+    run(1.2, () => {
+      const s = a!.online.takeShift();
+      worst = Math.max(worst, Math.hypot(s.x, s.z));
+    });
+    const side = (p: { x: number; z: number }) => (p.x - portal!.far!.x) * Math.sin(portal!.yaw) + (p.z - portal!.far!.z) * Math.cos(portal!.yaw);
+    expect(side(me)).toBeLessThan(0);
+    expect(side(a!.online.me)).toBeLessThan(0);
+    expect(side(b!.online.match.player(a!.id)!)).toBeLessThan(0);
+    expect(worst).toBeLessThan(0.3);
   });
 
   it('la caja de refuerzos: quien conduce, y quienes vienen a ayudar, se ven en todas partes', () => {
