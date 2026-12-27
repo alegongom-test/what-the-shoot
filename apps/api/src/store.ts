@@ -73,7 +73,12 @@ export async function addMatch(db: Db, user: string, source: Source, report: Rep
     add('wins', +(r.won === true));
     add('losses', +(r.won === false));
     add('xp', doc.worth);
-    for (const k of ['seconds', 'kills', 'deaths', 'assists', 'heads', 'shots', 'hits', 'damage', 'mends', 'bosses'] as const) add(k, r[k]);
+    for (const k of ['seconds', 'kills', 'deaths', 'assists', 'heads', 'shots', 'damage', 'mends', 'bosses'] as const) add(k, r[k]);
+    // Matches from before the shots that hit were counted say nothing about it.
+    if (r.landed !== undefined) {
+      add('aimed', r.shots);
+      add('landed', Math.min(r.landed, r.shots));
+    }
     add(`modes.${r.mode}.n`, 1);
     add(`modes.${r.mode}.wins`, +(r.won === true));
     add(`maps.${r.map}.n`, 1);

@@ -2,7 +2,7 @@ import { listLevels } from '@wts/core';
 import { BUILTIN_MAPS, type GameMap, type Team } from '@wts/maps';
 import { botProfiles, OnlineMatch, type MatchStart, type RosterEntry } from '@wts/net';
 import {
-  autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, HordeView, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
+  autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, HordeView, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, Sight, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
 } from '@wts/render';
 import {
   aimedThing, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeOf, forwardOf, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally,
@@ -111,7 +111,7 @@ const newHud = () => ({
   /** A lift within reach: whether it's inside it, and its floors. */
   lift: null as null | { inside: boolean; moving: boolean; here: boolean; called: boolean; at: number; pick: number; floors: string[] },
   /** What the "use" button would do besides lifts: take what's in the crate, or take away something built. `loses`: the weapon it would replace. `ready`: the pad's button isn't busy reloading. */
-  use: null as null | { kind: 'crate' | 'built' | 'mend'; name: string; points: number; loses: string; no: string; ready: boolean },
+  use: null as null | { kind: 'crate' | 'built' | 'mend'; name: string; points: number; loses: string; no: string; ready: boolean; /** The mate it belongs to, who has to be asked. */ whose: string },
   /** 0…1: how far the repair it's making has got. */
   mending: 0,
   /** Powers bought. */
@@ -209,7 +209,7 @@ interface Actor {
   /** Drawn in its light version. */
   far: boolean;
   /** Behind the walls: not drawn. */
-  hidden: boolean;
+  sight: Sight;
 }
 
 /** One match on screen: runs the simulation, draws it, plays it and feeds the HUD. */
@@ -348,7 +348,7 @@ export class Game {
   private addActor(p: Player): Actor {
     const skin = this.skins.get(p.decoyOf ?? p.id)!;
     const a: Actor = {
-      p, gone: 0, body: p.foe ? new Undead(p.foe.kind, Number(p.id.slice(1)) || 0) : new Character(p.team && this.match.mode.teams ? teamSkin(skin, p.team) : skin), prev: { x: p.x, y: p.y, z: p.z, crouch: 0, turn: 0 }, weapon: '', off: { x: 0, z: 0 }, room: { ahead: REACH, behind: REACH }, odd: 0, far: false, hidden: false,
+      p, gone: 0, body: p.foe ? new Undead(p.foe.kind, Number(p.id.slice(1)) || 0) : new Character(p.team && this.match.mode.teams ? teamSkin(skin, p.team) : skin), prev: { x: p.x, y: p.y, z: p.z, crouch: 0, turn: 0 }, weapon: '', off: { x: 0, z: 0 }, room: { ahead: REACH, behind: REACH }, odd: 0, far: false, sight: new Sight(),
     };
     this.actors.push(a);
     this.scene.add(a.body.object);
@@ -1008,6 +1008,17 @@ export class Game {
         case 'sold':
           if (e.player === me.id) sound.pickup();
           break;
+        case 'ask': {
+          const what = buildById(e.kind).name.toLowerCase();
+          const [by, owner] = [this.match.player(e.player), this.match.player(e.owner)];
+          if (e.player === me.id) this.notice('Aviso enviado', owner?.bot ? `${owner.name} la quita` : `${owner?.name ?? 'Su dueño'} decide si quita su ${what}`, 2600);
+          else if (e.owner === me.id && by) {
+            sound.chat();
+            this.asked = { at: e.at, name: by.name, until: this.clock + 12 };
+            this.notice(`${by.name} pide que quites tu ${what}`, `Solo tú puedes: acércate${hint('use') ? ` y pulsa ${hint('use')}` : ''}`, 5200);
+          }
+          break;
+        }
         case 'gadget':
           effects.sparks(e.at, e.gone ? 40 : 8);
           if (e.gone) sound.explosion(e.at, true);
@@ -1401,8 +1412,7 @@ export class Game {
       a.far = away > (this.quality.id === 'high' ? 14 : this.quality.id === 'medium' ? 8 : 5) * (foe ? 0.5 : 1) * (a.far ? 0.92 : 1);
       body.setFar(a.far);
       foe?.showEyes(away < 22);
-      if ((this.frameNo + i) % 5 === 0) a.hidden = away > 8 && !this.inSight(s, p.alive);
-      body.setHidden(a.hidden);
+      body.setHidden(away > 8 && a.sight.look(match.world, camera.position, s, 1.8 * (foe ? foeById(p.foe!.kind).size : 1), p.alive));
     }
 
     this.placeCamera(step, k);
@@ -1463,17 +1473,6 @@ export class Game {
     if (a) this.sound.groan({ x: a.p.x, y: a.p.y + 1.5, z: a.p.z }, foeById(a.p.foe!.kind).boss ? 1 : a.p.foe!.kind === 'runner' ? 0 : 0.35 + Math.random() * 0.3, this.muffled(a.p));
   }
   private nextMoan = 1;
-
-  /** Whether any of a body can be seen, or will be in a moment: with a margin at its sides. */
-  private inSight(s: { x: number; y: number; z: number }, standing: boolean) {
-    const eye = this.camera.position;
-    const [dx, dz] = [s.x - eye.x, s.z - eye.z];
-    const l = Math.hypot(dx, dz) || 1;
-    const [rx, rz] = [-dz / l, dx / l];
-    for (const [side, y] of standing ? [[0, 1.75], [0, 1], [0.9, 1.4], [-0.9, 1.4], [0, 0.15]] as const : [[0, 0.4], [1.2, 0.4], [-1.2, 0.4]] as const)
-      if (this.match.world.sees(eye, { x: s.x + rx * side, y: s.y + y, z: s.z + rz * side })) return true;
-    return false;
-  }
 
   /** The beams of the weapons that have one: from its lens to the first thing they meet. */
   private lasers() {
@@ -1724,6 +1723,8 @@ export class Game {
     this.sound.crack(p.at, p.metal ? 'metal' : 'wood', broken ? 1 : 0.4, this.muffled(p.at));
   }
 
+  /** What a mate wants taken away, pointed at for a while. */
+  private asked: { at: Vec3; name: string; until: number } | null = null;
   private hordeKey = '';
   private earned: number | null = null;
   private refreshHorde() {
@@ -1766,9 +1767,9 @@ export class Game {
     const ready = !device.pad || state.mag >= def.mag || state.reserve <= 0;
     if (u?.kind === 'crate') {
       const no = noSale(match, me, 'x:crate') ?? (me.points < CRATE_PRICE ? 'No te llega' : '');
-      next = { kind: 'crate', name: weaponName(u.crate.weapon), points: CRATE_PRICE, loses: me.weapons.length >= carryOf(me) ? def.name : '', no, ready };
-    } else if (u?.kind === 'built') next = { kind: 'built', name: buildById(u.wall.kind).name, points: u.refund, loses: '', no: '', ready };
-    else if (u?.kind === 'mend') next = { kind: 'mend', name: u.what.name, points: u.what.cost, loses: '', no: me.points < u.what.cost ? 'No te llega' : '', ready: true };
+      next = { kind: 'crate', name: weaponName(u.crate.weapon), points: CRATE_PRICE, loses: me.weapons.length >= carryOf(me) ? def.name : '', no, ready, whose: '' };
+    } else if (u?.kind === 'built') next = { kind: 'built', name: buildById(u.wall.kind).name, points: u.refund, loses: '', no: '', ready, whose: u.whose?.name ?? '' };
+    else if (u?.kind === 'mend') next = { kind: 'mend', name: u.what.name, points: u.what.cost, loses: '', no: me.points < u.what.cost ? 'No te llega' : '', ready: true, whose: '' };
     const key = JSON.stringify(next);
     if (key === this.useKey) return;
     this.useKey = key;
@@ -1862,6 +1863,8 @@ export class Game {
     if (match.horde && !hud.over) {
       const c = match.horde.crate;
       if (c && me.alive) add('crate', 'zone', `${weaponName(c.weapon)} · ${Math.round(Math.hypot(c.x - me.x, c.z - me.z))} m`, '#c79bff', c.x, c.y + 1.9, c.z, true);
+      if (this.asked && (this.asked.until < this.clock || !match.walls.some((w) => Math.hypot(w.x - this.asked!.at.x, w.z - this.asked!.at.z) < 0.1))) this.asked = null;
+      if (this.asked) add('asked', 'zone', `${this.asked.name}: quita esto`, '#ffb02e', this.asked.at.x, this.asked.at.y + 1.2, this.asked.at.z, true);
       for (const d of match.horde.drops) add(`drop${d.id}`, 'zone', boostById(d.kind).name, BOOST_COLORS[d.kind], d.x, d.y + 1.7, d.z, true);
     }
     if (match.horde && !hud.over)

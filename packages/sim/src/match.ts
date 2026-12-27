@@ -7,7 +7,7 @@ import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, 
 import { land, PETARDO, stepHavoc, touched, unleash } from './havoc';
 import { type BoostKind, fullHealth, noBoosts, POWER, useOf } from './powers';
 import { deliver, noSale, priceOf } from './shop';
-import { buildById, stepTurrets, turretSpec } from './turrets';
+import { buildById, refundOf, stepTurrets, turretSpec } from './turrets';
 import { Wall, WALL, type BuiltKind, type WallRow } from './walls';
 import { modeById, ZONE_TIME, type ModeDef, type ModeId } from './modes';
 import { Rng } from './rng';
@@ -241,7 +241,7 @@ export type GameEvent =
   /** A shot at somebody who has just come back and can't be hurt yet. */
   | { type: 'block'; attacker: string; victim: string; at: Vec3 }
   | { type: 'bounce'; at: Vec3 }
-  | { type: 'hit'; attacker: string | null; victim: string; damage: number; head: boolean; at: Vec3; killed: boolean }
+  | { type: 'hit'; attacker: string | null; victim: string; weapon: string; damage: number; head: boolean; at: Vec3; killed: boolean }
   | { type: 'kill'; killer: string | null; victim: string; weapon: string; head: boolean; dir: Vec3; assists: string[] }
   | { type: 'explosion'; at: Vec3; radius: number; weapon: string }
   | { type: 'flash' | 'stick'; at: Vec3 }
@@ -273,6 +273,8 @@ export type GameEvent =
   | { type: 'up'; player: string; by: string | null }
   | { type: 'bought'; player: string; item: string }
   | { type: 'sold'; player: string; points: number }
+  /** Somebody would like a mate to take away what they built. */
+  | { type: 'ask'; player: string; owner: string; kind: BuiltKind; at: Vec3 }
   /** One freezes, one hits a wall flying, somebody stomps, a turret fires a missile, a crate comes. */
   | { type: 'freeze' | 'crash' | 'stomp' | 'squash' | 'pop' | 'crate'; at: Vec3 }
   /** What came out of a shot of the slot machine, 0…3. */
@@ -302,6 +304,8 @@ const EYE = { stand: 1.65, crouch: 1.03 };
 export const SPEED = { run: 4.9, sprint: 6.6, crouch: 2.3, ads: 0.62, crawl: 0.9 };
 const GRAVITY = 16;
 export const JUMP = 5.5;
+/** Furthest a step can be pushed by what it bumps into. */
+const LEAP = 0.25;
 const REGEN = { delay: 6, rate: 14 };
 /** Seconds to come back: alone, and the least for whoever asks. Bots take something in between, or matches would be empty. */
 export const RESPAWN = { auto: 10, least: 3, bots: [3, 6], dummies: 1.5 } as const;
@@ -319,6 +323,8 @@ const EARSHOT = 28;
 const MOON = 0.35;
 const STORM: ProjectileSpec = { speed: 26, gravity: 0, radius: 2.4, damage: 55, life: 4 };
 const DECOYS = 3;
+/** Seconds until somebody can ask again for the same thing to be taken away. */
+const ASK_AGAIN = 8;
 /** Kills that don't count for the next reward: they come from one. */
 const BY_REWARD = new Set(['drone', 'storm', 'burn', 'poison', 'chaos', 'turret-gun', 'turret-rocket', 'turret-tesla', 'bait']);
 
@@ -744,12 +750,24 @@ export class Match {
     if (u?.kind === 'lift') u.lift.press(p, this.time);
     else if (u?.kind === 'crate') this.buy(p, 'x:crate');
     else if (u?.kind === 'built') {
-      // What it's worth goes to whoever paid for it, if they're still here.
-      const owner = this.player(u.wall.owner) ?? p;
-      owner.points += u.refund;
-      this.dropWall(u.wall);
-      this.events.push({ type: 'wall', at: { x: u.wall.x, y: u.wall.y + 0.5, z: u.wall.z }, gone: true }, { type: 'sold', player: owner.id, points: u.refund });
+      const owner = this.player(u.wall.owner);
+      if (!owner || owner === p) return this.sell(u.wall, p);
+      // It's somebody else's: they decide. Not a word more for a while.
+      const key = `${p.id} ${u.wall.id}`;
+      if ((this.asked.get(key) ?? -Infinity) > this.time - ASK_AGAIN) return;
+      this.asked.set(key, this.time);
+      this.events.push({ type: 'ask', player: p.id, owner: owner.id, kind: u.wall.kind ?? 'wall', at: { x: u.wall.x, y: u.wall.y + 0.5, z: u.wall.z } });
+      // Bots don't mind.
+      if (owner.bot) this.sell(u.wall, owner);
     }
+  }
+  private asked = new Map<string, number>();
+  /** Takes away something built. What it's still worth goes to `owner`. */
+  private sell(w: Wall, owner: Player) {
+    const points = refundOf(w);
+    owner.points += points;
+    this.dropWall(w);
+    this.events.push({ type: 'wall', at: { x: w.x, y: w.y + 0.5, z: w.z }, gone: true }, { type: 'sold', player: owner.id, points });
   }
   /** Repairs what it looks at while the button is held. It can't shoot meanwhile, and a hit makes it start again. */
   private mend(p: Player, dt: number) {
@@ -983,7 +1001,16 @@ export class Match {
     for (let s = 0; s < n; s++) {
       const x0 = p.x;
       const z0 = p.z;
-      const q = w.resolve(x0 + (p.vx * dt) / n, z0 + (p.vz * dt) / n, p.y + step, p.y + height - 0.02);
+      const [x1, z1] = [x0 + (p.vx * dt) / n, z0 + (p.vz * dt) / n];
+      // In the air over a flight of stairs, its slope lifts the feet: sinking into it would throw the body out sideways.
+      const slope = p.grounded ? null : w.slopeUnder(x1, z1, p.y - 0.05, p.y + STEP);
+      if (slope !== null && slope > p.y) {
+        if (w.ceilingHeight(x1, z1, p.y + 0.9) < slope + height) continue;
+        p.y = slope;
+      }
+      const q = w.resolve(x1, z1, p.y + step, p.y + height - 0.02);
+      // Nothing moves a body further than it walked: that would take it to the other side of a wall.
+      if (Math.hypot(q.x - x1, q.z - z1) > LEAP && !w.resolve(x0, z0, p.y + step, p.y + height - 0.02).hit) continue;
       p.x = q.x;
       p.z = q.z;
       if (p.grounded) {
@@ -1663,7 +1690,7 @@ export class Match {
       return;
     }
     if (victim.decoyOf) {
-      if (attacker) this.events.push({ type: 'hit', attacker: attacker.id, victim: victim.id, damage: amount, head, at, killed: false });
+      if (attacker) this.events.push({ type: 'hit', attacker: attacker.id, victim: victim.id, weapon, damage: amount, head, at, killed: false });
       victim.alive = false;
       return;
     }
@@ -1687,7 +1714,7 @@ export class Match {
     if (victim.foe && attacker && !attacker.foe) touched(this, attacker, victim, dmg, weapon, victim.health <= 0, fullHealth(attacker));
     const falls = victim.health <= 0 && !!this.brain && !victim.foe;
     const killed = victim.health <= 0 && !falls;
-    this.events.push({ type: 'hit', attacker: attacker?.id ?? null, victim: victim.id, damage: dmg, head, at, killed });
+    this.events.push({ type: 'hit', attacker: attacker?.id ?? null, victim: victim.id, weapon, damage: dmg, head, at, killed });
     if (attacker) victim.bot?.hurtBy(attacker);
     if (falls) this.brain!.fall(victim, attacker);
     if (!killed) return;

@@ -143,6 +143,8 @@ export class Undead extends Character {
   /** How far into it, 0…1. */
   private far01 = 0;
   private lit: Object3D[] = [];
+  /** What's on top of the body (see EXTRAS): it changes colour along with it. */
+  private added: Mesh[] = [];
   private egg: Group | null = null;
   private clock = Math.random() * 20;
   private limp = Math.random() - 0.5;
@@ -177,6 +179,7 @@ export class Undead extends Character {
       const o = new Mesh(geo, FLESH);
       o.castShadow = true;
       this.rig.bones[k as On].add(o);
+      this.added.push(o);
     }
   }
 
@@ -190,7 +193,9 @@ export class Undead extends Character {
   /** What the crazy weapons do to them. */
   mad(s: { frozen: boolean; cold: boolean; dance: boolean; float: boolean }) {
     if (this.egg) return;
-    this.wear(s.frozen ? ICE : s.cold ? COLD : null);
+    const look = s.frozen ? ICE : s.cold ? COLD : null;
+    this.wear(look);
+    for (const o of this.added) o.material = look ?? FLESH;
     this.dancing = s.dance;
     this.lifted = s.float ? 1 : 0;
     this.stiff = s.frozen;

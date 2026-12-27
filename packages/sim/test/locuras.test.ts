@@ -76,7 +76,7 @@ describe('las armas locas', () => {
       expect(weaponById(permitted(w.id, undefined)).crazy).toBeUndefined();
       expect(modsFor(w.id).length).toBeGreaterThan(4);
       expect(modsFor(w.id).every((x) => x.crazy)).toBe(true);
-      expect(priceOf(`w:${w.id}`)).toBe(5000);
+      expect(priceOf(`w:${w.id}`)).toBe(w.crazy!.price ?? 5000);
     }
     for (const w of WEAPONS) expect(modsFor(w.id).some((x) => x.crazy)).toBe(false);
     expect(cleanMods('rifle', ['turbo', 'vampire'])).toEqual([]);

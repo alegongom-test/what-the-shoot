@@ -4,7 +4,7 @@ import { levelOf, oddities, readLimits, worth } from '../src';
 import { makeTicket, readTicket, TICKET_MINUTES } from '../src/ticket';
 
 const match = (o: Partial<MatchResult> = {}): MatchResult => ({
-  mode: 'ffa', map: 'office', mapName: 'Oficina', rules: {}, people: 1, players: 6, seconds: 300, won: true, place: 1, score: 20, kills: 20, deaths: 8, assists: 2, heads: 5, shots: 400, hits: 120, damage: 2400, streak: 6, mends: 0, round: 0, bosses: 0,
+  mode: 'ffa', map: 'office', mapName: 'Oficina', rules: {}, people: 1, players: 6, seconds: 300, won: true, place: 1, score: 20, kills: 20, deaths: 8, assists: 2, heads: 5, shots: 400, landed: 120, damage: 2400, streak: 6, mends: 0, round: 0, bosses: 0,
   weapons: { rifle: { shots: 400, kills: 20 } }, left: false, ...o,
 });
 

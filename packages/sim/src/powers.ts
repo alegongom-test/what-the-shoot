@@ -68,7 +68,8 @@ export const CRATE = { chance: 0.4, from: 2, reach: 1.9 };
 export type Use =
   | { kind: 'lift'; lift: Lift; inside: boolean; floor: number }
   | { kind: 'crate'; crate: Crate }
-  | { kind: 'built'; wall: Wall; refund: number }
+  /** `whose`: the mate who built it, and has to be asked. */
+  | { kind: 'built'; wall: Wall; refund: number; whose: Player | null }
   | { kind: 'mend'; what: Mendable };
 
 export function useOf(m: Match, p: Player): Use | null {
@@ -84,7 +85,10 @@ export function useOf(m: Match, p: Player): Use | null {
     const facing = -Math.sin(p.yaw) * (w.x - p.x) - Math.cos(p.yaw) * (w.z - p.z);
     if (facing > 0.2 && w.gap(p) < (wall?.gap(p) ?? 1.3)) wall = w;
   }
-  if (wall) return { kind: 'built', wall, refund: refundOf(wall) };
+  if (wall) {
+    const owner = m.player(wall.owner);
+    return { kind: 'built', wall, refund: refundOf(wall), whose: owner && owner !== p ? owner : null };
+  }
   const what = mendable(m, p, eyeAt(p), forwardOf(p.yaw, p.pitch));
   return what && { kind: 'mend', what };
 }

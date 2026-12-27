@@ -22,7 +22,7 @@ export const Result = z.object({
   assists: count,
   heads: count,
   shots: count,
-  hits: count,
+  landed: count.optional(),
   damage: count,
   streak: count,
   mends: count,

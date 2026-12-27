@@ -28,7 +28,7 @@ const VEST = 100;
 /** Grenades that fit, next to those one starts with. */
 const NADES = 2;
 
-export const weaponPrice = (id: string) => (weaponById(id).crazy ? CRAZY_PRICE : BY_CLASS[weaponById(id).class]);
+export const weaponPrice = (id: string) => (weaponById(id).crazy ? (weaponById(id).crazy!.price ?? CRAZY_PRICE) : BY_CLASS[weaponById(id).class]);
 export const crazyForSale = (locked?: Locked) => CRAZY.filter((w) => !locked?.has(w.id));
 /** Weapons for sale, cheapest first. */
 export const weaponsForSale = (locked?: Locked) => WEAPONS.filter((w) => !locked?.has(w.id)).sort((a, b) => weaponPrice(a.id) - weaponPrice(b.id));

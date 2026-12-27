@@ -535,6 +535,16 @@ export class World {
     return t >= 0 && t <= 1 && s <= r.hw + pad ? r.y0 + (r.y1 - r.y0) * t : null;
   }
 
+  /** Height of the stairs at (x, z) if it's between `minY` and `maxY`. */
+  slopeUnder(x: number, z: number, minY: number, maxY: number): number | null {
+    let best: number | null = null;
+    for (const r of this.ramps) {
+      const h = this.rampHeight(r, x, z);
+      if (h !== null && h >= minY && h <= maxY && (best === null || h > best)) best = h;
+    }
+    return best;
+  }
+
   /** Highest surface under a body at (x, z) whose top is at or below `maxY`. `fine`: the body is the size of an object. */
   groundHeight(x: number, z: number, maxY: number, radius = BODY_RADIUS * 0.6, fine = false): number {
     let best = 0;

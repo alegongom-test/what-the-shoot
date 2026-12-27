@@ -36,6 +36,8 @@ const EGGS = 6;
 const FIELD_REST = 0.2;
 /** How fast one goes up a wall, m/s. */
 const UP = 2.1;
+/** How hard they push those in the way when they come in, m/s. */
+const SHOVE = 6;
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -184,7 +186,7 @@ export class Horde {
     const best = Math.max(...p.weapons.map((w) => worth(w.id)));
     const spot = () => (p.weapons.length < carryOf(p) ? '' : `@${p.weapons.reduce((k, w, i) => (worth(w.id) < worth(p.weapons[k]!.id) ? i : k), 0)}`);
     // Saved up enough for a crazy one: whatever comes.
-    const mad = CRAZY.filter((w) => !m.locked.has(w.id) && !p.weapons.some((x) => x.id === w.id));
+    const mad = CRAZY.filter((w) => !m.locked.has(w.id) && !w.crazy!.price && !p.weapons.some((x) => x.id === w.id));
     if (mad.length && !p.weapons.some((w) => weaponById(w.id).crazy)) m.buy(p, `w:${mad[Math.floor(this.rnd * mad.length)]!.id}${spot()}`);
     const better = weaponsForSale(m.locked).filter((w) => w.class !== 'launcher' && w.class !== 'sniper' && priceOf(`w:${w.id}`)! > best && priceOf(`w:${w.id}`)! <= p.points);
     if (better.length) m.buy(p, `w:${better[better.length - 1 - Math.floor(this.rnd * Math.min(3, better.length))]!.id}${spot()}`);
@@ -257,7 +259,7 @@ export class Horde {
   crate(weapon?: string, at?: Vec3) {
     const { m, state, field } = this;
     const { nav } = m.prepared;
-    const list = CRAZY.filter((w) => !m.locked.has(w.id));
+    const list = CRAZY.filter((w) => !m.locked.has(w.id) && !w.crazy!.price);
     if (!list.length) return;
     let best = at ?? null;
     let score = Infinity;
@@ -640,6 +642,7 @@ export class Horde {
         }
         f.speed = f.from.x;
         i.forward = 1;
+        this.shove(p);
         return;
       }
       case 'climb':
@@ -717,6 +720,7 @@ export class Horde {
       f.done = true;
       if (ledge.pane && m.world.breakPane(ledge.pane)) m.events.push({ type: 'glass', id: ledge.pane, at: { x: (foot.x + to.x) / 2, y: ledge.y + 0.5, z: (foot.z + to.z) / 2 }, dir: { x: -Math.sin(p.yaw), y: 0, z: -Math.cos(p.yaw) } });
     }
+    this.shove(p);
     const l = flat(p, to);
     const step = Math.min(l, 1.9 * dt);
     if (l > 0.02) {
@@ -727,6 +731,23 @@ export class Horde {
     // From the sill it drops to the floor by itself.
     Object.assign(f, { climb: null, to: null, special: 1.5 });
     this.act(f, 'walk');
+  }
+  /** It's coming in, by a window or through the air: whoever is in the way is thrown back, and so are panes. */
+  private shove(p: Player) {
+    const { m } = this;
+    const [ux, uz] = [-Math.sin(p.yaw), -Math.cos(p.yaw)];
+    const pane = m.world.raycast({ x: p.x, y: p.y + 0.9, z: p.z }, { x: ux, y: 0, z: uz }, 0.7, 'shot', (b) => !b.pane)?.box?.pane;
+    if (pane && m.world.breakPane(pane)) m.events.push({ type: 'glass', id: pane, at: { x: p.x + ux * 0.5, y: p.y + 0.9, z: p.z + uz * 0.5 }, dir: { x: ux, y: 0, z: uz } });
+    for (const q of m.people) {
+      const [dx, dz] = [q.x - p.x, q.z - p.z];
+      if (!q.alive || Math.hypot(dx, dz) > 1 || Math.abs(q.y - p.y) > 1.5 || dx * ux + dz * uz < -0.1) continue;
+      // Out of its way, and to the side they're already on.
+      const side = Math.sign(dx * uz - dz * ux) || 1;
+      q.vx = ux * SHOVE + uz * side * SHOVE * 0.4;
+      q.vz = uz * SHOVE - ux * side * SHOVE * 0.4;
+      if (q.grounded) q.vy = 2;
+      q.grounded = false;
+    }
   }
   /** A good blow, and it lets go. */
   private shaken(f: FoeState, amount: number, blast: boolean) {

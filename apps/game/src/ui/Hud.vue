@@ -116,6 +116,7 @@ const zoneText = computed(() => {
         <p><kbd v-if="useKey && !hud.use.no">{{ useKey }}</kbd>{{ hud.mending ? 'Reparando' : 'Mantén para reparar' }} {{ hud.use.name }}<template v-if="hud.use.points"> por {{ hud.use.points }}</template><em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
         <div v-if="hud.mending" class="fix"><i :style="{ width: `${hud.mending * 100}%` }" /></div>
       </template>
+      <p v-else-if="hud.use.whose"><kbd v-if="useKey && hud.use.ready">{{ useKey }}</kbd>Pedir a {{ hud.use.whose }} que quite su {{ hud.use.name.toLowerCase() }}</p>
       <p v-else><kbd v-if="useKey && hud.use.ready">{{ useKey }}</kbd>Quitar {{ hud.use.name.toLowerCase() }}: +{{ hud.use.points }}</p>
     </div>
 

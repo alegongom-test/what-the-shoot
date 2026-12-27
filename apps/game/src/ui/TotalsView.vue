@@ -10,7 +10,7 @@ const figures = computed(() => {
   const t = props.totals;
   return [
     ['Partidas', num(t.matches)], ['Victorias', num(t.wins)], ['Tiempo jugado', time(t.seconds)], ['Bajas', num(t.kills)], ['Muertes', num(t.deaths)], ['Asistencias', num(t.assists)],
-    ['Bajas por muerte', ratio(t.kills, t.deaths)], ['A la cabeza', pct(t.heads, t.kills)], ['Balas gastadas', num(t.shots)], ['Puntería', pct(t.hits, t.shots)], ['Mejor racha', num(t.streak)], ['Más bajas en una partida', num(t.bestKills)],
+    ['Bajas por muerte', ratio(t.kills, t.deaths)], ['A la cabeza', pct(t.heads, t.kills)], ['Balas gastadas', num(t.shots)], ['Puntería', t.aimed ? pct(t.landed, t.aimed) : '—'], ['Mejor racha', num(t.streak)], ['Más bajas en una partida', num(t.bestKills)],
     ['Ronda más alta', num(t.round)], ['Jefes', num(t.bosses)], ['Reparaciones', num(t.mends)],
   ];
 });

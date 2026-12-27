@@ -14,6 +14,8 @@ export interface CrazyDef {
   /** Seconds its effect lasts, and how strong it is: speed of the push, hops of the ray, hens per shot… */
   time: number;
   power: number;
+  /** Asks for more than the rest, and never comes in a crate. */
+  price?: number;
 }
 
 const D = Math.PI / 180;
@@ -81,7 +83,7 @@ export const CRAZY: WeaponDef[] = [
   {
     ...base, id: 'traca', name: 'Traca', class: 'launcher', description: 'Un cohete que al reventar suelta siete petardos, y cada uno busca a quién.',
     auto: false, rate: 1, damage: 0, mag: 2, reserve: 14, reload: 2.5,
-    spread: 1 * D, adsSpread: 0.3 * D, recoil: [3.2 * D, 0.7 * D], zoom: 1.3, adsTime: 0.27, mobility: 0.91, crazy: { kind: 'swarm', reach: 0, cone: 0, time: 0, power: 7 },
+    spread: 1 * D, adsSpread: 0.3 * D, recoil: [3.2 * D, 0.7 * D], zoom: 1.3, adsTime: 0.27, mobility: 0.91, crazy: { kind: 'swarm', reach: 0, cone: 0, time: 0, power: 7, price: 25_000 },
     projectile: { speed: 26, gravity: 2, radius: 3.2, damage: 110, life: 3, land: 'swarm', safe: true },
   },
 ];

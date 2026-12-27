@@ -49,6 +49,6 @@ export function oddities(r: MatchResult, l: Limits): string[] {
     r.kills >= 30 && r.heads > r.kills * l.heads && 'cabeza',
     r.round > 1 && r.seconds < (r.round - 1) * l.round && 'rondas',
     r.seconds > l.longest && 'duración',
-    (r.streak > r.kills || r.heads > r.kills || r.bosses > r.kills || sum('kills') > r.kills || sum('shots') > r.shots || (!coop && r.round > 0) || r.place > r.players) && 'cuentas',
+    (r.streak > r.kills || r.heads > r.kills || r.bosses > r.kills || sum('kills') > r.kills || sum('shots') > r.shots || (r.landed ?? 0) > r.shots || (!coop && r.round > 0) || r.place > r.players) && 'cuentas',
   ].filter((x): x is string => !!x);
 }
