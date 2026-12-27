@@ -24,6 +24,15 @@ export const STREAKS: StreakDef[] = [
   { id: 'storm', level: 8, name: 'Lluvia de fuego', description: 'Cae por todo el mapa. Bajo techo se está a salvo.', time: 8 },
   { id: 'chaos', level: 8, name: 'Desconcierto', description: 'Los rivales ven a todos iguales y se hacen daño entre ellos. Solo por equipos.', time: 10, teams: true },
   { id: 'moon', level: 8, name: 'Gravedad lunar', description: 'Todos saltan muy alto, pero solo tú y los tuyos apuntáis bien en el aire.', time: 15 },
+  { id: 'turbo', level: 3, name: 'Turbo', description: 'Corres un 35 % más rápido y saltas más alto.', time: 14 },
+  { id: 'leech', level: 3, name: 'Sanguijuela', description: 'La mitad del daño que haces te cura.', time: 15 },
+  { id: 'carom', level: 3, name: 'Carambola', description: 'Cada bala que acierta salta también al rival más cercano.', time: 15 },
+  { id: 'cloak', level: 5, name: 'Camuflaje', description: 'Casi invisible, salvo mientras disparas. Los bots y los no muertos te pierden de vista.', time: 14 },
+  { id: 'mines', level: 5, name: 'Campo de minas', description: 'Siembra cinco minas a tu alrededor. Saltan cuando pasa un rival.', time: 60 },
+  { id: 'wasps', level: 5, name: 'Avispero', description: 'Ocho avispas explosivas salen a por los rivales más cercanos.', time: 6 },
+  { id: 'quake', level: 8, name: 'Terremoto', description: 'Una sacudida cada segundo para todo rival que tenga los pies en el suelo. En el aire no se nota.', time: 7 },
+  { id: 'gold', level: 8, name: 'Bala de oro', description: 'Cada bala que acierta acaba con quien sea. Los jefes reciben el triple.', time: 10 },
+  { id: 'tornado', level: 8, name: 'Tornado', description: 'Persigue a los rivales, los levanta por los aires y los deja caer.', time: 14 },
 ];
 const BY_ID = new Map(STREAKS.map((s) => [s.id, s]));
 export const streakById = (id: string) => BY_ID.get(id);
@@ -38,6 +47,15 @@ export function streakFor(level: StreakLevel, chosen: readonly string[] | undefi
 /** Special ammunition: what its hits leave. */
 export const AMMO = { fire: { status: 'burn', time: 3 }, poison: { status: 'poison', time: 5 }, stun: { status: 'slow', time: 2 } } as const;
 export type Ammo = keyof typeof AMMO;
+
+/** Rewards that change what somebody can do for a while: one at a time. The order matters for the network. */
+export const PERKS = ['turbo', 'leech', 'carom', 'cloak', 'gold'] as const;
+export type Perk = (typeof PERKS)[number];
+export const PERK = { speed: 1.35, jump: 1.18, leech: 0.5, carom: 0.6, hop: 7, /** Metres from which somebody camouflaged is noticed. */ near: 3.5 };
+export const MINES = { count: 5, radius: 2.8, damage: 120, reach: 1.15, wait: 0.8 };
+export const WASPS = 8;
+export const QUAKE = { every: 1, damage: 14, slow: 1.2 };
+export const TORNADO = { radius: 2.5, speed: 4.4, damage: 8 };
 
 /** Effects that wear off. Damage per second, and how much speed is left while slowed down. */
 export const STATUS = { burn: 9, poison: 6, slow: 0.55 };

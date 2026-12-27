@@ -304,7 +304,7 @@ export const KNIFE = 'knife';
 export const KNIFE_SPEC = { damage: 50, reach: 1.8, every: 1 / 0.6, strike: 0.12, busy: 0.45 };
 
 /** Display name of whatever killed somebody. */
-const OTHERS: Record<string, string> = { [KNIFE]: 'Cuchillo', burn: 'Fuego', poison: 'Veneno', drone: 'Dron', storm: 'Lluvia de fuego', chaos: 'Desconcierto', claw: 'Zarpazo', charge: 'Embestida', spit: 'Ácido', rock: 'Pedrada', slam: 'Temblor', burst: 'Reventón', bled: 'Sin ayuda a tiempo', toll: 'Disparar a lo loco', blow: 'Golpe', fall: 'Caída', crash: 'Contra la pared', petardo: 'Traca', squash: 'Aplastamiento', thorns: 'Piel de erizo', stomp: 'Pisotón', bait: 'Muñeco', laugh: 'Última risa', trail: 'Pies de fuego', confetti: 'Piñata', 'turret-gun': 'Ametralladora', 'turret-rocket': 'Lanzamisiles', 'turret-tesla': 'Bobina' };
+const OTHERS: Record<string, string> = { [KNIFE]: 'Cuchillo', burn: 'Fuego', poison: 'Veneno', drone: 'Dron', storm: 'Lluvia de fuego', chaos: 'Desconcierto', claw: 'Zarpazo', charge: 'Embestida', spit: 'Ácido', rock: 'Pedrada', slam: 'Temblor', burst: 'Reventón', bled: 'Sin ayuda a tiempo', toll: 'Disparar a lo loco', blow: 'Golpe', fall: 'Caída', crash: 'Contra la pared', petardo: 'Traca', squash: 'Aplastamiento', thorns: 'Piel de erizo', stomp: 'Pisotón', bait: 'Muñeco', carom: 'Carambola', mine: 'Mina', wasp: 'Avispa', quake: 'Terremoto', tornado: 'Tornado', laugh: 'Última risa', trail: 'Pies de fuego', confetti: 'Piñata', 'turret-gun': 'Ametralladora', 'turret-rocket': 'Lanzamisiles', 'turret-tesla': 'Bobina' };
 export const weaponName = (id: string) => OTHERS[id] ?? throwableById(id)?.name ?? BY_ID.get(id)?.name ?? id;
 
 export function damageAt(w: WeaponDef, dist: number): number {

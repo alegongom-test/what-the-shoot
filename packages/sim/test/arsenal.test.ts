@@ -198,7 +198,7 @@ describe('rewards', () => {
   it('without teams, what needs them is replaced', () => {
     expect(streakFor(8, ['chaos'], true)?.id).toBe('chaos');
     expect(streakFor(8, ['chaos'], false)?.id).toBe('storm');
-    for (const l of STREAK_LEVELS) expect(STREAKS.filter((s) => s.level === l)).toHaveLength(3);
+    for (const l of STREAK_LEVELS) expect(STREAKS.filter((s) => s.level === l)).toHaveLength(6);
   });
   it.each(['fire', 'poison', 'stun'] as const)('%s ammunition leaves its effect', (id) => {
     const { m, a, b } = duel();

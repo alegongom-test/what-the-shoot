@@ -59,6 +59,8 @@ const CHEST = () => [
   box(0.9, 0.08, 0.5, '#6d3b94', [0, 0.72, 0.33], [1.15, 0, 0]), box(0.14, 0.16, 0.04, '#ffd87a', [0, 0.36, -0.265]), ...[-0.2, 0.2].map((x) => box(0.05, 0.2, 0.02, '#ffd87a', [x, 0.25, -0.256], [0, 0, x > 0 ? 0.7 : -0.7])),
 ];
 
+const MINE = () => [tube(0.15, 0.17, 0.05, '#3f4a38', [0, 0.025, 0], [0, 0, 0]), tube(0.09, 0.11, 0.03, '#23282a', [0, 0.06, 0], [0, 0, 0]), chunk(new SphereGeometry(0.026, 10, 8), '#ff3a2a', [0, 0.08, 0]), ...[0, 1, 2, 3].map((i) => box(0.03, 0.02, 0.09, '#23282a', [Math.sin(i * 1.571) * 0.15, 0.045, Math.cos(i * 1.571) * 0.15], [0, i * 1.571, 0]))];
+
 const Z = new Vector3(0, 0, 1);
 const HIDE = new Matrix4().makeScale(0, 0, 0);
 const [a, b, m, q] = [new Vector3(), new Vector3(), new Matrix4(), new Quaternion()];
@@ -75,6 +77,8 @@ export class HordeView {
   private halo = new RingGeometry(0.34, 0.44, 30).rotateX(-Math.PI / 2);
   private column = new CylinderGeometry(0.16, 0.3, 3, 20, 1, true).translate(0, 1.5, 0);
   private cone = new ConeGeometry(0.55, 4, 14, 1, true).translate(0, -2, 0);
+  /** One turn of a whirlwind, open on one side so that it can be seen spinning. */
+  private swirl = new CylinderGeometry(1.15, 0.85, 1, 26, 1, true, 0, 5);
   private bolts: InstancedMesh;
   private live: { from: Vector3; to: Vector3; left: number }[] = [];
   /** The way of a red hot needle, for a moment. */
@@ -185,14 +189,13 @@ export class HordeView {
 
   // ---------- every frame ----------
   update(dt: number, h: HordeState | null, walls: readonly Wall[], gadgets: readonly Gadget[]) {
-    if (!h) return;
     this.time += dt;
     this.puff += dt;
     const puff = this.puff > 0.05;
     if (puff) this.puff = 0;
     this.placeTurrets(dt, walls, puff);
-    this.placeCrate(h.crate, puff);
-    this.placeDrops(h.drops, puff);
+    this.placeCrate(h?.crate ?? null, puff);
+    this.placeDrops(h?.drops ?? [], puff);
     this.placeThings(dt, gadgets, puff);
     for (const s of this.live) s.left -= dt;
     this.live = this.live.filter((s) => s.left > 0);
@@ -312,9 +315,16 @@ export class HordeView {
       let t = this.things.get(g.id);
       if (!t) {
         const all = new Group();
-        const model = g.kind === 'flame' ? null : buildWeapon(g.kind === 'hole' ? 'void' : g.kind);
+        const model = g.kind === 'hole' ? buildWeapon('void') : g.kind === 'hen' || g.kind === 'disco' ? buildWeapon(g.kind) : null;
         const lights: Mesh[] = [];
         if (model) all.add(model.group);
+        if (g.kind === 'mine') all.add(this.mesh('mine', MINE));
+        if (g.kind === 'tornado') for (let i = 0; i < 6; i++) {
+          const o = new Mesh(this.swirl, glow(i % 2 ? '#e8eef2' : '#a9b7c2', 0.13));
+          o.position.y = 0.25 + i * 0.5;
+          o.scale.set(0.5 + i * 0.32, 0.55, 0.5 + i * 0.32);
+          lights.push(o);
+        }
         if (g.kind === 'hole') for (const [r, c] of [[0.9, '#a35cff'], [1.4, '#5a2bd0'], [2, '#3a1a90']] as const) {
           const o = new Mesh(this.halo, glow(c, 0.6));
           o.scale.setScalar(r * 2.2);
@@ -353,6 +363,23 @@ export class HordeView {
           t.all.rotation.y += dt * 1.6;
           if (puff && Math.random() < 0.5) e.emit({ at: g, n: 1, color: PARTY[Math.floor(Math.random() * 6)]!, speed: [2, 5], spread: 1, size: [0.05, 0.1], life: [0.4, 0.9], glow: 1, drag: 1 });
           break;
+        case 'mine':
+          // It blinks, so that whoever looks where they step can see it.
+          if (puff && Math.floor(this.time * 20 + g.id) % 22 === 0) e.emit({ at: { x: g.x, y: g.y + 0.1, z: g.z }, n: 1, color: '#ff3a2a', speed: [0, 0], spread: 1, size: [0.09, 0.12], life: [0.12, 0.2], glow: 1 });
+          break;
+        case 'tornado':
+          t.lights.forEach((o, i) => {
+            o.rotation.y = -this.time * (9 - i);
+            o.position.x = Math.sin(this.time * 3 + i * 0.8) * 0.06 * i;
+            o.position.z = Math.cos(this.time * 2.6 + i * 0.8) * 0.06 * i;
+          });
+          if (puff) for (let i = 0; i < 5; i++) {
+            const r = Math.random() * 6.28;
+            const up = Math.random() * 2.6;
+            const wide = 0.4 + up * 0.5;
+            e.emit({ at: { x: g.x + Math.cos(r) * wide, y: g.y + up, z: g.z + Math.sin(r) * wide }, n: 1, color: i % 2 ? '#b8a88c' : '#dfe6ea', dir: { x: -Math.sin(r), y: 0.35, z: Math.cos(r) }, speed: [4, 7], spread: 0.1, size: [0.06, 0.22], grow: 1, life: [0.25, 0.5], alpha: 0.4 });
+          }
+          break;
         case 'flame':
           if (puff) e.emit({ at: { x: g.x + rnd(0.7), y: g.y + 0.08, z: g.z + rnd(0.7) }, n: 2, color: Math.random() < 0.4 ? '#ffd25a' : '#ff7a1f', dir: { x: 0, y: 1, z: 0 }, speed: [0.7, 1.9], spread: 0.2, size: [0.16, 0.34], grow: -0.7, life: [0.3, 0.6], glow: 1, alpha: 0.6 });
       }
@@ -372,7 +399,7 @@ export class HordeView {
   dispose() {
     this.root.removeFromParent();
     for (const g of this.made.values()) g.dispose();
-    for (const g of [this.halo, this.column, this.cone, this.bolts.geometry]) g.dispose();
+    for (const g of [this.halo, this.column, this.cone, this.swirl, this.bolts.geometry]) g.dispose();
     this.root.traverse((o: Object3D) => {
       if (o instanceof Mesh && o.material instanceof MeshBasicMaterial) o.material.dispose();
     });

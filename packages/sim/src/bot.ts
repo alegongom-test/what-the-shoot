@@ -1,8 +1,9 @@
 import { weaponWith } from './mods';
-import { chestAt, eyeAt, eyeOf, heightOf, idleInput, type Input, type Match, type Player } from './match';
+import { chestAt, eyeAt, eyeOf, heightOf, idleInput, unseen, type Input, type Match, type Player } from './match';
 import type { Waypoint } from './nav';
 import { Hider, Seeker } from './seek';
 import { isHunter } from './props';
+import { PERK } from './streaks';
 import { weaponById, type WeaponClass } from './weapons';
 import type { Vec3 } from './world';
 
@@ -211,7 +212,7 @@ export class Bot {
       if (!q.alive || !m.enemies(me, q)) continue;
       const c = chestAt(q);
       const d = Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z);
-      if (d > 70) continue;
+      if (d > 70 || (d > PERK.near && unseen(q))) continue;
       const off = Math.abs(wrap(Math.atan2(-(c.x - eye.x), -(c.z - eye.z)) - this.yaw));
       const aware = q === this.target || (q === this.attacker && me.sinceHurt < 2);
       if (off > skill.fov && !aware && d > 2.5) continue;

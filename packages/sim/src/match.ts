@@ -16,7 +16,7 @@ import type { PreparedMap } from './setup';
 import { cleanMods, MODS, permitted, weaponWith, type Loadout, type Locked } from './mods';
 import { fullRules, type RuleChanges, type Rules } from './rules';
 import { CRAZY } from './crazy';
-import { AMMO, DRONE, STATUS, STREAK_LEVELS, streakFor, streakById, type Ammo } from './streaks';
+import { AMMO, DRONE, MINES, PERK, QUAKE, STATUS, STREAK_LEVELS, streakFor, streakById, WASPS, type Ammo, type Perk } from './streaks';
 import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, LADDER, THROWABLES, throwableById, weaponById, WEAPONS, type ProjectileSpec, type WeaponDef } from './weapons';
 import { chance, WEAKER, type BreakState, type Piece } from './breaks';
 import { MEND } from './mend';
@@ -117,6 +117,8 @@ export interface Player extends Vec3 {
   bank: string[];
   ammo: Ammo | null;
   ammoFor: number;
+  perk: Perk | null;
+  perkFor: number;
   pulse: number;
   /** A running copy of that player, and the seconds it has left. */
   decoyOf: string | null;
@@ -188,7 +190,7 @@ export interface Projectile extends Vec3 {
 }
 
 /** What gadgets there are, drones and what the crazy weapons leave. The order matters for the network. */
-export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame'] as const;
+export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado'] as const;
 export type GadgetKind = (typeof GADGETS)[number];
 /** Something that acts by itself for a player. */
 export interface Gadget extends Vec3 {
@@ -212,6 +214,7 @@ export interface Weather {
   moon: { left: number; owner: string; team: Team | null } | null;
   chaos: { left: number; owner: string; team: Team | null } | null;
   storm: { left: number; owner: string; team: Team | null } | null;
+  quake: { left: number; owner: string; team: Team | null } | null;
 }
 
 export interface PickupState extends Vec3 {
@@ -322,14 +325,16 @@ const MAX_QUEUE = 30;
 const EARSHOT = 28;
 const MOON = 0.35;
 const STORM: ProjectileSpec = { speed: 26, gravity: 0, radius: 2.4, damage: 55, life: 4 };
+const WASP: ProjectileSpec = { speed: 11, gravity: 0, radius: 1.5, damage: 50, life: 6, homing: 9, safe: true };
+const MINE: ProjectileSpec = { speed: 0, gravity: 0, radius: MINES.radius, damage: MINES.damage, life: 0 };
 const DECOYS = 3;
 /** Seconds until somebody can ask again for the same thing to be taken away. */
 const ASK_AGAIN = 8;
 /** Kills that don't count for the next reward: they come from one. */
-const BY_REWARD = new Set(['drone', 'storm', 'burn', 'poison', 'chaos', 'turret-gun', 'turret-rocket', 'turret-tesla', 'bait']);
+const BY_REWARD = new Set(['drone', 'storm', 'burn', 'poison', 'chaos', 'turret-gun', 'turret-rocket', 'turret-tesla', 'bait', 'carom', 'mine', 'wasp', 'quake', 'tornado']);
 
 /** How whatever flies under that name behaves. */
-export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : id === 'petardo' ? PETARDO : (turretSpec(id) ?? throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
+export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : id === 'petardo' ? PETARDO : id === 'wasp' ? WASP : (turretSpec(id) ?? throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
 
 const tall = (crouch: number) => HEIGHT.stand + (HEIGHT.crouch - HEIGHT.stand) * crouch;
 export const heightOf = (p: { crouch: number; size?: number; form?: Form | null }) => p.form?.thing.h ?? tall(p.crouch) * (p.size ?? 1);
@@ -364,7 +369,7 @@ export class Match {
   readonly players: Player[] = [];
   readonly projectiles: Projectile[] = [];
   readonly gadgets: Gadget[] = [];
-  readonly weather: Weather = { moon: null, chaos: null, storm: null };
+  readonly weather: Weather = { moon: null, chaos: null, storm: null, quake: null };
   readonly locked: Locked;
   readonly rules: Rules;
   readonly pickups: PickupState[];
@@ -471,7 +476,7 @@ export class Match {
       health: this.rules.health, base: this.rules.health, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
       foe: null, size: 1, points: 0, down: 0, helped: 0, spare: false, mending: 0, mendKey: '', powers: [],
       form: null, swaps: 0, whistle: 0, hush: 0,
-      blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, pulse: 0, decoyOf: null, lasts: 0,
+      blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, perk: null, perkFor: 0, pulse: 0, decoyOf: null, lasts: 0,
       respawnIn: 0, protectedFor: 0, sinceHurt: 99, kills: 0, deaths: 0, assists: 0, score: 0, streak: 0, stride: 0,
       shots: 0, hurts: new Map(), queue: null, ack: 0, credit: 0, starved: 0,
       input: idleInput(), prevFire: false, prevJump: false, prevGrenade: false, prevPower: false, prevUse: false, prevCrouch: false, prevReload: false,
@@ -572,7 +577,7 @@ export class Match {
     Object.assign(p, {
       alive: true, ...best.at, vx: 0, vy: 0, vz: 0, yaw: best.yaw, pitch: 0, crouch: 0, grounded: true,
       health: fullHealth(p), armor: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, lock: null,
-      blind: 0, burn: 0, poison: 0, slow: 0, harm: 0, run: 0, ammo: null, ammoFor: 0, pulse: 0, down: 0, helped: 0, mending: 0, protectedFor: PROTECTED, sinceHurt: 99, streak: 0,
+      blind: 0, burn: 0, poison: 0, slow: 0, harm: 0, run: 0, ammo: null, ammoFor: 0, perk: null, perkFor: 0, pulse: 0, down: 0, helped: 0, mending: 0, protectedFor: PROTECTED, sinceHurt: 99, streak: 0,
     });
     p.hurts.clear();
     p.input = { ...idleInput(), yaw: best.yaw };
@@ -971,7 +976,7 @@ export class Match {
     let speed = p.sprinting ? SPEED.sprint : SPEED.run + (SPEED.crouch - SPEED.run) * p.crouch;
     if (p.down > 0) speed = SPEED.crawl;
     if (p.foe) speed = p.foe.speed;
-    else speed *= def.mobility * (p.powers.includes('legs') ? POWER.speed : 1) * (1 + (SPEED.ads - 1) * p.ads);
+    else speed *= def.mobility * (p.powers.includes('legs') ? POWER.speed : 1) * (p.perk === 'turbo' ? PERK.speed : 1) * (1 + (SPEED.ads - 1) * p.ads);
     if (p.slow > 0 && !(p.foe && foeById(p.foe.kind).boss)) speed *= STATUS.slow;
     if (p.foe && p.foe.cold > 0) speed *= 0.5;
     const sin = Math.sin(p.yaw);
@@ -986,7 +991,8 @@ export class Match {
       // In front of a low fence, as much as it takes to get over it.
       const go = Math.hypot(tx, tz);
       const top = go > 0.5 && !p.foe ? w.vaultAhead(p, tx / go, tz / go) : null;
-      p.vy = top === null ? JUMP : Math.max(JUMP, Math.sqrt(2 * this.gravity * (top - p.y - 0.12)));
+      const jump = JUMP * (p.perk === 'turbo' ? PERK.jump : 1);
+      p.vy = top === null ? jump : Math.max(jump, Math.sqrt(2 * this.gravity * (top - p.y - 0.12)));
       p.grounded = false;
       this.events.push({ type: 'jump', player: p.id, at: pos(p) });
     }
@@ -1465,7 +1471,7 @@ export class Match {
     }
     for (const g of [...this.gadgets]) if (g.kind === 'drone' && Math.hypot(g.x - at.x, g.y - at.y, g.z - at.z) < R && (!owner || this.against(owner, g))) this.hitGadget(owner, g, r.spec.damage * 0.6, pos(g));
     for (const q of [...this.players]) {
-      if (!q.alive || (owner && q !== owner && !this.enemies(owner, q)) || (q === owner && r.weapon === 'storm') || (foes && q.foe) || (r.spec.safe && !q.foe)) continue;
+      if (!q.alive || (owner && q !== owner && !this.enemies(owner, q)) || (q === owner && r.weapon === 'storm') || (foes && q.foe) || (r.spec.safe && (q === owner || (!q.foe && !!this.mode.coop)))) continue;
       const c = chestAt(q);
       const d = Math.max(0, Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z) - 0.35);
       if (d >= R) continue;
@@ -1521,7 +1527,8 @@ export class Match {
         for (const k of ['burn', 'poison'] as const) if (p[k] > 0) this.damage(by, p, STATUS[k] / 2, k, false, chestAt(p), { x: 0, y: 1, z: 0 });
       }
     } else p.harm = 0;
-    for (const k of ['blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse'] as const) p[k] = Math.max(0, p[k] - dt);
+    for (const k of ['blind', 'burn', 'poison', 'slow', 'ammoFor', 'perkFor', 'pulse'] as const) p[k] = Math.max(0, p[k] - dt);
+    if (p.perkFor <= 0) p.perk = null;
   }
 
   /** One more kill in a row: maybe a reward. */
@@ -1560,6 +1567,41 @@ export class Match {
         for (const d of this.players) if (d.decoyOf === p.id) d.lasts = 0;
         for (let i = 0; i < DECOYS; i++) this.addDecoy(p);
         break;
+      case 'turbo':
+      case 'leech':
+      case 'carom':
+      case 'cloak':
+      case 'gold':
+        p.perk = s.id;
+        p.perkFor = s.time;
+        break;
+      case 'mines': {
+        const { nav } = this.prepared;
+        const turn = this.rng.next() * 6.28;
+        for (let i = 0; i < MINES.count; i++) {
+          const a = turn + (i * Math.PI * 2) / MINES.count;
+          const n = nav.nearest({ x: p.x + Math.cos(a) * 2.1, y: p.y, z: p.z + Math.sin(a) * 2.1 }, 1.2);
+          const at = n >= 0 ? nav.nodes[n]! : p;
+          this.gadgets.push({ id: this.nextProjectile++, kind: 'mine', owner: p.id, weapon: 'mine', spec: MINE, x: at.x, y: this.world.groundHeight(at.x, at.z, at.y + 0.4), z: at.z, yaw: a, health: 1, left: s.time, wait: MINES.wait, think: 0, target: null, path: [] });
+        }
+        break;
+      }
+      case 'wasps': {
+        const near = this.players.filter((q) => q.alive && q.protectedFor <= 0 && this.enemies(p, q)).map((q) => ({ q, l: far(p, q) * (this.world.sees(eyeAt(p), chestAt(q)) ? 1 : 4) })).sort((a, b) => a.l - b.l).slice(0, WASPS);
+        const o = eyeAt(p);
+        for (let i = 0; i < WASPS; i++) {
+          const a = (i / WASPS) * Math.PI * 2;
+          this.projectiles.push({ id: this.nextProjectile++, owner: p.id, weapon: 'wasp', spec: WASP, x: o.x, y: o.y + 0.1, z: o.z, vx: Math.cos(a) * 3.5, vy: 1.2, vz: Math.sin(a) * 3.5, age: -0.05 * i, target: near.length ? near[i % near.length]!.q.id : null });
+        }
+        break;
+      }
+      case 'tornado':
+        this.gadgets.push({ id: this.nextProjectile++, kind: 'tornado', owner: p.id, weapon: 'tornado', x: p.x, y: p.y, z: p.z, yaw: 0, health: 1, left: s.time, wait: 0.6, think: 0, target: null, path: [] });
+        break;
+      case 'quake':
+        this.weather.quake = all;
+        this.shakeAt = 0.6;
+        break;
       case 'chaos':
         this.weather.chaos = { ...all, team: p.team === 'a' ? 'b' : 'a' };
         break;
@@ -1578,7 +1620,8 @@ export class Match {
   private closed: boolean | null = null;
   private stepWeather(dt: number) {
     const w = this.weather;
-    for (const k of ['moon', 'chaos', 'storm'] as const) if (w[k] && (w[k].left -= dt) <= 0) w[k] = null;
+    for (const k of ['moon', 'chaos', 'storm', 'quake'] as const) if (w[k] && (w[k].left -= dt) <= 0) w[k] = null;
+    if (w.quake && (this.shakeAt -= dt) <= 0) this.tremble(this.player(w.quake.owner) ?? null);
     if (!w.storm) return;
     this.fallAt -= dt;
     if (this.fallAt > 0) return;
@@ -1595,6 +1638,20 @@ export class Match {
     const at = foe ? { x: foe.x + spread(), y: foe.y, z: foe.z + spread() } : node();
     const top = this.closed ? Math.min(at.y + 6, sky(at)) - 0.15 : at.y + 24;
     this.projectiles.push({ id: this.nextProjectile++, owner: w.storm.owner, weapon: 'storm', spec: STORM, x: at.x, y: top, z: at.z, vx: 0, vy: this.closed ? -5 : -STORM.speed, vz: 0, age: 0, target: null });
+  }
+
+  private shakeAt = 0;
+  /** One shake of the earthquake: whoever is in the air doesn't feel it. */
+  private tremble(owner: Player | null) {
+    this.shakeAt = QUAKE.every;
+    if (!owner) return;
+    let shown = 0;
+    for (const q of [...this.players]) {
+      if (!q.alive || !q.grounded || q.protectedFor > 0 || !this.enemies(owner, q)) continue;
+      if (shown++ < 6) this.events.push({ type: 'slam', at: pos(q), radius: 1.6 });
+      q.slow = Math.max(q.slow, QUAKE.slow);
+      this.damage(owner, q, QUAKE.damage, 'quake', false, pos(q), { x: 0, y: 1, z: 0 }, true);
+    }
   }
 
   /** Whether a gadget is on the other side. */
@@ -1702,6 +1759,10 @@ export class Match {
       victim.armor -= soak;
       dmg -= soak;
     }
+    // (Only what comes out of the weapon itself.)
+    const shot = !!attacker && attacker !== victim && isWeapon(weapon);
+    if (shot && attacker?.perk === 'gold') dmg = victim.foe && foeById(victim.foe.kind).boss ? dmg * 3 : Math.max(dmg, victim.health);
+    if (attacker?.perk === 'leech' && attacker !== victim && attacker.alive && attacker.down <= 0) attacker.health = Math.max(attacker.health, Math.min(fullHealth(attacker), attacker.health + Math.min(dmg, victim.health) * PERK.leech));
     if (victim.foe && attacker && !attacker.foe) this.brain?.earn(attacker, Math.min(dmg, victim.health) * POINTS.damage * (weapon.startsWith('turret') ? 0.5 : 1));
     victim.health -= dmg;
     victim.sinceHurt = 0;
@@ -1717,6 +1778,7 @@ export class Match {
     this.events.push({ type: 'hit', attacker: attacker?.id ?? null, victim: victim.id, weapon, damage: dmg, head, at, killed });
     if (attacker) victim.bot?.hurtBy(attacker);
     if (falls) this.brain!.fall(victim, attacker);
+    if (shot && attacker?.perk === 'carom') this.carom(attacker, victim, amount);
     if (!killed) return;
     victim.health = 0;
     victim.alive = false;
@@ -1733,7 +1795,7 @@ export class Match {
     if (attacker && attacker !== victim) {
       attacker.kills++;
       attacker.streak++;
-      if (!BY_REWARD.has(weapon)) this.reward(attacker);
+      if (!BY_REWARD.has(weapon) && attacker.perk !== 'gold') this.reward(attacker);
     }
     const assists: string[] = [];
     for (const [id, h] of victim.hurts) {
@@ -1746,6 +1808,17 @@ export class Match {
     if (victim.foe) this.brain?.killed(victim, attacker, head);
     this.keeper?.killed(victim, attacker);
     this.mode.onKill?.(this, attacker, victim, weapon);
+  }
+
+  /** From whoever has been hit to the closest one. */
+  private carom(by: Player, from: Player, damage: number) {
+    const o = chestAt(from);
+    const next = this.players.filter((q) => q !== from && q.alive && q.down <= 0 && this.enemies(by, q) && far(from, q) < PERK.hop && this.blastReaches(o, chestAt(q))).sort((a, b) => far(from, a) - far(from, b))[0];
+    if (!next) return;
+    const to = chestAt(next);
+    const l = far(o, to) || 1;
+    this.events.push({ type: 'arc', from: o, to: [to] });
+    this.damage(by, next, damage * PERK.carom, 'carom', false, to, { x: (to.x - o.x) / l, y: (to.y - o.y) / l, z: (to.z - o.z) / l });
   }
 
   // ---------- against the undead ----------
@@ -1888,6 +1961,8 @@ const far = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const pos = (p: Vec3): Vec3 => ({ x: p.x, y: p.y, z: p.z });
 const along = (o: Vec3, d: Vec3, t: number): Vec3 => ({ x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t });
 export const eyeAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + eyeOf(p), z: p.z });
+/** Camouflaged, and not giving itself away by shooting. */
+export const unseen = (p: Player) => p.perk === 'cloak' && p.cooldown <= 0;
 export const chestAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + heightOf(p) * 0.68, z: p.z });
 
 // ---------- body hits ----------

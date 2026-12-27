@@ -5,7 +5,7 @@ import {
   autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, HordeView, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, Sight, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
 } from '@wts/render';
 import {
-  aimedThing, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeOf, forwardOf, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally,
+  aimedThing, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeOf, forwardOf, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, unseen, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally,
 } from '@wts/sim';
 import { ACESFilmicToneMapping, Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { reactive } from 'vue';
@@ -1223,10 +1223,10 @@ export class Game {
     const by = this.match.player(e.player);
     if (!s || !by) return;
     const own = by === this.me;
-    if (!own && !['storm', 'chaos', 'moon', 'drone'].includes(s.id)) return;
+    if (!own && !['storm', 'chaos', 'moon', 'drone', 'quake', 'tornado', 'mines'].includes(s.id)) return;
     const friend = own || (!!by.team && by.team === this.me.team);
     this.sound.power(friend);
-    this.notice(s.name, own ? s.description : s.id === 'storm' && !friend ? `De ${by.name}: ¡ponte a cubierto!` : `De ${by.name}`, 2600);
+    this.notice(s.name, own ? s.description : friend ? `De ${by.name}` : s.id === 'storm' ? `De ${by.name}: ¡ponte a cubierto!` : s.id === 'quake' ? `De ${by.name}: ¡salta!` : s.id === 'mines' ? `De ${by.name}: mira dónde pisas` : `De ${by.name}`, 2600);
   }
 
   private kick([up, side]: [number, number]) {
@@ -1391,7 +1391,7 @@ export class Game {
       if (this.disguises) {
         body.setFaint(!!match.hunt && isProp(p) && !p.form);
         if (this.disguise(a, k, step)) continue;
-      } else if (a !== this.mine && !foe) body.setSame(confused);
+      } else if (a !== this.mine && !foe) body.setCloak(p.alive && unseen(p) ? (match.enemies(me, p) ? 'foe' : 'mate') : null, confused);
       if (a !== this.mine) {
         body.setGhost(p.alive && me.alive && (me.pulse > 0 || (match.horde?.boosts.sight ?? 0) > 0) && match.enemies(me, p));
         if (puff && p.alive) for (const k of ['burn', 'poison', 'slow'] as const) if (p[k] > 0) this.effects.ailing(chestAt(p), k);
@@ -1814,8 +1814,9 @@ export class Game {
     if (me.ammo) add(me.ammo, me.ammoFor);
     if (match.horde) for (const b of BOOSTS) add(b.id, match.horde.boosts[b.id], false, b.name);
     add('pulse', me.pulse);
-    for (const g of match.gadgets) if (g.owner === me.id && !this.online) add('drone', g.left);
-    for (const k of ['storm', 'chaos', 'moon'] as const) {
+    if (me.perk) add(me.perk, me.perkFor);
+    for (const g of match.gadgets) if (g.owner === me.id && !this.online && (g.kind === 'drone' || g.kind === 'tornado')) add(g.kind, g.left);
+    for (const k of ['storm', 'chaos', 'moon', 'quake'] as const) {
       const w = match.weather[k];
       const friend = !!w && (w.owner === me.id || (!!w.team && (k === 'chaos' ? w.team !== me.team : w.team === me.team)));
       if (w) add(k, w.left, !friend);

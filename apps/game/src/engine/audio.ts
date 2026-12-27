@@ -228,13 +228,14 @@ export class Sound {
   private beat = 0;
   thing(kind: Exclude<GadgetKind, 'drone'>, at: Vec3, on = false) {
     if (kind === 'hen') return void ((!on || Math.random() < 0.3) && this.cluck(at));
-    if (on && kind === 'flame' && Math.random() < 0.6) return;
+    if (kind === 'mine' || (on && kind === 'flame' && Math.random() < 0.6)) return;
     const out = this.out({ at, gain: kind === 'flame' ? 0.12 : 0.5 }, 24, 0.6);
     if (!out) return;
     if (kind === 'hole') {
       this.tone(out, { type: 'sawtooth', from: on ? 48 : 300, to: 42, time: 0.42, gain: 0.5 });
       this.hiss(out, { type: 'bandpass', from: 260, to: 900, q: 2, time: 0.36, gain: 0.7, attack: 0.1 });
-    } else if (kind === 'flame') this.hiss(out, { type: 'bandpass', from: 900 + Math.random() * 900, q: 0.8, time: 0.3, gain: 0.7, attack: 0.05 });
+    } else if (kind === 'tornado') this.hiss(out, { type: 'bandpass', from: 240, to: 620, q: 1.4, time: 0.42, gain: 1.4, attack: 0.12 });
+    else if (kind === 'flame') this.hiss(out, { type: 'bandpass', from: 900 + Math.random() * 900, q: 0.8, time: 0.3, gain: 0.7, attack: 0.05 });
     else {
       // Four to the floor.
       const n = this.beat++ % 8;

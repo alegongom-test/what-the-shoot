@@ -1,6 +1,6 @@
 import { ACTS, bossRound, BURST, FOES, foeById, ROCK, roundPlan, SLAM, SPIT, type FoeAct, type FoeKind, type FoeState } from './foes';
 import { FlowField } from './flow';
-import { chestAt, eyeAt, idleInput, type Match, type Player } from './match';
+import { chestAt, eyeAt, idleInput, unseen, type Match, type Player } from './match';
 import { burstAt, flame, toss, SHRUNK } from './havoc';
 import { CRAZY } from './crazy';
 import { boostById, BOOSTS, CRATE, DROP, noBoosts, POWER, POWERS, type BoostKind, type Boosts, type Crate, type Drop } from './powers';
@@ -75,7 +75,7 @@ export class Horde {
   }
   /** Whom they go for: people on their feet, and the copies that deceive them. */
   private get prey() {
-    return this.m.players.filter((p) => !p.foe && p.alive && p.down <= 0);
+    return this.m.players.filter((p) => !p.foe && p.alive && p.down <= 0 && !unseen(p));
   }
 
   // ---------- rounds ----------

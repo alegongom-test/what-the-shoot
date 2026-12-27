@@ -2,6 +2,7 @@ import { foeById } from './foes';
 import { chestAt, eyeAt, rayBody, type Gadget, type GameEvent, type Match, type Player, type Projectile } from './match';
 import { hops } from './turrets';
 import { weaponById, type ProjectileSpec, type WeaponDef } from './weapons';
+import { MINES, TORNADO } from './streaks';
 import type { Vec3 } from './world';
 
 /** What the crazy weapons do: at the moment of the shot, and what they leave going on. */
@@ -180,6 +181,8 @@ export function land(m: Match, r: Projectile, owner: Player | null) {
 /** One step of what goes on by itself. True: it's over. */
 export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number): boolean {
   const foes = m.players.filter((q) => q.foe && q.alive);
+  /** Rewards work against anybody. */
+  const rivals = () => (owner ? m.players.filter((q) => q.alive && q.down <= 0 && q.protectedFor <= 0 && m.enemies(owner, q)) : []);
   const end = () => {
     m.explode({ id: 0, owner: g.owner, weapon: g.weapon!, spec: g.spec!, x: g.x, y: g.y, z: g.z, vx: 0, vy: 0, vz: 0, age: 0, target: null }, owner);
     return true;
@@ -252,6 +255,48 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
       const floor = m.world.groundHeight(g.x, g.z, g.y + 0.5);
       g.y = Math.max(floor, g.y - 9 * dt);
       return false;
+    }
+    case 'mine':
+      if (g.wait <= 0 && rivals().some((q) => Math.hypot(q.x - g.x, q.z - g.z) < MINES.reach && q.y - g.y > -0.6 && q.y - g.y < 1)) return end();
+      return g.left <= 0 || !owner;
+    case 'tornado': {
+      const list = rivals();
+      if ((g.think -= dt) <= 0) {
+        g.think = 0.5;
+        const t = list.sort((a, b) => gap(a, g) - gap(b, g))[0];
+        g.target = t?.id ?? null;
+        g.path = t ? (m.prepared.nav.path(g, t)?.filter((w) => !w.lift) ?? []) : [];
+      }
+      while (g.path[0] && Math.hypot(g.path[0].x - g.x, g.path[0].z - g.z) < 0.25) g.path.shift();
+      const to = g.path[0] ?? m.player(g.target);
+      if (to) {
+        const [dx, dz] = [to.x - g.x, to.z - g.z];
+        const l = Math.hypot(dx, dz) || 1;
+        const s = Math.min(l, TORNADO.speed * dt);
+        const r = m.world.resolve(g.x + (dx / l) * s, g.z + (dz / l) * s, g.y + 0.45, g.y + 1.4, 0.25);
+        g.x = r.x;
+        g.z = r.z;
+      }
+      g.y = Math.max(m.world.groundHeight(g.x, g.z, g.y + 0.5), g.y - 9 * dt);
+      g.yaw += dt * 9;
+      const bite = g.wait <= 0;
+      if (bite) g.wait = 0.25;
+      for (const q of list) {
+        const [dx, dz] = [g.x - q.x, g.z - q.z];
+        const l = Math.hypot(dx, dz) || 1e-3;
+        if (l > TORNADO.radius || q.y - g.y > 3.2 || q.y - g.y < -1 || !m.blastReaches({ x: g.x, y: g.y + 1, z: g.z }, chestAt(q))) continue;
+        if (q.foe && (isBoss(q) || isEgg(q))) q.foe.cold = Math.max(q.foe.cold, 0.3);
+        else {
+          // Round and round, up to the top, and there it lets go.
+          q.vx = (dx / l) * 3 - (dz / l) * 5;
+          q.vz = (dz / l) * 3 + (dx / l) * 5;
+          q.vy = q.y - g.y < 2.6 ? 4.5 : Math.min(q.vy, 1);
+          q.grounded = false;
+          if (q.foe) Object.assign(q.foe, { toss: 0.25, tossedBy: g.owner });
+        }
+        if (bite) m.damage(owner, q, TORNADO.damage, 'tornado', false, chestAt(q), { x: 0, y: 1, z: 0 }, true);
+      }
+      return g.left <= 0 || !owner;
     }
     default:
       return true;
