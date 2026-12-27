@@ -84,7 +84,8 @@ describe('las armas locas', () => {
   });
 
   it.each(CRAZY.map((w) => w.id))('%s acaba con uno normal, y a quien dispara no le pasa nada', (id) => {
-    const g = scene(5, 'walker', id);
+    // (The one that opens portals hardly hurts: it takes its time, and up close they'd get to whoever shoots.)
+    const g = scene(id === 'portales' ? 11 : 5, 'walker', id);
     let shots = 0;
     for (; shots < 14 && g.foe.alive; shots++) shoot(g, 1);
     expect(g.foe.alive).toBe(false);

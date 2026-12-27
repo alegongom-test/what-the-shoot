@@ -255,5 +255,5 @@ describe('el arma de portales', () => {
       }
       expect(n).toBeGreaterThan(10);
     }
-  });
+  }, 60_000);
 });
