@@ -4,7 +4,7 @@ import type { WeaponDef } from './weapons';
  * The crazy weapons: only against the undead, and only bought there. Each one does something no
  * other does; `CrazyDef` is what that something needs to know. What they do is in havoc.ts.
  */
-export type CrazyKind = 'fire' | 'ice' | 'arc' | 'lift' | 'wind' | 'hole' | 'hen' | 'disco' | 'shrink' | 'slots' | 'pierce' | 'swarm';
+export type CrazyKind = 'fire' | 'ice' | 'arc' | 'lift' | 'wind' | 'hole' | 'hen' | 'disco' | 'shrink' | 'slots' | 'pierce' | 'swarm' | 'portal';
 
 export interface CrazyDef {
   kind: CrazyKind;
@@ -14,7 +14,7 @@ export interface CrazyDef {
   /** Seconds its effect lasts, and how strong it is: speed of the push, hops of the ray, hens per shot… */
   time: number;
   power: number;
-  /** Asks for more than the rest, and never comes in a crate. */
+  /** Has a price of its own, and never comes in a crate. */
   price?: number;
 }
 
@@ -85,6 +85,11 @@ export const CRAZY: WeaponDef[] = [
     auto: false, rate: 1, damage: 0, mag: 2, reserve: 14, reload: 2.5,
     spread: 1 * D, adsSpread: 0.3 * D, recoil: [3.2 * D, 0.7 * D], zoom: 1.3, adsTime: 0.27, mobility: 0.91, crazy: { kind: 'swarm', reach: 0, cone: 0, time: 0, power: 7, price: 25_000 },
     projectile: { speed: 26, gravity: 2, radius: 3.2, damage: 110, life: 3, land: 'swarm', safe: true },
+  },
+  {
+    ...base, slot: 'secondary', id: 'portales', name: 'Abrepuertas', class: 'pistol', description: 'Abre un portal en la pared durante 10 segundos. Las personas pasan por él, en los dos sentidos; los no muertos, no.',
+    auto: false, rate: 1.2, damage: 20, mag: 2, reserve: 6, reload: 2.4,
+    spread: 1 * D, adsSpread: 0.2 * D, recoil: [1.6 * D, 0.4 * D], zoom: 1.3, adsTime: 0.18, mobility: 1.02, crazy: { kind: 'portal', reach: 26, cone: 0, time: 10, power: 2, price: 2500 },
   },
 ];
 export const CRAZY_PRICE = 5000;

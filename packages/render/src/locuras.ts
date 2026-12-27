@@ -279,6 +279,30 @@ export const MAD: Record<string, Design> = {
       return { muzzle: v(0, 0.075, -0.5), left: v(0, -0.026, -0.152), leftHold: 'fist', sight: v(0, 0.182, 0.2), stance: 'shoulder', length: 0.76 };
     },
   },
+  // A door handle that opens anything: a lens between two prongs, and a keyhole on the side.
+  portales: {
+    color: '#5a3fc0',
+    build: (g) => {
+      g.grip('black', 0.02, 0.1);
+      g.side('paint', [[0.06, 0.02], [0.06, 0.09], [0.03, 0.105], [-0.12, 0.1], [-0.15, 0.03]], 0.044, 0, 0.009);
+      for (const s of [-1, 1]) {
+        g.stick('steel', [s * 0.02, 0.066, -0.12], [s * 0.056, 0.066, -0.2], 0.008);
+        g.stick('steel', [s * 0.056, 0.066, -0.2], [s * 0.034, 0.066, -0.29], 0.007);
+        ball(g, [s * 0.033, 0.066, -0.295], 0.011, s > 0 ? '#5affc8' : '#c07bff');
+        // The keyhole.
+        ball(g, [s * 0.023, 0.072, -0.02], 0.009, '#ffd23e');
+        g.box('accent', [s * 0.0235, 0.056, -0.02], [0.004, 0.022, 0.008], [0, 0, 0], 0.001).parts[g.parts.length - 1]!.chunk.color!.set('#ffd23e');
+      }
+      g.mag(() => {
+        g.put('gloss', new SphereGeometry(0.026, 18, 12).scale(1, 1.25, 0.6), [0, 0.066, -0.2], [0, 0, 0], '#1b1040');
+        ring(g, 0.066, -0.2, 0.034, 0.005, '#5affc8');
+        ring(g, 0.066, -0.212, 0.025, 0.004, '#c07bff');
+      });
+      ring(g, 0.066, -0.135, 0.026, 0.006, '#c07bff');
+      g.box('black', [0, 0.112, -0.05], [0.01, 0.022, 0.014]);
+      return { muzzle: v(0, 0.066, -0.3), left: v(-0.012, -0.012, 0.004), leftHold: 'fist', sight: v(0, 0.14, 0.36), stance: 'pistol', length: 0.36 };
+    },
+  },
   // What flies, and what stays there.
   hen: { color: '#f6f1e4', build: (g) => (hen(g, [0, 0.2, 0], 1), [-1, 1].forEach((s) => g.stick('accent', [s * 0.04, 0.1, 0], [s * 0.045, 0.0, -0.01], 0.008)), small) },
   disco: { color: '#e8eef5', build: (g) => (g.put('steel', new IcosahedronGeometry(0.17, 3), [0, 0, 0], [0, 0, 0], '#eef4fb'), g.put('black', cyl(0.02, 0.02, 0.06, 10), [0, 0.18, 0]), small) },

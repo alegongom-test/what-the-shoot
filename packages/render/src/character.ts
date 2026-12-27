@@ -56,7 +56,7 @@ const SHELLS = new Map<string, { near: Shell; light: BufferGeometry[] }>();
 const GHOST = new MeshBasicMaterial({ color: '#ff4a3a', transparent: true, opacity: 0.55, depthTest: false, depthWrite: false, fog: false });
 const SAME = new MeshStandardMaterial({ color: '#8b8f94', roughness: 0.75 });
 /** Not quite there: whoever is still choosing what to turn into. */
-const CLOAK = new MeshStandardMaterial({ color: '#cfe0e6', transparent: true, opacity: 0.07, roughness: 0.15, depthWrite: false });
+export const CLOAK = new MeshStandardMaterial({ color: '#cfe0e6', transparent: true, opacity: 0.07, roughness: 0.15, depthWrite: false });
 const FAINT = new MeshStandardMaterial({ color: '#a9e4ff', emissive: '#3f8fb8', emissiveIntensity: 0.5, transparent: true, opacity: 0.38, roughness: 0.4, depthWrite: false });
 
 /** Grip position in chest space for each way of holding: ready, aiming. */

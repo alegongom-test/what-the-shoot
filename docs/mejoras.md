@@ -114,6 +114,7 @@ Se elige una mejora por nivel junto a las armas. Al llegar a las bajas se guarda
 | 8 bajas | Terremoto | 7 segundos: una sacudida por segundo a los rivales con los pies en el suelo |
 | 8 bajas | Bala de oro | 10 segundos: cada bala que acierta es una baja. Los jefes reciben el triple |
 | 8 bajas | Tornado | 14 segundos: persigue a los rivales, los levanta y los deja caer |
+| 8 bajas | Ojos de búho | 15 segundos: tú y tu equipo veis a los rivales a través de las paredes. Es el potenciador de No muertos, en todos los modos |
 
 En carrera de armas no hay rachas. Los bots también las consiguen, menos en nivel fácil.
 
@@ -136,6 +137,7 @@ El formato de mapa y el editor tienen un elemento nuevo, el ascensor, que para e
 | Torre Mirador | 3 plantas de unos 34 × 24 m | Tres ascensores de cristal en la pared exterior, dos escaleras y un hueco central desde el que se ven las tres plantas |
 | El Carguero | Unos 60 × 18 m, 2 alturas | Barco atracado: contenedores en cubierta, puente de mando arriba, bodega y pasarelas al muelle |
 | Estación Central | Unos 50 × 36 m, 2 alturas | Vestíbulo con tiendas, andenes con trenes parados que sirven de pasillo y una pasarela por encima |
+| Base Lunar | Unos 48 × 36 m, 2 alturas | Módulos unidos por túneles, hangar e invernadero sueltos y un cráter bajo una cúpula. Gravedad 0,4, y nadie puede salir ni ponerse fuera del alcance de los no muertos |
 
 Como referencia, la nave actual más grande mide 28 × 24 m y la casa, 11 × 9 m por planta.
 
@@ -157,8 +159,10 @@ De 1 a 10 personas, en línea o sin conexión. Nadie ataca a los suyos.
 | Errante | Ronda 1 | Lento, en grupo |
 | Corredor | Ronda 3 | Rápido y frágil |
 | Saltarín | Ronda 4 | Salta barricadas y sube a sitios altos |
+| Relleno | Ronda 5 | Al caer suelta tres pequeños y rápidos |
 | Escupidor | Ronda 6 | Veneno a distancia |
 | Blindado | Ronda 8 | Solo es débil por la cabeza y la espalda |
+| Camaleón | Ronda 9 | Cada pocos segundos se vuelve casi invisible |
 | Reventón | Ronda 11 | Explota al caer, también contra los suyos |
 
 **Jefes,** cada 5 rondas y por turnos. Al repetirse vuelven más fuertes:

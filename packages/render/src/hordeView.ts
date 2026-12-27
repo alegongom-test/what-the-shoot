@@ -95,6 +95,8 @@ const Z = new Vector3(0, 0, 1);
 const HIDE = new Matrix4().makeScale(0, 0, 0);
 const [a, b, m, q] = [new Vector3(), new Vector3(), new Matrix4(), new Quaternion()];
 const rnd = (x: number) => (Math.random() - 0.5) * 2 * x;
+/** The two mouths of a portal. */
+const MOUTHS = ['#5affc8', '#c07bff'] as const;
 const PARTY = ['#ff4f9a', '#ffd23e', '#3ee0c8', '#8d6bff', '#ff8a2e', '#5ad75a'];
 
 export class HordeView {
@@ -111,6 +113,9 @@ export class HordeView {
   private cone = new ConeGeometry(0.55, 4, 14, 1, true).translate(0, -2, 0);
   /** One turn of a whirlwind, open on one side so that it can be seen spinning. */
   private swirl = new CylinderGeometry(1.15, 0.85, 1, 26, 1, true, 0, 5);
+  private oval = new CircleGeometry(1, 40);
+  private rim = new RingGeometry(0.93, 1.06, 48);
+  private spiral = new RingGeometry(0.72, 1, 40, 1, 0, 5.2);
   private pool = new CircleGeometry(1, 30).rotateX(-Math.PI / 2);
   private bolts: InstancedMesh;
   private live: { from: Vector3; to: Vector3; left: number }[] = [];
@@ -205,7 +210,20 @@ export class HordeView {
       this.needles.push({ from: from.clone(), to: new Vector3(end.x, end.y, end.z), left: 0.45 });
       for (const p of to.slice(0, -1)) e.emit({ at: p, n: 16, color: '#ff8a4a', dir, speed: [2, 9], spread: 0.5, size: [0.02, 0.05], life: [0.2, 0.5], gravity: 6, glow: 1 });
       e.glow(from, '#ff6a2a', 14);
+    } else if (kind === 'portal') {
+      const end = to[0]!;
+      const l = Math.hypot(end.x - at.x, end.y - at.y, end.z - at.z) || 1;
+      for (let k = 0.5; k < l; k += 0.3) {
+        // Two threads, one around the other.
+        const [s, c] = [Math.sin(k * 5) * 0.06, Math.cos(k * 5) * 0.06];
+        for (const w of [1, -1]) e.emit({ at: { x: at.x + dir.x * k + dir.z * s * w, y: at.y + ((end.y - at.y) * k) / l + c * w, z: at.z + dir.z * k - dir.x * s * w }, n: 1, color: w > 0 ? MOUTHS[0] : MOUTHS[1], speed: [0, 0.2], spread: 1, size: [0.04, 0.07], life: [0.2, 0.45], glow: 1 });
+      }
+      e.glow(from, MOUTHS[1], 10);
     }
+  }
+  /** Somebody comes out of a portal. */
+  warp(at: Vec3) {
+    for (const color of MOUTHS) this.effects.emit({ at, n: 12, color, speed: [0.6, 2.6], spread: 1, size: [0.04, 0.1], life: [0.25, 0.6], drag: 3, glow: 1 });
   }
   /** Ice all over, in pieces or just formed. */
   freeze(at: Vec3) {
@@ -438,6 +456,37 @@ export class HordeView {
           o.scale.set(0.5 + i * 0.32, 0.55, 0.5 + i * 0.32);
           lights.push(o);
         }
+        if (g.kind === 'portal' && g.far)
+          [g, g.far].forEach((m, i) => {
+            const mouth = new Group();
+            mouth.position.set(m.x - g.x, m.y - g.y + 1.02, m.z - g.z);
+            // (Looking away from its own wall.)
+            mouth.rotation.y = g.yaw + i * Math.PI;
+            const flat = (color: string, opacity: number) => new MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, fog: false, toneMapped: false, side: DoubleSide });
+            const layer = (geo: BufferGeometry, material: MeshBasicMaterial, z: number, k: number) => {
+              const o = new Mesh(geo, material);
+              o.position.z = z;
+              o.scale.set(k * 0.62, k * 1.0, 1);
+              o.renderOrder = 4;
+              mouth.add(o);
+              return o;
+            };
+            layer(this.oval, new MeshBasicMaterial({ color: '#150b38', side: DoubleSide }), 0.02, 0.97);
+            for (let k = 0; k < 3; k++) {
+              // (It turns inside of something as oval as the mouth.)
+              const o = layer(this.spiral, flat(k === 1 ? MOUTHS[1 - i]! : MOUTHS[i]!, 0.7), 0, 1);
+              const shape = new Group();
+              shape.position.z = 0.024 + k * 0.004;
+              shape.scale.set(0.62 * (0.92 - k * 0.24), 0.92 - k * 0.24, 1);
+              o.scale.setScalar(1);
+              shape.add(o);
+              mouth.add(shape);
+              lights.push(o);
+            }
+            lights.push(layer(this.rim, flat(MOUTHS[i]!, 0.95), 0.04, 1));
+            mouth.scale.setScalar(0.01);
+            all.add(mouth);
+          });
         if (g.kind === 'hole') for (const [r, c] of [[0.9, '#a35cff'], [1.4, '#5a2bd0'], [2, '#3a1a90']] as const) {
           const o = new Mesh(this.halo, glow(c, 0.6));
           o.scale.setScalar(r * 2.2);
@@ -448,7 +497,7 @@ export class HordeView {
           o.rotation.set(0.75 + (i % 2) * 0.25, (i * Math.PI) / 3, 0, 'YXZ');
           lights.push(o);
         }
-        if (lights.length) all.add(...lights);
+        if (lights.length && g.kind !== 'portal') all.add(...lights);
         this.things.set(g.id, (t = { all, model, lights }));
         this.root.add(all);
       }
@@ -507,6 +556,24 @@ export class HordeView {
             e.emit({ at: { x: g.x + Math.cos(r) * wide, y: g.y + up, z: g.z + Math.sin(r) * wide }, n: 1, color: i % 2 ? '#b8a88c' : '#dfe6ea', dir: { x: -Math.sin(r), y: 0.35, z: Math.cos(r) }, speed: [4, 7], spread: 0.1, size: [0.06, 0.22], grow: 1, life: [0.25, 0.5], alpha: 0.4 });
           }
           break;
+        case 'portal': {
+          // Open at once, never still, and flickering when it's about to close.
+          const wide = g.left < 0.4 ? Math.max(0.01, g.left / 0.4) : 1;
+          for (const m of t.all.children) m.scale.setScalar(m.scale.x + (wide - m.scale.x) * (1 - Math.exp(-dt * 14)));
+          t.lights.forEach((o, i) => {
+            if (i % 4 === 3) (o.material as MeshBasicMaterial).opacity = g.left < 2.5 && Math.floor(this.time * 9) % 2 ? 0.25 : 0.95;
+            else (o.material as MeshBasicMaterial).opacity = 0.5 + Math.sin(this.time * 4 + i) * 0.2;
+            if (i % 4 !== 3) o.rotation.z = this.time * (i % 2 ? -2.2 : 1.6) * (1 + (i % 4) * 0.5);
+          });
+          if (puff && g.far) for (const [i, m] of [g, g.far].entries()) {
+            const r = Math.random() * 6.28;
+            const [side, up] = [Math.cos(r) * 0.6, Math.sin(r) * 1];
+            const s = i ? -1 : 1;
+            const n = { x: Math.sin(g.yaw) * s, z: Math.cos(g.yaw) * s };
+            e.emit({ at: { x: m.x + n.z * side + n.x * 0.06, y: m.y + 1.02 + up, z: m.z - n.x * side + n.z * 0.06 }, n: 1, color: MOUTHS[i]!, dir: { x: n.x * 0.6 - n.z * side, y: -up * 0.8, z: n.z * 0.6 + n.x * side }, speed: [0.3, 0.9], spread: 0.15, size: [0.03, 0.07], life: [0.4, 0.8], glow: 1 });
+          }
+          break;
+        }
         case 'flame':
           if (puff) e.emit({ at: { x: g.x + rnd(0.7), y: g.y + 0.08, z: g.z + rnd(0.7) }, n: 2, color: Math.random() < 0.4 ? '#ffd25a' : '#ff7a1f', dir: { x: 0, y: 1, z: 0 }, speed: [0.7, 1.9], spread: 0.2, size: [0.16, 0.34], grow: -0.7, life: [0.3, 0.6], glow: 1, alpha: 0.6 });
       }
@@ -527,7 +594,7 @@ export class HordeView {
   dispose() {
     this.root.removeFromParent();
     for (const g of this.made.values()) g.dispose();
-    for (const g of [this.halo, this.column, this.cone, this.swirl, this.pool, this.bolts.geometry]) g.dispose();
+    for (const g of [this.halo, this.column, this.cone, this.swirl, this.pool, this.oval, this.rim, this.spiral, this.bolts.geometry]) g.dispose();
     this.root.traverse((o: Object3D) => {
       if (o instanceof Mesh && o.material instanceof MeshBasicMaterial) o.material.dispose();
     });

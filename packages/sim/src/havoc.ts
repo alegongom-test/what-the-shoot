@@ -1,9 +1,10 @@
 import { ACID, foeById } from './foes';
-import { chestAt, eyeAt, rayBody, type Gadget, type GameEvent, type Match, type Player, type Projectile } from './match';
+import { chestAt, eyeAt, HEIGHT, rayBody, type Gadget, type GameEvent, type Match, type Player, type Projectile } from './match';
+import { roomAtPoint } from './rooms';
 import { hops } from './turrets';
 import { weaponById, type ProjectileSpec, type WeaponDef } from './weapons';
 import { MINES, TORNADO } from './streaks';
-import type { Vec3 } from './world';
+import { BODY_RADIUS, type Vec3 } from './world';
 
 /** What the crazy weapons do: at the moment of the shot, and what they leave going on. */
 type Traces = Extract<GameEvent, { type: 'shot' }>['traces'];
@@ -58,9 +59,10 @@ function inCone(m: Match, p: Player, from: Vec3, aim: Vec3, reach: number, cone:
 }
 
 /** One shot of those that throw nothing solid. Returns what is seen of it. On a client's copy nobody is hurt. */
-export function unleash(m: Match, p: Player, def: WeaponDef, aim: Vec3): Traces {
+export function unleash(m: Match, p: Player, def: WeaponDef, aim: Vec3, state: { mag: number }): Traces {
   const c = def.crazy!;
   const from = eyeAt(p);
+  if (c.kind === 'portal') return drill(m, p, def, from, aim, state);
   const wall = m.world.raycast(from, aim, c.reach, 'shot', (b) => !!b.loose);
   const end = wall?.t ?? c.reach;
   const to = { x: from.x + aim.x * end, y: from.y + aim.y * end, z: from.z + aim.z * end };
@@ -142,6 +144,90 @@ function pierce(m: Match, p: Player, def: WeaponDef, from: Vec3, aim: Vec3): Tra
     m.taint(p, q);
   });
   return traces;
+}
+
+// ---------- portals ----------
+/** How far from its wall one comes out, half as wide as it is, how far through a wall it gets, and how much the floor may change. */
+const MOUTH = { out: BODY_RADIUS + 0.1, half: 0.6, deep: 2.4, step: 0.45 };
+/** What a portal in that wall would join: the two mouths, by the floor, and the way in. Null: nowhere to go from there. */
+export function portalAt(m: Match, from: Vec3, aim: Vec3, reach: number): { a: Vec3; b: Vec3; yaw: number } | null {
+  const { world, prepared: { nav } } = m;
+  const hit = world.raycast(from, aim, reach, 'shot', (b) => !!b.loose || !!b.pane);
+  if (!hit?.box || hit.box.item !== undefined || hit.box.fence || Math.abs(hit.n.y) > 0.1) return null;
+  const at = { x: from.x + aim.x * hit.t, y: from.y + aim.y * hit.t, z: from.z + aim.z * hit.t };
+  const { n } = hit;
+  // Not half inside of the wall next to it.
+  const [chest, room] = [{ x: at.x + n.x * MOUTH.out, y: at.y, z: at.z + n.z * MOUTH.out }, MOUTH.half + 0.12];
+  const free = (s: number) => world.raycast(chest, { x: n.z * s, y: 0, z: -n.x * s }, room, 'shot', (b) => !!b.loose || b.item !== undefined)?.t ?? room;
+  const slide = free(1) - free(-1);
+  at.x += n.z * slide;
+  at.z -= n.x * slide;
+  /** The floor there, if a person can stand on it and walk away. */
+  const floor = (d: number, y: number) => {
+    const [x, z] = [at.x + n.x * d, at.z + n.z * d];
+    const g = world.groundHeight(x, z, y);
+    if (g === -Infinity || !world.fits(x, z, g, HEIGHT.stand, BODY_RADIUS + 0.02) || !roomAtPoint(world.plan, { x, y: g, z })) return null;
+    const k = nav.nearest({ x, y: g, z }, 0.7);
+    return k >= 0 && Math.abs(nav.nodes[k]!.y - g) < 0.3 && nav.reachable({ x, y: g, z }) ? g : null;
+  };
+  const near = floor(MOUTH.out, at.y + 0.3);
+  // (Up on a wall with nobody's floor under it, there's no way in.)
+  if (near === null || at.y - near > 3.2) return null;
+  for (let d = 0.05; d < MOUTH.deep; d += 0.05) {
+    const g = floor(-d - MOUTH.out, near + MOUTH.step);
+    if (g === null || Math.abs(g - near) > MOUTH.step) continue;
+    // Really on the other side, and not further along this one.
+    if (world.sees({ x: at.x + n.x * 0.1, y: near + 1, z: at.z + n.z * 0.1 }, { x: at.x - n.x * (d + 0.02), y: g + 1, z: at.z - n.z * (d + 0.02) })) return null;
+    // Right on the face of the wall on that side, as long as one fits there too.
+    const back = world.raycast({ x: at.x - n.x * (d + MOUTH.out), y: g + 1, z: at.z - n.z * (d + MOUTH.out) }, { x: n.x, y: 0, z: n.z }, MOUTH.out, 'shot', (b) => !!b.loose || !!b.pane)?.t ?? 0;
+    const face = back && floor(-d - 2 * MOUTH.out + back, near + MOUTH.step) === g ? d + MOUTH.out - back : d;
+    return { a: { x: at.x, y: near, z: at.z }, b: { x: at.x - n.x * face, y: g, z: at.z - n.z * face }, yaw: Math.atan2(n.x, n.z) };
+  }
+  return null;
+}
+/** Opens one, and scratches whoever is in between. What can't be opened isn't spent. */
+function drill(m: Match, p: Player, def: WeaponDef, from: Vec3, aim: Vec3, state: { mag: number }): Traces {
+  const c = def.crazy!;
+  const wall = m.world.raycast(from, aim, c.reach, 'shot', (b) => !!b.loose);
+  const end = wall?.t ?? c.reach;
+  const to = { x: from.x + aim.x * end, y: from.y + aim.y * end, z: from.z + aim.z * end };
+  const way = portalAt(m, from, aim, c.reach);
+  if (!way && !(m.horde && m.endless)) state.mag++;
+  if (m.replica) return [{ to, n: null, surface: null }];
+  const view = p.queue ? p.input.view : undefined;
+  for (const q of m.players) {
+    const h = q.alive && m.enemies(p, q) ? rayBody(from, aim, view === undefined ? q : m.seenAt(q, view), end) : null;
+    if (!h) continue;
+    m.damage(p, q, def.damage, def.id, false, { x: from.x + aim.x * h.t, y: from.y + aim.y * h.t, z: from.z + aim.z * h.t }, aim);
+    m.taint(p, q);
+  }
+  if (!way) m.events.push({ type: 'fizzle', player: p.id, at: to });
+  else {
+    const mine = m.gadgets.filter((g) => g.kind === 'portal' && g.owner === p.id);
+    if (mine.length >= c.power) m.gadgets.splice(m.gadgets.indexOf(mine[0]!), 1);
+    begin(m, 'portal', p.id, def.id, way.a, c.time);
+    Object.assign(m.gadgets[m.gadgets.length - 1]!, { yaw: way.yaw, far: way.b });
+    for (const at of [way.a, way.b]) m.events.push({ type: 'land', player: '', at: { ...at, y: at.y + 1 }, what: 'portal' });
+  }
+  return [{ to, n: null, surface: null }];
+}
+/** Where somebody who walks towards a portal comes out. People only: neither the undead nor bots, who don't know what's behind. */
+export function throughPortal(m: Match, p: Player, tx: number, tz: number): Vec3 | null {
+  if (p.foe || p.bot || p.ride || p.decoyOf || !p.alive) return null;
+  for (const g of m.gadgets) {
+    if (g.kind !== 'portal' || !g.far) continue;
+    // Out of the wall, on the first side.
+    const [nx, nz] = [Math.sin(g.yaw), Math.cos(g.yaw)];
+    for (const [here, there, s] of [[g, g.far, 1], [g.far, g, -1]] as const) {
+      const [dx, dz] = [p.x - here.x, p.z - here.z];
+      const off = (dx * nx + dz * nz) * s;
+      if (off < -0.1 || off > MOUTH.out + 0.06 || Math.abs(dx * nz - dz * nx) > MOUTH.half || Math.abs(p.y - here.y) > 0.9) continue;
+      // Going in, and not just past it. Whoever comes out goes the other way: there's no coming back by accident.
+      if ((tx * nx + tz * nz) * s > -0.4 * Math.hypot(tx, tz) || Math.hypot(tx, tz) < 0.3) continue;
+      return { x: there.x - nx * s * MOUTH.out, y: there.y + Math.max(0, p.y - here.y), z: there.z - nz * s * MOUTH.out };
+    }
+  }
+  return null;
 }
 
 const FLAME = { radius: 1.2, damage: 9, most: 14 };
@@ -272,6 +358,8 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
       g.y = Math.max(floor, g.y - 9 * dt);
       return false;
     }
+    case 'portal':
+      return g.left <= 0;
     case 'den':
       return !owner?.ride;
     case 'acid':

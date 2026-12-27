@@ -4,7 +4,7 @@ import { Chat } from './chat';
 import { FEATHER, FLASK, foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
 import { freshHorde, Horde, POINTS, type HordeState } from './horde';
 import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, tollOf, type Form, type HuntState } from './props';
-import { land, PETARDO, puddle, stepHavoc, touched, unleash } from './havoc';
+import { land, PETARDO, puddle, stepHavoc, throughPortal, touched, unleash } from './havoc';
 import { type BoostKind, fullHealth, POWER, useOf } from './powers';
 import { deliver, noSale, priceOf } from './shop';
 import { buildById, refundOf, stepTurrets, turretSpec } from './turrets';
@@ -135,6 +135,8 @@ export interface Player extends Vec3 {
   down: number;
   helped: number;
   spare: boolean;
+  /** Weapons it has bought in this match: each one makes the next ones dearer (see DEARER). */
+  bought: number;
   /** Seconds it has been repairing something, and what. */
   mending: number;
   mendKey: string;
@@ -194,7 +196,7 @@ export interface Projectile extends Vec3 {
 }
 
 /** What gadgets there are, drones and what the crazy weapons leave. The order matters for the network. */
-export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado', 'acid', 'den'] as const;
+export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado', 'acid', 'den', 'portal'] as const;
 export type GadgetKind = (typeof GADGETS)[number];
 /** Something that acts by itself for a player. */
 export interface Gadget extends Vec3 {
@@ -211,6 +213,8 @@ export interface Gadget extends Vec3 {
   think: number;
   target: string | null;
   path: Vec3[];
+  /** The other mouth of a portal; `yaw` is where the first one looks. */
+  far?: Vec3;
 }
 
 /** Rewards that change the match for everybody. `team`: whose they are; in chaos, who suffers it. */
@@ -227,6 +231,9 @@ export interface PickupState extends Vec3 {
   weapon?: string;
   /** Seconds until it comes back; 0 = available. */
   backIn: number;
+  /** Where the map puts it, and in which of its spots it is (see PreparedMap); -1: there. */
+  home: Vec3;
+  spot: number;
 }
 
 export interface ZoneState extends Vec3 {
@@ -270,7 +277,10 @@ export type GameEvent =
   | { type: 'step'; player: string; at: Vec3; loud: boolean }
   | { type: 'jump'; player: string; at: Vec3 }
   /** `what`: not somebody's feet but something thrown, that begins there. */
-  | { type: 'land'; player: string; at: Vec3; what?: Exclude<ProjectileSpec['land'], 'swarm'> }
+  | { type: 'land'; player: string; at: Vec3; what?: Exclude<ProjectileSpec['land'], 'swarm'> | 'portal' }
+  /** Goes through a portal, or a portal can't be opened there. */
+  | { type: 'warp'; player: string; at: Vec3 }
+  | { type: 'fizzle'; player: string; at: Vec3 }
   | { type: 'spawn'; player: string }
   | { type: 'pickup'; player: string; id: string; kind: PickupState['kind']; weapon?: string }
   /** The undead: a round starts or ends, somebody falls or gets up, a boss announces something or hits the ground. */
@@ -321,6 +331,8 @@ export const RESPAWN = { auto: 10, least: 3, bots: [3, 6], dummies: 1.5 } as con
 /** Seconds without taking damage after coming back, unless one attacks. */
 const PROTECTED = 1.5;
 const PICKUP_BACK = { weapon: 30, health: 20, armor: 30, ammo: 20 };
+/** How far a pickup would like to be from the others, from people and from where it was. */
+const PICKUP_FAR = { others: 7, people: 5, before: 9 };
 export const MAX_ARMOR = 100;
 /** An assist: at least this damage, in the last seconds of the victim. */
 const ASSIST = { damage: 20, time: 10 };
@@ -404,6 +416,8 @@ export class Match {
   private past: { time: number; at: Map<string, Body> }[] = [];
   private byId = new Map<string, Player>();
   private nextProjectile = 1;
+  /** For where pickups turn up, so that nothing else depends on it. */
+  private lots: Rng;
   private spawns: { at: Vec3; yaw: number; team?: Team }[];
 
   constructor(
@@ -429,6 +443,7 @@ export class Match {
     // An explosion would search a whole room at once.
     this.locked = new Set([...(opts.locked ?? []), ...(crazy ? [] : [...CRAZY, ...MODS.filter((x) => x.crazy)].map((x) => x.id)), ...(this.mode.hide ? [...WEAPONS.filter((w) => w.projectile).map((w) => w.id), ...THROWABLES.map((t) => t.id)] : [])]);
     this.rng = new Rng(this.seed);
+    this.lots = new Rng(this.seed + 7919);
     const at = (s: { p: [number, number]; level: string | null }) => spotToWorld(map.plan, s);
     const usable = map.spawns.filter((s) => nav.reachable(at(s)));
     this.spawns = usable.map((s) => {
@@ -436,7 +451,9 @@ export class Match {
       return { at: { ...n }, yaw: s.yaw, team: s.team };
     });
     if (!this.spawns.length) this.spawns = nav.mainNodes.filter((_, i) => i % 97 === 0).map((i) => ({ at: { ...nav.nodes[i]! }, yaw: 0 }));
-    this.pickups = this.mode.pickups && (!this.calm || this.replica) ? map.pickups.filter((p) => !p.weapon || (!this.locked.has(p.weapon) && !this.mode.coop)).filter((p) => !this.mode.hide || p.kind === 'health' || p.kind === 'weapon').map((p) => ({ id: p.id, kind: p.kind, weapon: p.weapon, backIn: 0, ...at(p) })) : [];
+    this.pickups = this.mode.pickups && (!this.calm || this.replica) ? map.pickups.filter((p) => !p.weapon || (!this.locked.has(p.weapon) && !this.mode.coop)).filter((p) => !this.mode.hide || p.kind === 'health' || p.kind === 'weapon').map((p) => ({ id: p.id, kind: p.kind, weapon: p.weapon, backIn: 0, spot: -1, home: at(p), ...at(p) })) : [];
+    // What a map says is how many there are of each; where, only for weapons.
+    if (!this.replica) for (const u of this.pickups) this.scatter(u);
     this.zoneCount = map.zones.length;
     if (this.calm) return;
     if (this.mode.id === 'zone' && map.zones.length) this.nextZone(ZONE_TIME);
@@ -480,7 +497,7 @@ export class Match {
       id, name, bot: null, team, loadout, alive: false,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, grounded: true, sprinting: false,
       health: this.rules.health, base: this.rules.health, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
-      foe: null, ride: null, hired: false, size: 1, points: 0, down: 0, helped: 0, spare: false, mending: 0, mendKey: '', powers: [],
+      foe: null, ride: null, hired: false, size: 1, points: 0, down: 0, helped: 0, spare: false, bought: 0, mending: 0, mendKey: '', powers: [],
       form: null, swaps: 0, whistle: 0, hush: 0,
       blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, perk: null, perkFor: 0, pulse: 0, decoyOf: null, lasts: 0,
       respawnIn: 0, protectedFor: 0, sinceHurt: 99, kills: 0, deaths: 0, assists: 0, score: 0, streak: 0, stride: 0,
@@ -511,7 +528,7 @@ export class Match {
     const p = this.create(id, d.name, null, { primary: 'rifle', secondary: 'pistol' });
     p.foe = {
       kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, thrown: 0, aloft: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, from: { x: 0, z: 0 },
-      best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, shrunk: 0, climb: null, tossedBy: null,
+      best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, shrunk: 0, veiled: 0, climb: null, tossedBy: null,
     };
     Object.assign(p, { alive: true, size: d.size, health: d.health });
     p.weapons = [this.fresh(p, 'pistol')];
@@ -560,9 +577,9 @@ export class Match {
     return !this.mode.teams || a.team !== b.team || (!!this.weather.chaos && this.weather.chaos.team === a.team);
   }
 
-  /** Whether the crosshair and the help to aim may react to somebody: never to one that passes for an object. */
+  /** Whether the crosshair and the help to aim may react to somebody: never to one that passes for an object, nor to a foe that has vanished. */
   tells(a: Player, b: Player) {
-    return this.enemies(a, b) && !b.form;
+    return this.enemies(a, b) && !b.form && !b.foe?.veiled;
   }
 
   spawn(p: Player) {
@@ -658,7 +675,9 @@ export class Match {
   }
   /** Downwards acceleration now. */
   get gravity() {
-    return GRAVITY * (this.weather.moon ? MOON : 1);
+    const { gravity = 1 } = this.prepared.map;
+    // (Where little is left already, that streak takes some more away, but not down to floating off.)
+    return GRAVITY * (this.weather.moon ? Math.min(MOON, gravity * 0.6) : gravity);
   }
 
   // ---------- step ----------
@@ -716,7 +735,7 @@ export class Match {
     for (const id of this.gone.splice(0)) this.remove(id);
     for (const p of this.players.filter((q) => q.decoyOf && !q.alive)) this.remove(p.id);
     this.remember();
-    for (const u of this.pickups) if (u.backIn > 0) u.backIn = Math.max(0, u.backIn - dt);
+    for (const u of this.pickups) if (u.backIn > 0 && (u.backIn = Math.max(0, u.backIn - dt)) === 0 && !this.replica) this.scatter(u);
     this.stepProjectiles(dt);
     this.stepGadgets(dt);
     this.stepWeather(dt);
@@ -1020,6 +1039,11 @@ export class Match {
     const cos = Math.cos(p.yaw);
     const tx = (-sin * f + cos * r) * speed;
     const tz = (-cos * f - sin * r) * speed;
+    const out = this.gadgets.length ? throughPortal(this, p, tx, tz) : null;
+    if (out) {
+      Object.assign(p, out);
+      this.events.push({ type: 'warp', player: p.id, at: chestAt(p) });
+    }
     const k = 1 - Math.exp(-dt * (p.grounded ? 14 : 3));
     p.vx += (tx - p.vx) * k;
     p.vz += (tz - p.vz) * k;
@@ -1214,7 +1238,8 @@ export class Match {
     const { moon } = this.weather;
     const still = def.steady && p.crouch > 0.7 ? def.steady : 1;
     // In low gravity only whoever caused it, and their team, shoot well in the air.
-    const air = p.grounded ? 0 : !moon ? 1 : moon.owner === p.id || (moon.team && moon.team === p.team) ? 0 : 1.6;
+    // On a map with little of it everybody spends half their time up there: it matters less.
+    const air = p.grounded ? 0 : !moon ? ((this.prepared.map.gravity ?? 1) < 0.7 ? 0.4 : 1) : moon.owner === p.id || (moon.team && moon.team === p.team) ? 0 : 1.6;
     const hip = def.spread * (1 + v * 0.7 + air * 1.4 - p.crouch * 0.3);
     const aim = def.adsSpread * (1 + v * 1.2 + air * 4 - p.crouch * 0.25);
     return (hip + (aim - hip) * p.ads) * still + p.bloom * (1 - p.ads * 0.55);
@@ -1239,7 +1264,7 @@ export class Match {
       this.launch(p, def.id, def.projectile, this.aimRay(p, this.spreadOf(p), rng), 0.5, p.lock);
       this.events.push({ type: 'launch', player: p.id, weapon: def.id, from });
     } else if (def.crazy) {
-      this.events.push({ type: 'shot', player: p.id, weapon: def.id, from, traces: unleash(this, p, def, this.aimRay(p, this.spreadOf(p) * 0.3, rng)) });
+      this.events.push({ type: 'shot', player: p.id, weapon: def.id, from, traces: unleash(this, p, def, this.aimRay(p, this.spreadOf(p) * 0.3, rng), state) });
     } else {
       const traces: Extract<GameEvent, { type: 'shot' }>['traces'] = [];
       const spread = this.spreadOf(p);
@@ -1600,6 +1625,9 @@ export class Match {
       case 'pulse':
         p.pulse = s.time;
         break;
+      case 'owl':
+        for (const q of this.players) if (q === p || (q.alive && !q.foe && !q.decoyOf && !this.enemies(p, q))) q.pulse = Math.max(q.pulse, s.time);
+        break;
       case 'drone':
         this.gadgets.push({ id: this.nextProjectile++, kind: 'drone', owner: p.id, x: p.x, y: p.y + 1.2, z: p.z, yaw: p.yaw, health: DRONE.health, left: s.time, wait: 0.8, think: 0, target: null, path: [] });
         break;
@@ -1954,6 +1982,32 @@ export class Match {
     }
   }
 
+  /** Leaves it somewhere else, whatever it is but a weapon: nobody can wait for it by the place where it was. */
+  private scatter(u: PickupState) {
+    const { spots } = this.prepared;
+    if (u.kind === 'weapon' || !spots.length) return;
+    const gap = (a: Vec3) => Math.hypot(a.x - at.x, a.z - at.z) + Math.abs(a.y - at.y) * 2;
+    let at: Vec3 = u;
+    let [best, score] = [-1, -1];
+    for (let i = 0; i < 24 && score < 3; i++) {
+      const k = Math.floor(this.lots.next() * spots.length);
+      at = spots[k]!;
+      // Not in the hole where there was a floor, nor inside a barricade.
+      if (Math.abs(this.world.groundHeight(at.x, at.z, at.y + 0.3) - at.y) > 0.1 || this.walls.some((w) => w.gap(at) < 0.5)) continue;
+      const near = (list: readonly Vec3[], far: number) => list.reduce((n, o) => Math.min(n, gap(o) / far), 1);
+      const s = near(this.pickups.filter((o) => o !== u), PICKUP_FAR.others) + near(this.players.filter((p) => p.alive && !p.foe), PICKUP_FAR.people) + near([u], PICKUP_FAR.before);
+      if (s > score) [best, score] = [k, s];
+    }
+    if (best >= 0) this.lay(u, best);
+  }
+  /** Puts a pickup in one of the spots of the map; -1: where the map says. */
+  lay(u: PickupState, spot: number) {
+    if (u.spot === spot) return;
+    u.spot = spot;
+    const { x, y, z } = this.prepared.spots[spot] ?? u.home;
+    Object.assign(u, { x, y, z });
+  }
+
   private take(p: Player, u: PickupState): boolean {
     switch (u.kind) {
       case 'health':
@@ -2014,7 +2068,7 @@ const pos = (p: Vec3): Vec3 => ({ x: p.x, y: p.y, z: p.z });
 const along = (o: Vec3, d: Vec3, t: number): Vec3 => ({ x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t });
 export const eyeAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + eyeOf(p), z: p.z });
 /** Camouflaged, and not giving itself away by shooting. */
-export const unseen = (p: Player) => p.perk === 'cloak' && p.cooldown <= 0;
+export const unseen = (p: Player) => (p.foe ? p.foe.veiled > 0 : p.perk === 'cloak' && p.cooldown <= 0);
 export const chestAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + heightOf(p) * 0.68, z: p.z });
 
 // ---------- body hits ----------

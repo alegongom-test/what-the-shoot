@@ -29,7 +29,7 @@ export function botProfiles(rnd: () => number = Math.random) {
       loadout: {
         primary, secondary, mods: { [primary]: some(primary), [secondary]: some(secondary) }, throwable: any(THROWABLES).id,
         // Bots have no use for seeing through walls.
-        streaks: ([3, 5, 8] as const).map((l) => any(STREAKS.filter((s) => s.level === l && s.id !== 'pulse')).id),
+        streaks: ([3, 5, 8] as const).map((l) => any(STREAKS.filter((s) => s.level === l && !['pulse', 'owl'].includes(s.id))).id),
       },
     };
   };

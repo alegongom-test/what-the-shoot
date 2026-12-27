@@ -8,7 +8,7 @@ import { z } from 'zod';
  * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
  * through the schemas below, inputs through `readInput`.
  */
-export const PROTOCOL = 13;
+export const PROTOCOL = 14;
 /** Steps of the simulation between snapshots: 30 per second. */
 export const SNAPSHOT_EVERY = 2;
 /** Path of the WebSocket on the server. */
@@ -127,7 +127,7 @@ export interface Snapshot {
   me: OwnState | null;
   p: PlayerRow[];
   e: GameEvent[];
-  /** Pickups that aren't there, by position in the list. */
+  /** For each pickup, the spot of the map it's in (-1: where the map puts it), or -2 if it isn't there. */
   u: number[];
   r: ProjectileRow[];
   s: [number, number];
@@ -186,7 +186,7 @@ export function readInput(a: readonly (number | null)[]): Input | null {
 
 // ---------- the receiver's own player ----------
 const NUMBERS = [
-  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'crouch', 'health', 'armor', 'current', 'ads', 'cooldown', 'reloading', 'swapping', 'throwing', 'knife', 'bloom', 'grenades', 'respawnIn', 'protectedFor', 'stride', 'shots', 'streak', 'burst', 'blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse', 'run', 'points', 'down', 'helped', 'mending', 'perkFor',
+  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'crouch', 'health', 'armor', 'current', 'ads', 'cooldown', 'reloading', 'swapping', 'throwing', 'knife', 'bloom', 'grenades', 'respawnIn', 'protectedFor', 'stride', 'shots', 'streak', 'burst', 'blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse', 'run', 'points', 'down', 'helped', 'mending', 'perkFor', 'bought',
 ] as const;
 const FLAGS = ['alive', 'grounded', 'sprinting', 'prevFire', 'prevJump', 'prevGrenade', 'prevPower', 'prevUse', 'spare'] as const;
 export interface OwnState {
@@ -324,7 +324,7 @@ export function packFoe(p: Player): FoeRow {
   const pct = (v: number) => Math.round(v * 100);
   return [
     p.id, FOES.findIndex((d) => d.id === f.kind), pct(p.x), pct(p.y), pct(p.z), Math.round(p.yaw * 1000), ACT_LIST.indexOf(f.act), f.act === 'walk' ? 0 : pct(Math.min(1, f.t / ACTS[f.act])),
-    Math.ceil((p.health / f.max) * 100), (p.alive ? 16 : 0) | (f.frozen > 0 ? 32 : 0) | (f.cold > 0 ? 64 : 0) | (f.dance > 0 ? 128 : 0) | (f.float > 0 || f.toss > 0 ? 256 : 0) | (f.shrunk > 0 ? 512 : 0) | EFFECTS.reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0),
+    Math.ceil((p.health / f.max) * 100), (p.alive ? 16 : 0) | (f.frozen > 0 ? 32 : 0) | (f.cold > 0 ? 64 : 0) | (f.dance > 0 ? 128 : 0) | (f.float > 0 || f.toss > 0 ? 256 : 0) | (f.shrunk > 0 ? 512 : 0) | (f.veiled > 0 ? 1024 : 0) | EFFECTS.reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0),
   ];
 }
 export const foeKind = (r: FoeRow) => FOES[r[1]]?.id ?? 'walker';
@@ -345,7 +345,7 @@ export function applyFoe(p: Player, a: FoeRow, b: FoeRow, k: number, span: numbe
   f.max = foeById(f.kind).health;
   p.health = (near[8] / 100) * f.max;
   p.alive = !!(near[9] & 16);
-  (['frozen', 'cold', 'dance', 'float', 'shrunk'] as const).forEach((e, i) => (f[e] = near[9] & (32 << i) ? 0.1 : 0));
+  (['frozen', 'cold', 'dance', 'float', 'shrunk', 'veiled'] as const).forEach((e, i) => (f[e] = near[9] & (32 << i) ? 0.1 : 0));
   const { size, boss } = foeById(f.kind);
   p.size = size * (f.shrunk > 0 ? SHRUNK[boss ? 'boss' : 'size'] : 1);
   EFFECTS.forEach((e, i) => (p[e] = near[9] & (1 << i) ? 0.1 : 0));
@@ -355,9 +355,9 @@ export function applyFoe(p: Player, a: FoeRow, b: FoeRow, k: number, span: numbe
 export type ProjectileRow = [number, string, string, number, number, number, number, number, number];
 export const packProjectile = (p: Projectile): ProjectileRow => [p.id, p.owner, p.weapon, round(p.x, 100), round(p.y, 100), round(p.z, 100), round(p.vx, 10), round(p.vy, 10), round(p.vz, 10)];
 
-/** id, owner, x, y, z, yaw, kind, radius */
-export type GadgetRow = [number, string, number, number, number, number, number, number];
-export const packGadget = (g: Gadget): GadgetRow => [g.id, g.owner, round(g.x, 100), round(g.y, 100), round(g.z, 100), round(g.yaw, 100), GADGETS.indexOf(g.kind), round(g.spec?.radius ?? 0, 10)];
+/** id, owner, x, y, z, yaw, kind, radius; of a portal, also the other mouth and the seconds left */
+export type GadgetRow = [number, string, number, number, number, number, number, number, ...number[]];
+export const packGadget = (g: Gadget): GadgetRow => [g.id, g.owner, ...[g.x, g.y, g.z].map((v) => round(v, g.far ? 1e3 : 100)) as [number, number, number], round(g.yaw, g.far ? 1e4 : 100), GADGETS.indexOf(g.kind), round(g.spec?.radius ?? 0, 10), ...(g.far ? [round(g.far.x, 1e3), round(g.far.y, 1e3), round(g.far.z, 1e3), round(g.left, 10)] : [])];
 
 /** Short numbers: millimetres are enough for effects. */
 export const tidy = (v: unknown) => JSON.stringify(v, (_k, x: unknown) => (typeof x === 'number' ? round(x, 1000) : x));

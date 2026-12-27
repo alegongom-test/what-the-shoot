@@ -1,5 +1,5 @@
 import { Rng, type Border } from '@wts/sim';
-import { BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3, Euler } from 'three';
+import { BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Quaternion, Vector3, Euler } from 'three';
 import { mergeChunks, type Chunk } from './merge';
 
 /** Section of the bank: distance outwards from its foot, and height relative to its own. */
@@ -10,6 +10,7 @@ const TONES = {
   hills: { face: ['#7c6d52', '#8a7c62'], top: '#6d7f4b' },
   cliffs: { face: ['#7d7a74', '#96918a'], top: '#8b8878' },
   forest: { face: ['#5f5740', '#6d6a48'], top: '#52663a' },
+  crater: { face: ['#75736f', '#8b8884'], top: '#97948f' },
 };
 
 function heightAt(out: number, h: number): number {
@@ -35,6 +36,45 @@ function lump(rng: Rng, detail: number, rough: number): BufferGeometry {
   return g;
 }
 
+/** The dome over a sealed map: ribs and hoops from the foot of the bank, with something that shines a little between them. */
+export class DomeView {
+  readonly root = new Group();
+  private parts: { geo: BufferGeometry; material: LineBasicMaterial | MeshBasicMaterial }[] = [];
+
+  constructor({ ring }: Border) {
+    const RIBS = 28;
+    const HOOPS = 9;
+    const [cx, cz] = [ring.reduce((s, p) => s + p.x, 0) / ring.length, ring.reduce((s, p) => s + p.z, 0) / ring.length];
+    const high = Math.max(9, Math.max(...ring.map((p) => Math.hypot(p.x - cx, p.z - cz))) * 0.5);
+    const at = (i: number, j: number) => {
+      const p = ring[Math.floor(((i % RIBS) * ring.length) / RIBS)]!;
+      const a = (j / HOOPS) * (Math.PI / 2);
+      const k = Math.cos(a);
+      return [cx + (p.x + p.nx * 2 - cx) * k, 0.5 + Math.sin(a) * high, cz + (p.z + p.nz * 2 - cz) * k];
+    };
+    const lines: number[] = [];
+    const skin: number[] = [];
+    for (let i = 0; i < RIBS; i++)
+      for (let j = 0; j < HOOPS; j++) {
+        const [a, b, c, d] = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
+        lines.push(...a, ...c, ...a, ...b, ...((i + j) % 2 ? [...a, ...d] : [...b, ...c]));
+        skin.push(...a, ...b, ...c, ...b, ...d, ...c);
+      }
+    const geo = (list: number[]) => new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(list), 3));
+    const how = { transparent: true, depthWrite: false, fog: false } as const;
+    this.parts = [
+      { geo: geo(lines), material: new LineBasicMaterial({ ...how, color: '#9fc4dd', opacity: 0.3 }) },
+      { geo: geo(skin), material: new MeshBasicMaterial({ ...how, color: '#5f9ed0', opacity: 0.035, side: DoubleSide }) },
+    ];
+    this.root.add(new LineSegments(this.parts[0]!.geo, this.parts[0]!.material), new Mesh(this.parts[1]!.geo, this.parts[1]!.material));
+  }
+
+  dispose() {
+    this.root.removeFromParent();
+    for (const { geo, material } of this.parts) (geo.dispose(), material.dispose());
+  }
+}
+
 /** The natural edge of a map: bank, boulders, trees and bushes, in a few meshes. */
 export class BorderView {
   readonly root = new Group();
@@ -57,7 +97,7 @@ export class BorderView {
     const cols = SECTION.length;
     const points: Vector3[] = [];
     const colors: Color[] = [];
-    const steep = b.kind === 'cliffs' ? 0.3 : 0.16;
+    const steep = b.kind === 'cliffs' || b.kind === 'crater' ? 0.3 : 0.16;
     for (const p of b.ring)
       SECTION.forEach(([out, k], j) => {
         const loose = j === 0 || j === cols - 1 ? 0 : j < 4 ? steep : 0.5;
@@ -65,7 +105,7 @@ export class BorderView {
         points.push(new Vector3(p.x + p.nx * d, k * p.h + (rng.next() - 0.5) * loose, p.z + p.nz * d));
         const face = j < 4;
         const c = new Color(face ? tone.face[Math.floor(rng.next() * 2)] : tone.top).multiplyScalar(0.88 + rng.next() * 0.24);
-        if (j === 3 && b.kind !== 'cliffs') c.lerp(new Color(tone.top), 0.6);
+        if (j === 3 && b.kind !== 'cliffs' && b.kind !== 'crater') c.lerp(new Color(tone.top), 0.6);
         colors.push(c);
       });
     for (let s = 0; s * per < n; s++) {
@@ -110,7 +150,7 @@ export class BorderView {
     const stones = [0, 1, 2].map(() => lump(rng, 1, 0.35));
     for (const r of b.rocks) add(near(r.x, r.z), stones[Math.floor(rng.next() * 3)]!, new Vector3(r.x, r.h * 0.3, r.z), new Vector3(r.r, r.h * 0.68, r.r * 0.92), -r.turn, tone.face[1]!);
     // Rocks sticking out of the slope.
-    const extra = Math.round(n * (b.kind === 'cliffs' ? 0.8 : 0.22));
+    const extra = Math.round(n * (b.kind === 'cliffs' ? 0.8 : b.kind === 'crater' ? 0.5 : 0.22));
     for (let k = 0; k < extra; k++) {
       const i = Math.floor(rng.next() * n);
       const p = b.ring[i]!;
@@ -141,12 +181,12 @@ export class BorderView {
         add(i, crown[1]!, new Vector3(x + 0.6 * s, y + 2.2 * s, z + 0.3 * s), new Vector3(0.85 * s, 0.75 * s, 0.85 * s), turn, '#668544');
       }
     };
-    const trees = { hills: 0.3, cliffs: 0.14, forest: 0.95 }[b.kind];
+    const trees = { hills: 0.3, cliffs: 0.14, forest: 0.95, crater: 0 }[b.kind];
     for (let i = 0; i < n; i++) {
       if (rng.next() < trees) tree(i, 1.7 + rng.next() * (b.kind === 'forest' ? 3 : 6));
       if (b.kind === 'forest' && rng.next() < 0.5) tree(i, 5 + rng.next() * 5);
     }
-    const bushes = { hills: 0.4, cliffs: 0.15, forest: 1 }[b.kind];
+    const bushes = { hills: 0.4, cliffs: 0.15, forest: 1, crater: 0 }[b.kind];
     for (let i = 0; i < n; i++) {
       if (rng.next() > bushes) continue;
       const p = b.ring[i]!;

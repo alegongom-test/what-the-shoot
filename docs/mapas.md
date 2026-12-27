@@ -24,12 +24,16 @@ No hace falta nada más: el menú, la miniatura, el editor, los bots, los no mue
 | --- | --- | --- |
 | `max` | De 2 a 24 personas | 16 |
 | `bots` | Los que se sugieren | 5 |
-| `sky` | `day`, `sunset`, `night` | `day` |
-| `border` | `hills`, `cliffs`, `forest`, `none` | `hills` |
+| `sky` | `day`, `sunset`, `night`, `space` | `day` |
+| `border` | `hills`, `cliffs`, `forest`, `crater`, `none` | `hills` |
+| `gravity` | De 0.2 a 1 (la de la Tierra). Con 0.4 se saltan unos 2,4 m | `1` |
+| `sealed` | `true` pone una cúpula: nadie pasa del muro exterior, sube a los tejados ni se queda de pie en algo de más de 1,6 m | `false` |
 | `lifts` | Hasta 8 ascensores | Ninguno |
 | `spawns`, `pickups`, `zones` | Puntos a mano, solo en la planta baja | Se reparten solos por todo el mapa |
 
 Lo normal es no poner los tres últimos: el reparto automático ya busca sitios buenos en todas las plantas.
+
+De la munición, la vida y los chalecos, el mapa solo decide **cuántos hay**. En cada partida salen en sitios al azar, con hueco alrededor y repartidos por las plantas, y cada vez que alguien coge uno vuelve en otra parte. Las armas sí se quedan donde diga el mapa.
 
 ## El plano
 

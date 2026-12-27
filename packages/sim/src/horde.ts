@@ -1,4 +1,4 @@
-import { ACTS, bossRound, BOSSES, BURST, FEATHER, FLASK, FOES, foeById, KIN, ROCK, roundPlan, SLAM, SPIT, type FoeAct, type FoeKind, type FoeState } from './foes';
+import { ACTS, bossRound, BOSSES, BURST, FEATHER, FLASK, FOES, foeById, KIN, ROCK, roundPlan, SLAM, SPIT, STUFFING, VEIL, type FoeAct, type FoeKind, type FoeState } from './foes';
 import { FlowField } from './flow';
 import { chestAt, eyeAt, HEIGHT, idleInput, unseen, type Match, type Player } from './match';
 import { burstAt, flame, puddle, toss, SHRUNK } from './havoc';
@@ -231,7 +231,7 @@ export class Horde {
     // Saved up enough for a crazy one: whatever comes.
     const mad = CRAZY.filter((w) => !m.locked.has(w.id) && !w.crazy!.price && !p.weapons.some((x) => x.id === w.id));
     if (mad.length && !p.weapons.some((w) => weaponById(w.id).crazy)) m.buy(p, `w:${mad[Math.floor(this.rnd * mad.length)]!.id}${spot()}`);
-    const better = weaponsForSale(m.locked).filter((w) => w.class !== 'launcher' && w.class !== 'sniper' && priceOf(`w:${w.id}`)! > best && priceOf(`w:${w.id}`)! <= p.points);
+    const better = weaponsForSale(m.locked).filter((w) => w.class !== 'launcher' && w.class !== 'sniper' && worth(w.id) > best && priceOf(`w:${w.id}`, p)! <= p.points);
     if (better.length) m.buy(p, `w:${better[better.length - 1 - Math.floor(this.rnd * Math.min(3, better.length))]!.id}${spot()}`);
     m.buy(p, 'ammo');
     if (p.armor < 50) m.buy(p, 'armor');
@@ -241,7 +241,7 @@ export class Horde {
     if (this.rnd < 0.6) {
       const powers = POWERS.filter((x) => !p.powers.includes(x.id) && !m.locked.has(x.id));
       const next = powers.find((x) => ['tough', 'hide', 'deft'].includes(x.id)) ?? powers[Math.floor(this.rnd * powers.length)];
-      if (next && p.points > next.price + 400) m.buy(p, next.id);
+      if (next && p.points > priceOf(next.id, p)! + 400) m.buy(p, next.id);
     }
   }
 
@@ -400,7 +400,7 @@ export class Horde {
     if (this.state.boosts.party > 0 && !boss) f.dance = Math.max(f.dance, 0.2);
     const [frozen, dance, float, tossed] = [f.frozen > 0, f.dance > 0, f.float > 0, f.toss > 0 && !p.grounded];
     f.chill = Math.max(0, f.chill - 0.25 * dt);
-    for (const k of ['frozen', 'cold', 'dance', 'float', 'toss', 'shrunk'] as const) f[k] = Math.max(0, f[k] - dt);
+    for (const k of ['frozen', 'cold', 'dance', 'float', 'toss', 'shrunk', 'veiled'] as const) f[k] = Math.max(0, f[k] - dt);
     if (!frozen && !dance && !float && !tossed) return false;
     if (f.act !== 'walk') this.act(f, 'walk');
     p.input.forward = p.input.right = 0;
@@ -510,6 +510,7 @@ export class Horde {
       f.think += 0.1;
       if (this.look(p, f)) return;
     }
+    if (f.kind === 'chameleon' && target && f.special <= 0) this.vanish(p, f);
     if (target && this.special(p, f, target)) return;
     const near = target && Math.abs(target.y - p.y) < REACH_UP ? flat(p, target) : Infinity;
     if (near < d.reach && f.wait <= 0 && this.clear(p, target!)) {
@@ -543,7 +544,14 @@ export class Horde {
     } else i.right = 0;
   }
 
+  /** Now you see it… */
+  private vanish(p: Player, f: FoeState) {
+    f.special = VEIL.every;
+    f.veiled = VEIL.time;
+    this.m.events.push({ type: 'poof', at: chestAt(p) });
+  }
   private act(f: FoeState, act: FoeAct) {
+    if (act === 'hit') f.veiled = 0;
     Object.assign(f, { act, t: 0, done: false, thrown: 0 });
   }
   private turn(p: Player, yaw: number, dt: number, speed: number) {
@@ -1021,6 +1029,7 @@ export class Horde {
   soften(p: Player, amount: number, weapon: string, head: boolean, dir: Vec3, blast: boolean): number {
     const f = p.foe!;
     this.shaken(f, amount, blast);
+    f.veiled = 0;
     // Ice breaks easily, unless it's more ice.
     if (f.frozen > 0 && weapon !== 'ventisca') return amount * 2.2;
     if (f.act === 'stunned') return amount * 1.6;
@@ -1040,21 +1049,24 @@ export class Horde {
     if (by && !by.foe) this.earn(by, d.bounty + (head ? POINTS.head : 0));
     if (d.boss) for (const q of this.m.people) if (q !== by) this.earn(q, d.bounty);
     if (f.kind !== 'egg' && !this.m.mode.lab && this.dropIn <= 0 && !this.state.drops.length && this.rnd < DROP.chance) this.drop(BOOSTS[Math.floor(this.rnd * BOOSTS.length)]!.id, p);
-    if (f.kind === 'chimera') {
-      // Three out of one.
-      const { nav } = this.m.prepared;
-      this.m.events.push({ type: 'poof', at: chestAt(p) });
-      KIN.forEach((kind, i) => {
-        const a = p.yaw + (i * Math.PI * 2) / 3;
-        const near = nav.nodes[nav.nearest({ x: p.x + Math.cos(a) * 1.4, y: p.y, z: p.z + Math.sin(a) * 1.4 }, 1)];
-        const at = near && this.m.world.sees(chestAt(p), { x: near.x, y: near.y + 1, z: near.z }) ? near : p;
-        // Not from thin air, if it was in the middle of a jump.
-        this.bring(kind, { x: at.x, y: at.y, z: at.z }).grounded = p.grounded || at !== p;
-      });
-    }
+    if (f.kind === 'chimera') this.split(p, KIN, 1.4);
+    if (f.kind === 'stuffed' && this.foes.length < STUFFING.most) this.split(p, Array(STUFFING.count).fill('mini'), 0.8);
     if (f.kind !== 'bloater') return;
     f.killer = by?.id ?? null;
     this.act(f, 'fuse');
+  }
+
+  /** Several out of one, around where it was. */
+  private split(p: Player, kinds: readonly FoeKind[], apart: number) {
+    const { nav } = this.m.prepared;
+    this.m.events.push({ type: 'poof', at: chestAt(p) });
+    kinds.forEach((kind, i) => {
+      const a = p.yaw + (i * Math.PI * 2) / kinds.length;
+      const near = nav.nodes[nav.nearest({ x: p.x + Math.cos(a) * apart, y: p.y, z: p.z + Math.sin(a) * apart }, 1)];
+      const at = near && this.m.world.sees(chestAt(p), { x: near.x, y: near.y + 1, z: near.z }) ? near : p;
+      // Not from thin air, if it was in the middle of a jump.
+      this.bring(kind, { x: at.x, y: at.y, z: at.z }).grounded = p.grounded || at !== p;
+    });
   }
 
   /** What's left of one: true, nothing any more. */

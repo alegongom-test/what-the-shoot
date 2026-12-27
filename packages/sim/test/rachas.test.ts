@@ -33,9 +33,23 @@ function game(mode: ModeId = 'ffa', rivals = 2) {
 
 describe('second batch of rewards', () => {
   it('gives six to choose from at each level', () => {
-    for (const l of STREAK_LEVELS) expect(STREAKS.filter((s) => s.level === l)).toHaveLength(6);
-    expect(new Set(STREAKS.map((s) => s.id)).size).toBe(18);
+    for (const l of STREAK_LEVELS) expect(STREAKS.filter((s) => s.level === l)).toHaveLength(l === 8 ? 7 : 6);
+    expect(new Set(STREAKS.map((s) => s.id)).size).toBe(19);
     expect(bitsToPowers(0)).toEqual([]);
+  });
+  it("owl's eyes are for the whole team, and only for oneself without teams", () => {
+    for (const mode of ['tdm', 'ffa'] as const) {
+      const { m, p, list, run, use, place } = game(mode, 3);
+      if (mode === 'tdm') list.forEach((q, i) => (q.team = i ? (p.team === 'a' ? 'b' : 'a') : p.team));
+      const fallen = place(m.add({ id: 'x', name: 'X', loadout }), -3);
+      Object.assign(fallen, { team: p.team, alive: false });
+      use('owl');
+      expect(p.pulse).toBeGreaterThan(14);
+      expect(list.map((q) => q.pulse > 0)).toEqual([mode === 'tdm', false, false]);
+      expect(fallen.pulse).toBe(0);
+      run(15.1);
+      expect(p.pulse).toBe(0);
+    }
   });
   it('turbo runs faster, and wears off', () => {
     const go = (on: boolean) => {

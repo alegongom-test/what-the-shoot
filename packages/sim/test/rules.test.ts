@@ -22,7 +22,7 @@ describe('modificadores', () => {
     expect([p.health, fullHealth(p), p.grenades]).toEqual([150, 150, 4]);
     p.weapons[0]!.reserve = 0;
     p.grenades = 0;
-    const u = { id: 'x', kind: 'ammo' as const, weapon: undefined, backIn: 0, x: p.x, y: p.y, z: p.z };
+    const u = { id: 'x', kind: 'ammo' as const, weapon: undefined, backIn: 0, spot: -1, home: { x: p.x, y: p.y, z: p.z }, x: p.x, y: p.y, z: p.z };
     m.pickups.push(u);
     m.step();
     expect(p.weapons[0]!.reserve).toBe(30);

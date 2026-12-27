@@ -38,6 +38,7 @@ const LOOK: Record<Exclude<BorderKind, 'none'>, { height: [number, number]; rock
   hills: { height: [2.7, 1.3], rocks: 6 },
   cliffs: { height: [4.6, 2], rocks: 4.5 },
   forest: { height: [2.3, 0.7], rocks: 11 },
+  crater: { height: [3.2, 1.8], rocks: 5 },
 };
 
 function outline(plan: PlanContent): Vec2[] {

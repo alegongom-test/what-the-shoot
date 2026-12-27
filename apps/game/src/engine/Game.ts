@@ -191,9 +191,11 @@ const BOSS_TIPS: Partial<Record<FoeKind, string>> = {
 const NEWS: Record<number, string> = {
   3: 'Llegan los corredores: rápidos y frágiles',
   4: 'Llegan los saltarines: pasan por encima de las barricadas y suben adonde estés',
+  5: 'Llegan los rellenos: al caer sueltan tres pequeños',
   6: 'Llegan los escupidores: envenenan desde lejos',
   7: 'Llegan los escaladores: si estás arriba, suben por la fachada',
   8: 'Llegan los blindados: a la cabeza o por la espalda',
+  9: 'Llegan los camaleones: cada poco se vuelven casi invisibles',
   11: 'Llegan los reventones: explotan al morir',
 };
 
@@ -1135,7 +1137,7 @@ export class Game {
           sound.horn(!!boss);
           // Those who climb only come where there's something to climb.
           const news = e.round === foeById('climber').from && !this.match.prepared.nav.ledges.length ? '' : NEWS[e.round] ?? '';
-          this.notice(boss ? boss.name : `Ronda ${e.round}`, boss ? `Ronda ${e.round}: ${BOSS_TIPS[boss.id]}` : news, boss || news ? 5200 : 2200);
+          this.notice(boss ? boss.name : `Ronda ${e.round}`, boss ? `Ronda ${e.round}: ${BOSS_TIPS[boss.id]}${news ? `. ${news}` : ''}` : news, boss || news ? 5200 : 2200);
           break;
         }
         case 'cleared':
@@ -1194,6 +1196,15 @@ export class Game {
         case 'morph':
           effects.poof(e.at);
           sound.poof(e.at);
+          break;
+        case 'warp':
+          sound.warp(e.player === me.id ? undefined : e.at);
+          this.crazy.warp(e.at);
+          break;
+        case 'fizzle':
+          if (e.player !== me.id) break;
+          sound.dry();
+          this.notice('Ahí no hay salida', 'Dispara a una pared con sitio al otro lado. No has gastado el tiro', 2400);
           break;
         case 'cramped':
           if (e.player !== me.id) break;
@@ -1254,10 +1265,10 @@ export class Game {
     const by = this.match.player(e.player);
     if (!s || !by) return;
     const own = by === this.me;
-    if (!own && !['storm', 'chaos', 'moon', 'drone', 'quake', 'tornado', 'mines'].includes(s.id)) return;
-    const friend = own || (!!by.team && by.team === this.me.team);
+    if (!own && !['storm', 'chaos', 'moon', 'drone', 'quake', 'tornado', 'mines', 'owl'].includes(s.id)) return;
+    const friend = own || !!this.match.mode.coop || (!!by.team && by.team === this.me.team);
     this.sound.power(friend);
-    this.notice(s.name, own ? s.description : friend ? `De ${by.name}` : s.id === 'storm' ? `De ${by.name}: ¡ponte a cubierto!` : s.id === 'quake' ? `De ${by.name}: ¡salta!` : s.id === 'mines' ? `De ${by.name}: mira dónde pisas` : `De ${by.name}`, 2600);
+    this.notice(s.name, own ? s.description : friend ? `De ${by.name}` : s.id === 'storm' ? `De ${by.name}: ¡ponte a cubierto!` : s.id === 'quake' ? `De ${by.name}: ¡salta!` : s.id === 'mines' ? `De ${by.name}: mira dónde pisas` : s.id === 'owl' ? `De ${by.name}: te ven a través de las paredes` : `De ${by.name}`, 2600);
   }
 
   private kick([up, side]: [number, number]) {
@@ -1415,7 +1426,7 @@ export class Game {
       if (foe) {
         const f = p.foe!;
         foe.doing(f.act, f.t);
-        foe.mad({ frozen: p.alive && f.frozen > 0, cold: p.alive && (f.cold > 0 || f.chill > 0.25), dance: f.dance > 0, float: f.float > 0 });
+        foe.mad({ frozen: p.alive && f.frozen > 0, cold: p.alive && (f.cold > 0 || f.chill > 0.25), dance: f.dance > 0, float: f.float > 0, veiled: p.alive && f.veiled > 0 });
         foe.tall(p.size / foeById(f.kind).size, dt);
       }
       else if (p.alive) this.arm(a);
@@ -1891,7 +1902,7 @@ export class Game {
     const add = (id: string, left: number, bad = false, text = streakById(id)?.name ?? id) => left > 0 && list.push({ id, text, left: Math.ceil(left), bad });
     if (me.ammo) add(me.ammo, me.ammoFor);
     if (match.horde) for (const b of BOOSTS) add(b.id, match.horde.boosts[b.id], false, b.name);
-    add('pulse', me.pulse);
+    add('pulse', me.pulse, false, 'Visión');
     if (me.perk) add(me.perk, me.perkFor);
     for (const g of match.gadgets) if (g.owner === me.id && !this.online && (g.kind === 'drone' || g.kind === 'tornado')) add(g.kind, g.left);
     for (const k of ['storm', 'chaos', 'moon', 'quake'] as const) {

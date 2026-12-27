@@ -12,10 +12,12 @@ export interface PreparedMap {
   map: GameMap;
   world: World;
   nav: Nav;
+  /** Where something can be left on the floor: with room around, and within reach. */
+  spots: Vec3[];
 }
 
 export function prepareMap(map: GameMap): PreparedMap {
-  const world = new World(map.plan, map.border, map.lifts);
+  const world = new World(map.plan, map.border, map.lifts, map.sealed);
   const nav = new Nav(world);
   for (const l of world.lifts) l.seal(false);
   const auto = autoSpots(map, nav);
@@ -28,12 +30,20 @@ export function prepareMap(map: GameMap): PreparedMap {
     },
     world,
     nav,
+    spots: roomy(nav),
   };
+}
+
+const roomyOf = new WeakMap<Nav, Vec3[]>();
+function roomy(nav: Nav): Vec3[] {
+  let list = roomyOf.get(nav);
+  if (!list) roomyOf.set(nav, (list = nav.mainNodes.map((i) => nav.nodes[i]!).filter((p) => onFloor(nav, p) && open(nav, p))));
+  return list;
 }
 
 /** Points far from each other among the reachable nodes (farthest-point sampling). */
 function spread(nav: Nav, n: number, taken: Vec3[] = []): Vec3[] {
-  const nodes = nav.mainNodes.map((i) => nav.nodes[i]!).filter((p) => onFloor(nav, p) && open(nav, p));
+  const nodes = roomy(nav);
   const pool = nodes.length ? nodes : nav.mainNodes.map((i) => nav.nodes[i]!);
   if (!pool.length) return [];
   const out: Vec3[] = [];

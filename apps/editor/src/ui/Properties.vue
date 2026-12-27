@@ -146,14 +146,16 @@ function turnTo(d: number) {
     <template v-else>
       <h2>Mapa</h2>
       <label>Descripción<textarea rows="3" maxlength="300" :value="map.description" @input="setMap({ description: text($event) }, 'description')" /></label>
-      <label>Cielo<select :value="map.sky" @change="setMap({ sky: text($event) as 'day' }, 'sky')"><option value="day">Día</option><option value="sunset">Atardecer</option><option value="night">Noche</option></select></label>
-      <label>Cierre del mapa<select :value="map.border" @change="setMap({ border: text($event) as 'hills' }, 'border')"><option value="hills">Lomas con rocas y árboles</option><option value="cliffs">Paredes de roca</option><option value="forest">Bosque cerrado</option><option value="none">Sin cierre</option></select></label>
+      <label>Cielo<select :value="map.sky" @change="setMap({ sky: text($event) as 'day' }, 'sky')"><option value="day">Día</option><option value="sunset">Atardecer</option><option value="night">Noche</option><option value="space">Espacio</option></select></label>
+      <label>Cierre del mapa<select :value="map.border" @change="setMap({ border: text($event) as 'hills' }, 'border')"><option value="hills">Lomas con rocas y árboles</option><option value="cliffs">Paredes de roca</option><option value="forest">Bosque cerrado</option><option value="crater">Borde de un cráter</option><option value="none">Sin cierre</option></select></label>
+      <NumberField label="Gravedad (1, la de la Tierra)" :value="map.gravity" :min="0.2" :max="1" :step="0.05" @change="setMap({ gravity: $event }, 'gravity')" />
+      <label class="check"><input type="checkbox" :checked="map.sealed" @change="setMap({ sealed: ($event.target as HTMLInputElement).checked }, 'sealed')" />Cerrado con una cúpula: nadie pasa del muro exterior ni sube a los tejados</label>
       <NumberField label="Bots recomendados" :value="map.bots" :min="0" :max="map.max - 1" :step="1" @change="setMap({ bots: Math.round($event) }, 'bots')" />
       <NumberField label="Máximo de participantes, con bots" :value="map.max" :min="2" :max="24" :step="2" @change="setMax(Math.round($event / 2) * 2)" />
       <NumberField label="Altura de los muros" unit="m" :value="map.plan.settings.wallHeight" :min="2.2" :max="6" :step="0.1" @change="edit((m) => ({ ...m, plan: { ...m.plan, settings: { ...m.plan.settings, wallHeight: $event } } }), { key: 'wallHeight' })" />
       <div class="block">
         <h3>Puntos de juego</h3>
-        <p class="dim">{{ map.spawns.length }} de aparición, {{ map.pickups.length }} recogibles, {{ map.zones.length }} zonas. Lo que dejes vacío lo reparte el juego.</p>
+        <p class="dim">{{ map.spawns.length }} de aparición, {{ map.pickups.length }} recogibles, {{ map.zones.length }} zonas. Lo que dejes vacío lo reparte el juego. La munición, la vida y los chalecos cambian de sitio en cada partida: solo cuenta cuántos pongas.</p>
         <button @click="fillSpots">Repartir automáticamente</button>
       </div>
       <div v-if="check" class="block">

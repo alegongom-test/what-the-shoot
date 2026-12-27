@@ -131,6 +131,9 @@ export const STEP = 0.42;
 /** Highest fence one can jump over. */
 export const VAULT = 1.45;
 const CELL = 2;
+/** Highest thing one can stand on in a sealed map, and how far up what closes it goes. */
+const PERCH = 1.6;
+const SKY = 60;
 
 type Bounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 
@@ -182,15 +185,19 @@ export class World {
     readonly plan: PlanContent,
     border: BorderKind = 'hills',
     lifts: readonly LiftSpec[] = [],
+    /** Nobody gets over the outer wall, up to a roof or onto anything the undead can't reach (see `lid`). */
+    readonly sealed = false,
   ) {
     const stairsByLevel = allLevelViews(plan);
     const levels = listLevels(plan);
     stairsByLevel.forEach(({ info, content }, i) => {
+      const above = stairsByLevel[i + 1]?.content;
       this.addWalls(content, info.elevation, i);
+      if (sealed) this.lid(content, above, info.elevation, i);
       const stairs = levelStairs(plan, info.id);
       const voids = levelVoids(plan, info.id);
       const leaving = new Set(stairs.leaving.map((f) => f.id));
-      for (const f of content.furniture) this.addFurniture(f, info.elevation, leaving.has(f.id));
+      for (const f of content.furniture) this.addFurniture(f, info.elevation, leaving.has(f.id), sealed ? (roomAt(above?.rooms ?? [], [f.position[0], f.position[1]]) ? info.elevation + content.settings.wallHeight : SKY) : 0);
       const top = info.elevation + content.settings.wallHeight;
       // Floors above the ground, and ceilings.
       if (i > 0) for (const r of content.rooms) if (r.kind !== 'void' || !voids.own.length) this.addSlab(r.polygon, [...stairs.arriving.map(stairRing), ...voids.own], info.elevation - SLAB_THICKNESS, info.elevation, false, i, true);
@@ -322,7 +329,37 @@ export class World {
     }
   }
 
-  private addFurniture(f: FurnitureItem, elev: number, stairs: boolean) {
+  /**
+   * What closes a sealed map, only for bodies: the outer walls go on up to the sky, whatever gaps they have, and so
+   * do those of every module with nothing over it, so that its roof is nowhere one can get to.
+   */
+  private lid(c: PlanContent, above: PlanContent | undefined, elev: number, level: number) {
+    const pos = nodeMap(c.walls);
+    const only = { move: true, shot: false, see: false, surface: 'metal' as Surface };
+    for (const e of c.walls.edges) {
+      const [a, b] = [pos.get(e.a), pos.get(e.b)];
+      if (!a || !b) continue;
+      const len = wallLength(a, b, e.sagitta);
+      if (len < 1e-4) continue;
+      const half = e.thickness / 2;
+      const sides = [1, -1].map((s) => {
+        const p = wallPoint(a, b, e.sagitta, len / 2, s * (half + 0.05));
+        const room = roomAt(c.rooms, p);
+        return { room, roofed: !!room && !isOutdoor(room) && !roomAt(above?.rooms ?? [], p) };
+      });
+      const shut = level === 0 && sides.some((s) => !s.room);
+      if (!shut && !sides.some((s) => s.roofed)) continue;
+      const y0 = shut ? -1 : elev + Math.min(e.height ?? Infinity, c.settings.wallHeight);
+      for (const [p, q] of wallPieces(a, b, e.sagitta)) {
+        const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+        const [u, v] = [((q[0] - p[0]) / d) * half, ((q[1] - p[1]) / d) * half];
+        this.segment([p[0] - u, p[1] - v], [q[0] + u, q[1] + v], half, y0, SKY, only);
+      }
+    }
+  }
+
+  /** `cap`: in sealed maps, how far up whatever is too high to be reached on top goes on. */
+  private addFurniture(f: FurnitureItem, elev: number, stairs: boolean, cap: number) {
     const cat = catalogById(f.catalogId);
     const o = furnitureObb(f);
     const y0 = elev + f.position[2];
@@ -354,7 +391,7 @@ export class World {
         y1: elev + f.size.h,
       });
     } else if (!cat?.loose && !flat && frac > 0) {
-      this.box({ ...at, hx: o.hw * frac, hz: o.hd * frac, y0, y1, move: true, shot: false, see: false, surface, item, coarse: !cat?.soft });
+      this.box({ ...at, hx: o.hw * frac, hz: o.hd * frac, y0, y1: y1 - elev > PERCH ? Math.max(y1, cap) : y1, move: true, shot: false, see: false, surface, item, coarse: !cat?.soft });
     }
     if (flat && !cat?.loose) return;
     if (cat?.soft) {

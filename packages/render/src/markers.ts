@@ -33,10 +33,10 @@ function model(kind: PickupState['kind'], weapon?: string): Group {
 /** Things to pick up: they float, turn and glow; gone while they wait to come back. */
 export class Pickups {
   readonly root = new Group();
-  private items: { state: PickupState; spin: Group; all: Group }[];
+  private items: { state: Pick<PickupState, 'kind' | 'weapon' | 'backIn' | 'x' | 'y' | 'z'>; spin: Group; all: Group }[];
   private time = 0;
 
-  constructor(list: readonly PickupState[]) {
+  constructor(list: readonly Pick<PickupState, 'kind' | 'weapon' | 'backIn' | 'x' | 'y' | 'z'>[]) {
     const halo = new RingGeometry(0.26, 0.34, 28).rotateX(-Math.PI / 2);
     this.items = list.map((state) => {
       const all = new Group();
@@ -45,7 +45,6 @@ export class Pickups {
       ring.position.y = 0.015;
       ring.renderOrder = 1;
       all.add(spin, ring);
-      all.position.set(state.x, state.y, state.z);
       this.root.add(all);
       return { state, spin, all };
     });
@@ -55,6 +54,8 @@ export class Pickups {
     this.time += dt;
     for (const [i, p] of this.items.entries()) {
       p.all.visible = p.state.backIn <= 0;
+      // (Each time it comes back, it does somewhere else.)
+      p.all.position.set(p.state.x, p.state.y, p.state.z);
       p.spin.position.y = 0.62 + Math.sin(this.time * 2 + i) * 0.05;
       p.spin.rotation.y = this.time * 1.2 + i;
     }

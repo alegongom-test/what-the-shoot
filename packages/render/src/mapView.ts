@@ -25,7 +25,7 @@ import {
   type Object3D,
   type Texture,
 } from 'three';
-import { BorderView } from './borderView';
+import { BorderView, DomeView } from './borderView';
 import { Holes } from './holes';
 import { LiftView } from './liftView';
 import { mergeChunks, type Chunk } from './merge';
@@ -181,6 +181,7 @@ export class MapView {
     if (border) {
       this.border = new BorderView(border);
       this.root.add(this.border.root);
+      if (map.sealed) this.root.add((this.dome = new DomeView(border)).root);
     }
     this.ready = this.addGround();
   }
@@ -426,8 +427,8 @@ export class MapView {
 
   /** The surroundings, down to the horizon. */
   private async addGround() {
-    const outdoor = this.map.plan.rooms.some((r) => r.kind === 'patio');
-    const tex = await new TextureLoader().loadAsync(floorThumbnail(outdoor ? 'grass' : 'gravel'));
+    const outdoor = this.map.border !== 'crater' && this.map.plan.rooms.some((r) => r.kind === 'patio');
+    const tex = await new TextureLoader().loadAsync(floorThumbnail(this.map.border === 'crater' ? 'moon-dust' : outdoor ? 'grass' : 'gravel'));
     tex.wrapS = tex.wrapT = RepeatWrapping;
     tex.colorSpace = SRGBColorSpace;
     tex.repeat.set(220, 220);
@@ -443,10 +444,12 @@ export class MapView {
   }
   private ground: Mesh | null = null;
   private border: BorderView | null = null;
+  private dome: DomeView | null = null;
 
   dispose() {
     this.root.removeFromParent();
     this.border?.dispose();
+    this.dome?.dispose();
     this.holes?.dispose();
     this.lifts.forEach((l) => l.dispose());
     this.geometries.forEach((g) => g.dispose());

@@ -8,6 +8,8 @@ De 1 a 10 personas, en línea o sin conexión, con bots para completar el grupo.
 - Fuerza de sus golpes: un 3 % más por ronda, y otro 4 % desde la 13, hasta el triple.
 - **Saltarín** (desde la ronda 4, 55 de vida): se agacha un instante y salta. Pasa por encima de barricadas, cae sobre quien tiene cerca y sube a sitios altos. Es el único no muerto que salta.
 - **Escalador** (desde la ronda 7, 65 de vida): si a quien persigue está en un piso superior, o subido a algo de más de metro y medio, trepa por la pared y entra por una ventana, por encima de una barandilla o por el borde. Solo lo hace si así ataja al menos 3 m. Mientras sube no puede defenderse: una explosión, un golpe de 45 o más, el hielo o una cegadora lo tiran, y la caída le duele. No sale en los mapas donde no hay nada que escalar.
+- **Relleno** (desde la ronda 5, 130 de vida): lento y ancho. Al morir suelta tres rellenitos de 25 de vida, la mitad de altos y el doble de rápidos, que pegan poco. La ronda no acaba hasta que caen también ellos.
+- **Camaleón** (desde la ronda 9, 75 de vida): cada 8 segundos se vuelve casi invisible durante 4. Vuelve a verse en cuanto recibe un golpe o ataca. Mientras tanto los bots lo pierden de vista a más de 3,5 m y la mira no reacciona a él, pero las torretas y los Ojos de búho lo encuentran.
 - **Daño por caída:** un no muerto que cae a más de 7 m/s pierde un 15 % de su vida por cada m/s de más. Los jefes, casi siete veces menos. La baja es de quien lo lanzó. A los saltarines no les duelen sus propios saltos.
 - **Vallas bajas:** las de los patios, los setos y las tapias bajas se saltan para atajar, en este modo y en todos. Solo las que no sirven para llegar a un sitio sin salida: las barandillas, y las vallas desde las que se alcanzaría un tejado, no las salta nadie en No muertos.
 
@@ -57,8 +59,11 @@ Se abre en cualquier momento, pero la partida no se detiene.
 | Ametralladoras | 2000 |
 | Lanzadores | 2600 |
 | Armas locas | 5000 |
+| Abrepuertas | 2500 |
 | Accesorio normal | 500 |
 | Accesorio loco | 1200 |
+
+**Precios que suben:** cada arma que compra una persona le encarece 500 puntos las siguientes, y cada mejora, 500 las siguientes mejoras. Son dos cuentas distintas y duran toda la partida. El arma del baúl cuesta siempre lo mismo y no cuenta.
 
 **Cambiar de arma:** se llevan dos, o tres con la mejora «Tercera arma». Si no queda hueco, la tienda avisa de que se pierde una y deja elegir cuál, con sus accesorios a la vista.
 
@@ -80,6 +85,14 @@ Solo existen en este modo. No hacen daño a los compañeros.
 | Tragaperras (escopeta) | Cada disparo es una tirada: normal (46 %), doble (30 %), triple con baile (17 %) o premio gordo (7 %), con 12 veces el daño y 300 puntos |
 | Ensartador (francotirador) | Aguja de 210 que atraviesa paredes y a todos los que pille en fila. Gana un 35 % de fuerza con cada uno |
 | Traca (lanzamisiles) | Cohete que suelta siete petardos de 62, y cada uno busca a un enemigo. Cuesta **25.000** y no sale en el baúl |
+
+**Abrepuertas** (pistola, 2500 puntos): abre un portal en una pared durante 10 segundos.
+
+- Se pasa andando hacia él, en los dos sentidos. Pasan las personas; los no muertos y los bots, no, ni tampoco las balas.
+- Lleva 2 tiros y 6 de reserva, y solo hace 20 de daño a quien pille en medio.
+- Cada persona puede tener dos abiertos. El tercero cierra el más antiguo.
+- Al otro lado tiene que haber sitio para estar de pie, a la misma altura y a menos de 2,4 m. Si no lo hay, avisa y no gasta el tiro. Así nadie sale del mapa.
+- No sale en el baúl.
 
 ### Baúl
 
@@ -127,7 +140,7 @@ Para las armas convencionales y en **todos los modos**.
 
 ## Mejoras
 
-Duran hasta el final de la partida, aunque se caiga.
+Duran hasta el final de la partida, aunque se caiga. Los precios son los de la primera: cada una sube 500 puntos las siguientes.
 
 | Mejora | Precio | Efecto |
 | --- | --- | --- |

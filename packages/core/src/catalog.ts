@@ -245,6 +245,7 @@ export const FLOOR_TYPES: FloorType[] = [
   { id: 'paving', name: 'Adoquín', pattern: 'tiles', color: '#8f8a83', unit: 0.2, outdoor: true },
   { id: 'grass', name: 'Césped', pattern: 'grass', color: '#5f8a3e', unit: 1, outdoor: true },
   { id: 'gravel', name: 'Grava', pattern: 'gravel', color: '#b5ab9b', unit: 1, outdoor: true },
+  { id: 'moon-dust', name: 'Polvo lunar', pattern: 'gravel', color: '#918f8c', unit: 1, outdoor: true },
 ];
 
 export const floorTypeById = (id: string | undefined) => FLOOR_TYPES.find((f) => f.id === id);
