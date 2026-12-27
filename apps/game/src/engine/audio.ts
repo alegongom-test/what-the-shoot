@@ -291,9 +291,13 @@ export class Sound {
     this.tone(out, { type: 'square', from: 1500, time: 0.05, gain: 0.12, delay: 0.05 });
   }
   /** Rotors: a short stretch, to be repeated while it flies. */
-  hum(at: Vec3) {
-    const out = this.out({ at, gain: 0.16 }, 9, 0.34);
+  hum(at: Vec3, heavy = false) {
+    const out = this.out({ at, gain: heavy ? 0.22 : 0.16 }, heavy ? 16 : 9, 0.34);
     if (!out) return;
+    if (heavy) {
+      this.tone(out, { type: 'sawtooth', from: 58, to: 54, time: 0.34, gain: 0.8 });
+      return this.hiss(out, { type: 'bandpass', from: 320, q: 1.2, time: 0.34, gain: 0.5, attack: 0.05 });
+    }
     this.tone(out, { type: 'sawtooth', from: 172, to: 178, time: 0.34, gain: 0.5 });
     this.hiss(out, { type: 'bandpass', from: 900, q: 1.5, time: 0.34, gain: 0.35, attack: 0.05 });
   }

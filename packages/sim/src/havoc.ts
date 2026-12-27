@@ -272,6 +272,8 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
       g.y = Math.max(floor, g.y - 9 * dt);
       return false;
     }
+    case 'den':
+      return !owner?.ride;
     case 'acid':
       if (g.wait <= 0) {
         g.wait = 0.5;

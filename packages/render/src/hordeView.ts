@@ -1,4 +1,4 @@
-import { BOOSTS, muzzleOf, type BoostKind, type Crate, type Drop, type Gadget, type HordeState, type Vec3, type Wall } from '@wts/sim';
+import { BOOSTS, muzzleOf, type Aid, type BoostKind, type RideKind, type Crate, type Drop, type Gadget, type HordeState, type Vec3, type Wall } from '@wts/sim';
 import {
   AdditiveBlending, BoxGeometry, type BufferGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3, type Object3D,
 } from 'three';
@@ -59,6 +59,36 @@ const CHEST = () => [
   box(0.9, 0.08, 0.5, '#6d3b94', [0, 0.72, 0.33], [1.15, 0, 0]), box(0.14, 0.16, 0.04, '#ffd87a', [0, 0.36, -0.265]), ...[-0.2, 0.2].map((x) => box(0.05, 0.2, 0.02, '#ffd87a', [x, 0.25, -0.256], [0, 0, x > 0 ? 0.7 : -0.7])),
 ];
 
+/** The box of reinforcements: military green, with a white cross and an antenna. */
+const AID_BOX = () => [
+  box(1.1, 0.62, 0.7, '#4c5a3c', [0, 0.35, 0]), box(1.14, 0.08, 0.74, '#38432c', [0, 0.08, 0]), box(1.14, 0.08, 0.74, '#38432c', [0, 0.64, 0]), ...[-0.4, 0.4].map((x) => box(0.09, 0.64, 0.74, '#38432c', [x, 0.36, 0])),
+  box(0.34, 0.1, 0.02, '#f0f3ea', [0, 0.37, -0.36]), box(0.1, 0.34, 0.02, '#f0f3ea', [0, 0.37, -0.361]), box(0.34, 0.1, 0.02, '#f0f3ea', [0, 0.37, 0.36]), box(0.1, 0.34, 0.02, '#f0f3ea', [0, 0.37, 0.361]),
+  tube(0.008, 0.012, 0.7, '#1d2020', [0.46, 1.02, 0.26], [0, 0, 0]), chunk(new SphereGeometry(0.03, 10, 8), '#ff4a3a', [0.46, 1.38, 0.26]),
+];
+/** The hull with its tracks, and what turns on top of it. They look along -z. */
+const TANK = (): [Chunk[], Chunk[]] => [
+  [
+    box(0.62, 0.26, 1.06, '#5b6b45', [0, 0.32, 0]), box(0.62, 0.05, 0.4, '#4a5838', [0, 0.38, -0.62], [0.75, 0, 0]), box(0.5, 0.05, 0.5, '#4a5838', [0, 0.47, 0.18]),
+    ...[-1, 1].flatMap((s) => [box(0.2, 0.3, 1.2, '#22262a', [s * 0.42, 0.2, 0]), box(0.24, 0.04, 1.26, '#4a5838', [s * 0.42, 0.39, 0]), ...[-0.42, -0.14, 0.14, 0.42].map((z) => tube(0.11, 0.11, 0.05, '#6d7468', [s * 0.53, 0.17, z], [0, 0, Math.PI / 2])), ...Array.from({ length: 9 }, (_, i) => box(0.21, 0.02, 0.05, '#34393d', [s * 0.42, 0.355, -0.52 + i * 0.13]))]),
+    ...[-0.2, 0.2].map((x) => box(0.09, 0.07, 0.03, '#ffe9a8', [x, 0.34, -0.54])), box(0.4, 0.12, 0.08, '#2c3236', [0, 0.34, 0.55]),
+  ],
+  [
+    tube(0.25, 0.29, 0.2, '#67784e', [0, 0.1, 0.02], [0, 0, 0]), box(0.36, 0.16, 0.3, '#5b6b45', [0, 0.11, 0.16]), tube(0.045, 0.05, 0.66, '#3a4038', [0, 0.11, -0.52]), tube(0.065, 0.065, 0.12, '#2a2f2c', [0, 0.11, -0.84]),
+    tube(0.018, 0.018, 0.4, '#1f2326', [0.17, 0.17, -0.36]), tube(0.1, 0.11, 0.05, '#4a5838', [-0.06, 0.22, 0.05], [0, 0, 0]), tube(0.006, 0.009, 0.5, '#1d2020', [-0.17, 0.42, 0.24], [0, 0, 0]), box(0.05, 0.05, 0.03, '#ff4a3a', [0.13, 0.22, -0.16]),
+  ],
+];
+
+/** Somebody at the controls of something. */
+export interface Rider extends Vec3 {
+  id: string;
+  kind: RideKind;
+  yaw: number;
+  pitch: number;
+  vx: number;
+  vz: number;
+  hidden?: boolean;
+}
+
 const MINE = () => [tube(0.15, 0.17, 0.05, '#3f4a38', [0, 0.025, 0], [0, 0, 0]), tube(0.09, 0.11, 0.03, '#23282a', [0, 0.06, 0], [0, 0, 0]), chunk(new SphereGeometry(0.026, 10, 8), '#ff3a2a', [0, 0.08, 0]), ...[0, 1, 2, 3].map((i) => box(0.03, 0.02, 0.09, '#23282a', [Math.sin(i * 1.571) * 0.15, 0.045, Math.cos(i * 1.571) * 0.15], [0, i * 1.571, 0]))];
 
 const Z = new Vector3(0, 0, 1);
@@ -73,6 +103,8 @@ export class HordeView {
   private drops = new Map<number, { all: Group; spin: Group; ring: Mesh<RingGeometry, MeshBasicMaterial> }>();
   private things = new Map<number, { all: Group; model: WeaponModel | null; lights: Mesh[] }>();
   private crate: { key: string; all: Group; spin: Group } | null = null;
+  private aid: Group | null = null;
+  private riders = new Map<string, { kind: RideKind; all: Group; head: Object3D; drone: WeaponModel | null }>();
   private made = new Map<string, BufferGeometry>();
   private halo = new RingGeometry(0.34, 0.44, 30).rotateX(-Math.PI / 2);
   private column = new CylinderGeometry(0.16, 0.3, 3, 20, 1, true).translate(0, 1.5, 0);
@@ -189,13 +221,15 @@ export class HordeView {
   }
 
   // ---------- every frame ----------
-  update(dt: number, h: HordeState | null, walls: readonly Wall[], gadgets: readonly Gadget[]) {
+  update(dt: number, h: HordeState | null, walls: readonly Wall[], gadgets: readonly Gadget[], riders: readonly Rider[] = []) {
     this.time += dt;
     this.puff += dt;
     const puff = this.puff > 0.05;
     if (puff) this.puff = 0;
     this.placeTurrets(dt, walls, puff);
     this.placeCrate(h?.crate ?? null, puff);
+    this.placeAid(h?.aid ?? null, puff);
+    this.placeRiders(dt, riders, puff);
     this.placeDrops(h?.drops ?? [], puff);
     this.placeThings(dt, gadgets, puff);
     for (const s of this.live) s.left -= dt;
@@ -285,6 +319,78 @@ export class HordeView {
     if (puff && Math.random() < 0.5) this.effects.emit({ at: { x: c.x + rnd(0.4), y: c.y + 0.5, z: c.z + rnd(0.25) }, n: 1, color: '#d9b3ff', dir: { x: 0, y: 1, z: 0 }, speed: [0.4, 1.2], spread: 0.2, size: [0.02, 0.05], life: [0.7, 1.4], glow: 1 });
   }
 
+  private placeAid(c: Aid | null, puff: boolean) {
+    if (!c) {
+      this.aid?.removeFromParent();
+      this.aid = null;
+      return;
+    }
+    if (!this.aid) {
+      this.aid = new Group();
+      const light = new Mesh(this.column, glow('#8fe86a', 0.09));
+      light.scale.set(1.8, 1, 1.8);
+      this.aid.add(this.mesh('aid', AID_BOX), light);
+      this.root.add(this.aid);
+    }
+    this.aid.position.set(c.x, c.y, c.z);
+    if (puff && Math.floor(this.time * 20) % 14 === 0) this.effects.emit({ at: { x: c.x + 0.46, y: c.y + 1.38, z: c.z + 0.26 }, n: 1, color: '#ff4a3a', speed: [0, 0], spread: 1, size: [0.16, 0.2], life: [0.12, 0.2], glow: 1 });
+  }
+
+  /** What people are driving. */
+  private placeRiders(dt: number, list: readonly Rider[], puff: boolean) {
+    for (const [id, r] of this.riders)
+      if (!list.some((x) => x.id === id && x.kind === r.kind)) {
+        r.all.removeFromParent();
+        this.riders.delete(id);
+      }
+    const near = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * (1 - Math.exp(-dt * k));
+    for (const p of list) {
+      let r = this.riders.get(p.id);
+      if (!r) {
+        const all = new Group();
+        if (p.kind === 'drone') {
+          const drone = buildWeapon('drone');
+          drone.group.scale.setScalar(1.7);
+          drone.group.position.y = 0.2;
+          const gun = this.mesh('dronegun', () => [tube(0.02, 0.02, 0.34, '#23272a', [0, 0.06, -0.24]), box(0.09, 0.07, 0.16, '#3a4038', [0, 0.06, -0.04])]);
+          const head = new Group();
+          head.add(gun);
+          all.add(drone.group, head);
+          r = { kind: p.kind, all, head, drone };
+        } else {
+          const head = new Group();
+          head.position.y = 0.46;
+          head.add(this.mesh('tank1', () => TANK()[1]));
+          all.add(this.mesh('tank0', () => TANK()[0]), head);
+          r = { kind: p.kind, all, head, drone: null };
+        }
+        r.all.rotation.y = p.yaw;
+        this.riders.set(p.id, r);
+        this.root.add(all);
+      }
+      r.all.visible = !p.hidden;
+      r.all.position.set(p.x, p.y, p.z);
+      const v = Math.hypot(p.vx, p.vz);
+      if (r.drone) {
+        // It leans towards where it goes.
+        const [f, s] = [-Math.sin(p.yaw) * p.vx - Math.cos(p.yaw) * p.vz, Math.cos(p.yaw) * p.vx - Math.sin(p.yaw) * p.vz];
+        r.all.rotation.set(-f * 0.035, p.yaw, -s * 0.035, 'YXZ');
+        r.drone.group.position.y = 0.2 + Math.sin(this.time * 3) * 0.02;
+        r.drone.mag.position.y = Math.sin(this.time * 90) * 0.004;
+        r.head.rotation.x = p.pitch;
+        continue;
+      }
+      // The hull goes where it's driven, backwards too; the turret, where one looks.
+      if (v > 0.6) {
+        const way = Math.atan2(-p.vx, -p.vz);
+        const back = Math.cos(way - r.all.rotation.y) < -0.2;
+        r.all.rotation.y = near(r.all.rotation.y, back ? way + Math.PI : way, 7);
+        if (puff) this.effects.emit({ at: { x: p.x + rnd(0.4) - (p.vx / v) * 0.6, y: p.y + 0.08, z: p.z + rnd(0.4) - (p.vz / v) * 0.6 }, n: 1, color: '#a89a86', dir: { x: 0, y: 1, z: 0 }, speed: [0.2, 0.8], spread: 0.6, size: [0.15, 0.35], grow: 1.6, life: [0.4, 0.9], drag: 1.6, alpha: 0.25 });
+      }
+      r.head.rotation.set(Math.max(-0.2, Math.min(0.6, p.pitch)), p.yaw - r.all.rotation.y, 0, 'YXZ');
+    }
+  }
+
   private placeDrops(drops: readonly Drop[], puff: boolean) {
     this.sync(this.drops, new Set(drops.map((d) => d.id)));
     for (const d of drops) {
@@ -320,6 +426,7 @@ export class HordeView {
         const lights: Mesh[] = [];
         if (model) all.add(model.group);
         if (g.kind === 'mine') all.add(this.mesh('mine', MINE));
+        if (g.kind === 'den') all.add(this.mesh('aid', AID_BOX));
         if (g.kind === 'acid') for (const [r, c, o] of [[1, '#6f9a1e', 0.5], [0.8, '#a9dc2e', 0.55], [0.45, '#d6ff5a', 0.5]] as const) {
           const disc = new Mesh(this.pool, new MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false }));
           disc.position.y = 0.012 + r * 0.004;
@@ -341,7 +448,7 @@ export class HordeView {
           o.rotation.set(0.75 + (i % 2) * 0.25, (i * Math.PI) / 3, 0, 'YXZ');
           lights.push(o);
         }
-        all.add(...lights);
+        if (lights.length) all.add(...lights);
         this.things.set(g.id, (t = { all, model, lights }));
         this.root.add(all);
       }
@@ -411,6 +518,7 @@ export class HordeView {
     const g = new Group();
     for (const k of Object.keys(TURRETS)) g.add(this.mesh(`${k}0`, () => TURRETS[k]!()[0]), this.mesh(`${k}1`, () => TURRETS[k]!()[1]));
     for (const d of BOOSTS) g.add(this.mesh(`d${d.id}`, DROPS[d.id]));
+    g.add(this.mesh('aid', AID_BOX), this.mesh('tank0', () => TANK()[0]), this.mesh('tank1', () => TANK()[1]));
     g.add(this.mesh('chest', CHEST), new Mesh(this.column, glow('#fff', 0.1)), new Mesh(this.halo, glow('#fff', 0.1)));
     for (const id of ['hen', 'disco', 'void', 'firework', 'banger']) g.add(buildWeapon(id).group);
     this.root.add(g);

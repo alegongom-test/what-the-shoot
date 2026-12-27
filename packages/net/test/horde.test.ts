@@ -115,6 +115,42 @@ describe('contra los no muertos, en línea', () => {
     expect(c.rooms[0]!.rules).toEqual(['Munición al 50 %', 'Vida al 150 %', 'Sin armas locas']);
   });
 
+  it('la caja de refuerzos: quien conduce, y quienes vienen a ayudar, se ven en todas partes', () => {
+    const { play, run } = net();
+    const { people: [a, b], match } = play(['Ana', 'Leo']);
+    const me = match.player(a!.id)!;
+    const home = { x: me.x, z: me.z };
+    const gift = (g: 'drone' | 'squad') => {
+      match.brain!.aid(g, { x: me.x, y: me.y, z: me.z });
+      me.points = 5000;
+      expect(match.buy(me, 'x:aid')).toBe(true);
+    };
+    gift('squad');
+    gift('drone');
+    a!.input = { ...idleInput(), forward: 1, jump: true };
+    run(2);
+    for (const c of [a!, b!]) {
+      const seen = c.online.match.player(a!.id)!;
+      expect(seen.ride?.kind).toBe('drone');
+      expect(Math.hypot(seen.x - me.x, seen.y - me.y, seen.z - me.z)).toBeLessThan(1.6);
+      expect(c.online.match.hired.map((p) => p.id).sort()).toEqual(match.hired.map((p) => p.id).sort());
+      expect(c.online.match.people).toHaveLength(2);
+      expect(c.events.filter((e) => e.type === 'ride')).toHaveLength(1);
+    }
+    a!.input = { ...idleInput(), use: true };
+    run(0.4);
+    a!.input = idleInput();
+    const [one] = match.hired;
+    match.damage(null, one!, 1e4, 'claw', false, chestAt(one!), { x: 0, y: 0, z: 0 });
+    run(0.6);
+    for (const c of [a!, b!]) {
+      const seen = c.online.match.player(a!.id)!;
+      expect(seen.ride).toBeNull();
+      expect(Math.hypot(seen.x - home.x, seen.z - home.z)).toBeLessThan(0.3);
+      expect(c.online.match.hired).toHaveLength(1);
+    }
+  });
+
   it('lo roto se ve igual en todas partes, también para quien entra tarde, y las reparaciones llegan', () => {
     const { play, browser, run } = net();
     const { people: [a, b], room, match } = play(['Ana', 'Leo'], { rules: { breaks: 2 } });

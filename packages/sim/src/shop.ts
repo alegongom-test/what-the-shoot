@@ -2,6 +2,7 @@ import type { Match, Player } from './match';
 import { cleanMods, MAX_MODS, modById, modsFor, weaponWith, type Locked, type ModDef } from './mods';
 import { CRATE_PRICE, CRAZY, CRAZY_PRICE } from './crazy';
 import { CRATE, POWER, powerById } from './powers';
+import { AID, giftById, hire, mount, type Gift } from './rides';
 import { BOOSTS, type BoostKind } from './powers';
 import { FOES, type FoeKind } from './foes';
 import { LAB_FOES } from './horde';
@@ -12,8 +13,9 @@ import { isWeapon, THROWABLES, weaponById, WEAPONS, type WeaponClass } from './w
 /**
  * What points buy against the undead. Ids: `w:rifle` (`w:rifle@1`, instead of the one carried in that place;
  * without it, instead of the one in hand), `m:reddot` (for the weapon in hand), `x:crate` for what's in the crate,
+ * `x:aid` for the box of reinforcements,
  * or that of an extra, something to build or a power. Only where everything is free: `s:drone` (a reward),
- * `b:sight` (what the undead drop) and `z:walker` (one of them; `z:none`: they all go).
+ * `b:sight` (what the undead drop) and `z:walker` (one of them; `z:none`: they all go), `a:tank` (what comes in that box).
  */
 const BY_CLASS: Record<WeaponClass, number> = { pistol: 500, smg: 900, shotgun: 1000, rifle: 1400, sniper: 1500, lmg: 2000, launcher: 2600 };
 export const EXTRAS = [
@@ -55,6 +57,7 @@ const split = (item: string) => {
 export function priceOf(item: string, p?: Player): number | null {
   const { id } = split(item);
   if (item === 'x:crate') return CRATE_PRICE;
+  if (item === 'x:aid') return AID.price;
   if (item === 'ammo' && p && p.weapons.length > CARRY) return AMMO_THREE;
   if (item.startsWith('w:')) return isWeapon(id) ? weaponPrice(id) : null;
   if (item.startsWith('m:')) return modById(id) ? (modById(id)!.crazy ? CRAZY_MOD_PRICE : MOD_PRICE) : null;
@@ -70,8 +73,17 @@ export function noSale(m: Match, p: Player, item: string): string | null {
     if (!crate) return 'No disponible';
     return Math.hypot(crate.x - p.x, crate.z - p.z) < CRATE.reach + 0.3 && Math.abs(crate.y - p.y) < 1.5 ? owned(crate.weapon) : 'Está lejos';
   }
-  if (/^[sbz]:/.test(item)) {
+  const full = () => (m.hired.length > AID.squad - AID.each ? `Ya hay ${m.hired.length} ayudando` : null);
+  if (p.ride) return 'Ahora no';
+  if (item === 'x:aid') {
+    const aid = m.horde?.aid;
+    if (!aid) return 'No disponible';
+    if (Math.hypot(aid.x - p.x, aid.z - p.z) > AID.reach + 0.3 || Math.abs(aid.y - p.y) > 1.5) return 'Está lejos';
+    return aid.gift === 'squad' ? full() : null;
+  }
+  if (/^[asbz]:/.test(item)) {
     if (!m.mode.lab || m.locked.has(id)) return 'No disponible';
+    if (item.startsWith('a:')) return !giftById(id) ? 'No disponible' : id === 'squad' ? full() : null;
     if (item.startsWith('b:')) return BOOSTS.some((b) => b.id === id) ? null : 'No disponible';
     if (item.startsWith('s:')) {
       const s = streakById(id);
@@ -82,7 +94,7 @@ export function noSale(m: Match, p: Player, item: string): string | null {
     return (m.horde?.foes ?? 0) >= LAB_FOES ? 'Hay demasiados' : null;
   }
   if (item.startsWith('w:')) {
-    if (!isWeapon(id) || m.locked.has(id) || (at !== null && !p.weapons[at])) return 'No disponible';
+    if (!isWeapon(id) || weaponById(id).vehicle || m.locked.has(id) || (at !== null && !p.weapons[at])) return 'No disponible';
     return owned(id);
   }
   const { state } = m.weapon(p);
@@ -118,6 +130,12 @@ export function noSale(m: Match, p: Player, item: string): string | null {
 export function deliver(m: Match, p: Player, item: string) {
   const { id: named, at } = split(item);
   const id = item === 'x:crate' ? m.horde!.crate!.weapon : named;
+  if (item === 'x:aid' || item.startsWith('a:')) {
+    const box = m.horde!.aid;
+    const gift = item === 'x:aid' ? box!.gift : (id as Gift);
+    if (item === 'x:aid') m.horde!.aid = null;
+    return gift === 'squad' ? hire(m, p) : mount(m, p, gift, item === 'x:aid' ? box! : p);
+  }
   if (item.startsWith('s:')) return void p.bank.push(id);
   if (item.startsWith('b:')) return void (m.horde!.boosts[id as BoostKind] = BOOSTS.find((b) => b.id === id)!.time);
   if (item.startsWith('z:')) return void (id === 'none' ? m.brain!.dismiss() : m.brain!.summon(p, id as FoeKind));

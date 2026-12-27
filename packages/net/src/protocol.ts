@@ -1,6 +1,6 @@
 import { MAX_PLAYERS, type GameMap, type Team } from '@wts/maps';
 import { CharacterSkin } from '@wts/render/skin';
-import { ACT_LIST, ACTS, ALL_WEAPONS, bitsToMods, bitsToPowers, BOT_LEVELS, cleanRules, foeById, FOES, GADGETS, idleInput, isUsual, MODES, modsToBits, PERKS, powersToBits, weaponById, weaponWith, isWeapon, PHRASES, SHRUNK, WEAPONS, type Ammo, type Gadget, type GameEvent, type HordeState, type HuntState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type WallRow, type Weather, type ZoneState, type PhraseId } from '@wts/sim';
+import { ACT_LIST, ACTS, ALL_WEAPONS, bitsToMods, bitsToPowers, BOT_LEVELS, cleanRules, foeById, FOES, GADGETS, idleInput, isUsual, MODES, modsToBits, PERKS, powersToBits, RIDE_KINDS, RIDES, weaponById, weaponWith, isWeapon, PHRASES, SHRUNK, WEAPONS, type Ammo, type Gadget, type GameEvent, type HordeState, type HuntState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type WallRow, type Weather, type ZoneState, type PhraseId } from '@wts/sim';
 import { z } from 'zod';
 
 /**
@@ -199,6 +199,8 @@ export interface OwnState {
   k: [throwable: string, ammo: string | null, perk: number];
   /** Against the undead: what it has bought to change itself, as bits. */
   q?: number;
+  /** What it's driving, what it can still take and the seconds left. */
+  v?: [kind: number, health: number, left: number];
   /** Hide and seek: its side and shape, and changes, noises and buttons. */
   o?: [...ShapeRow, swaps: number, whistle: number, hush: number, pressed: number];
 }
@@ -213,6 +215,14 @@ function applyShape(m: Match, p: Player, [side, index, yaw, fixed]: readonly num
   p.form = thing ? { thing, yaw: yaw! / 1e4, fixed: !!fixed } : null;
 }
 
+/** On a client's copy: what somebody is driving. */
+function applyRide(p: Player, n: number, health = 1, left = 1) {
+  const kind = RIDE_KINDS[n];
+  if (kind && p.ride?.kind === kind) Object.assign(p.ride, { health, left });
+  else p.ride = kind ? { kind, health, left, home: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, kept: { weapons: [], current: 0 } } : null;
+  p.size = kind ? RIDES[kind].size : 1;
+}
+
 export const packOwn = (p: Player, hiding = false): OwnState => ({
   n: NUMBERS.map((k) => round(p[k], 1e5)),
   f: FLAGS.reduce((m, k, i) => m | (p[k] ? 1 << i : 0), 0),
@@ -221,6 +231,7 @@ export const packOwn = (p: Player, hiding = false): OwnState => ({
   b: p.bank,
   k: [p.throwable, p.ammo, p.perk ? PERKS.indexOf(p.perk) : -1],
   ...(p.powers.length ? { q: powersToBits(p.powers) } : {}),
+  ...(p.ride ? { v: [RIDE_KINDS.indexOf(p.ride.kind), Math.ceil(p.ride.health), round(p.ride.left, 100)] } : {}),
   ...(hiding ? { o: [...packShape(p), p.swaps, round(p.whistle, 100), round(p.hush, 1000), +p.prevCrouch | (+p.prevReload << 1)] } : {}),
 });
 export function applyOwn(m: Match, p: Player, s: OwnState) {
@@ -234,6 +245,7 @@ export function applyOwn(m: Match, p: Player, s: OwnState) {
   p.ammo = s.k[1] as Ammo | null;
   p.perk = PERKS[s.k[2]] ?? null;
   p.powers = bitsToPowers(s.q ?? 0);
+  if (s.v || p.ride) applyRide(p, s.v?.[0] ?? -1, s.v?.[1], s.v?.[2]);
   if (!s.o) return;
   applyShape(m, p, s.o);
   [p.swaps, p.whistle, p.hush] = [s.o[4], s.o[5], s.o[6]];
@@ -250,7 +262,7 @@ const THROW = 0.6;
 
 export function packPlayer(m: Match, p: Player): PlayerRow {
   const { def, state } = m.weapon(p);
-  const flags = ROW_FLAGS.reduce((n, k, i) => n | (p[k] ? 1 << i : 0), 0) | (p.cooldown > 0 ? 8 : 0) | (p.protectedFor > 0 ? 16 : 0) | ((p.perk ? PERKS.indexOf(p.perk) + 1 : 0) << 5);
+  const flags = ROW_FLAGS.reduce((n, k, i) => n | (p[k] ? 1 << i : 0), 0) | (p.cooldown > 0 ? 8 : 0) | (p.protectedFor > 0 ? 16 : 0) | ((p.perk ? PERKS.indexOf(p.perk) + 1 : 0) << 5) | ((p.ride ? RIDE_KINDS.indexOf(p.ride.kind) + 1 : 0) << 8);
   const pct = (v: number) => Math.round(v * 100);
   return [
     p.id, pct(p.x), pct(p.y), pct(p.z), Math.round(p.yaw * 1000), Math.round(p.pitch * 1000), pct(p.crouch), pct(p.ads), flags, weaponIndex(def.id),
@@ -287,6 +299,7 @@ export function applyPlayer(m: Match, p: Player, a: PlayerRow, b: PlayerRow, k: 
   p.cooldown = flags & 8 ? 0.1 : 0;
   p.protectedFor = flags & 16 ? 0.1 : 0;
   p.perk = PERKS[((flags >> 5) & 7) - 1] ?? null;
+  if (flags >> 8 || p.ride) applyRide(p, ((flags >> 8) & 3) - 1);
   const near = k < 0.5 ? a : b;
   const { id } = ALL_WEAPONS[near[9] as number] ?? ALL_WEAPONS[0]!;
   const bits = near[16] as number;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BOOSTS, BUILDS, carryOf, crazyForSale, EXTRAS, FOES, MOD_SLOTS, modById, modsForSale, noSale, POWERS, priceOf, STREAK_LEVELS, STREAKS, weaponById, weaponsForSale, type WeaponClass } from '@wts/sim';
+import { BOOSTS, BUILDS, carryOf, crazyForSale, EXTRAS, FOES, GIFTS, MOD_SLOTS, modById, modsForSale, noSale, POWERS, priceOf, STREAK_LEVELS, STREAKS, weaponById, weaponsForSale, type WeaponClass } from '@wts/sim';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { actionOf } from '../engine/bindings';
 import { device, hint } from '../engine/device';
@@ -33,6 +33,7 @@ const basic = computed(() => (beat.value, EXTRAS.map((e) => item(e.id, e.name, e
 const foes = computed(() => (beat.value, [item('z:none', 'Que se vayan todos', 'Deja el mapa sin no muertos.'), ...FOES.filter((f) => f.id !== 'egg').map((f) => item(`z:${f.id}`, f.name, f.boss ? 'Jefe' : ''))]));
 const streaks = computed(() => (beat.value, STREAK_LEVELS.map((l) => ({ name: `${l} bajas seguidas`, list: STREAKS.filter((s) => s.level === l).map((s) => item(`s:${s.id}`, s.name, s.description)) }))));
 const boosts = computed(() => (beat.value, BOOSTS.map((b) => item(`b:${b.id}`, b.name, b.description))));
+const gifts = computed(() => (beat.value, GIFTS.map((g) => item(`a:${g.id}`, g.name, g.description))));
 const { rules } = props.game.match;
 const powers = computed(() => (beat.value, POWERS.map((e) => item(e.id, e.name, e.description))));
 const builds = computed(() => (beat.value, BUILDS.filter((e) => (e.id === 'wall' ? rules.walls : rules.turrets)).map((e) => item(e.id, e.name, e.description))));
@@ -138,7 +139,7 @@ onBeforeUnmount(() => {
       </template>
       <template v-else-if="tab === 'streaks'">
         <p class="dim">Se guardan hasta tres. Úsalas con <b>{{ hint('power') || 'su botón' }}</b>, al cerrar esto.</p>
-        <section v-for="s in [...streaks, { name: 'Lo que sueltan los no muertos', list: boosts }]" :key="s.name">
+        <section v-for="s in [...streaks, { name: 'Lo que sueltan los no muertos', list: boosts }, { name: 'Caja de refuerzos', list: gifts }]" :key="s.name">
           <h3>{{ s.name }}</h3>
           <div class="cards">
             <button v-for="i in s.list" :key="i.id" :disabled="!!i.no" @click="buy(i)"><b>{{ i.name }}</b><small>{{ i.about }}</small><em v-if="i.no">{{ i.no }}</em></button>

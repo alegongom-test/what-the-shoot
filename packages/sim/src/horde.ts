@@ -7,6 +7,7 @@ import { boostById, BOOSTS, CRATE, DROP, noBoosts, POWER, POWERS, type BoostKind
 import { carryOf, modsForSale, priceOf, weaponsForSale } from './shop';
 import { buildById, BUILDS } from './turrets';
 import type { Wall } from './walls';
+import { AID, GIFTS, type Aid, type Gift } from './rides';
 import { weaponById, type ProjectileSpec } from './weapons';
 import type { Vec3 } from './world';
 
@@ -22,9 +23,11 @@ export interface HordeState {
   boosts: Boosts;
   drops: Drop[];
   crate: Crate | null;
+  /** The box with reinforcements. */
+  aid: Aid | null;
 }
 
-export const freshHorde = (left = 0): HordeState => ({ round: 0, phase: 'break', left, foes: 0, boosts: noBoosts(), drops: [], crate: null });
+export const freshHorde = (left = 0): HordeState => ({ round: 0, phase: 'break', left, foes: 0, boosts: noBoosts(), drops: [], crate: null, aid: null });
 
 /** Seconds before the first round, and between rounds. */
 export const BREAKS = { first: 12, bosses: 25, next: 15 };
@@ -144,9 +147,10 @@ export class Horde {
   }
   private cleared() {
     const { m, state } = this;
-    Object.assign(state, { phase: 'break', left: m.rules.rest, foes: 0, crate: null });
+    Object.assign(state, { phase: 'break', left: m.rules.rest, foes: 0, crate: null, aid: null });
     m.events.push({ type: 'cleared', round: state.round });
     if (state.round + 1 >= CRATE.from && this.rnd < CRATE.chance) this.crate();
+    if (state.round + 1 >= AID.from && this.rnd < AID.chance) this.aid();
     for (const p of m.people) {
       this.earn(p, POINTS.round + POINTS.perRound * state.round);
       if (!p.alive) m.spawn(p);
@@ -191,7 +195,7 @@ export class Horde {
     const { m } = this;
     const { people } = m;
     if (!people.length) return;
-    const up = people.filter((p) => p.alive && p.down <= 0);
+    const up = m.crew.filter((p) => p.alive && p.down <= 0 && !p.ride);
     for (const p of people) {
       if (!p.alive || p.down <= 0) continue;
       const by = up.find((q) => flat(p, q) < DOWN.reach && Math.abs(p.y - q.y) < 1.2);
@@ -249,7 +253,7 @@ export class Horde {
     this.dropIn -= dt;
     state.drops = state.drops.filter((d) => {
       if ((d.left -= dt) <= 0) return false;
-      const by = m.people.find((p) => p.alive && p.down <= 0 && flat(p, d) < DROP.reach && Math.abs(p.y - d.y) < 1.3);
+      const by = m.crew.find((p) => p.alive && p.down <= 0 && flat(p, d) < DROP.reach && Math.abs(p.y - d.y) < 1.3);
       if (!by) return true;
       boosts[d.kind] = boostById(d.kind).time;
       m.events.push({ type: 'boost', kind: d.kind, player: by.id });
@@ -294,21 +298,37 @@ export class Horde {
     if (drop) return { x: drop.x, y: drop.y, z: drop.z };
     return crate && phase === 'break' && this.tempted(p) ? { x: crate.x, y: crate.y, z: crate.z } : null;
   }
-  /** Leaves the crate somewhere one can walk to. */
-  crate(weapon?: string, at?: Vec3) {
+  /** Somewhere to leave a box: some steps away from people, and from the other box. */
+  private spot(): Vec3 | null {
     const { m, state, field } = this;
     const { nav } = m.prepared;
-    const list = CRAZY.filter((w) => !m.locked.has(w.id) && !w.crazy!.price);
-    if (!list.length) return;
-    let best = at ?? null;
+    const other = state.crate ?? state.aid;
+    let best: Vec3 | null = null;
     let score = Infinity;
-    for (let i = 0; i < 30 && !at; i++) {
+    for (let i = 0; i < 30; i++) {
       const n = nav.mainNodes[Math.floor(this.rnd * nav.mainNodes.length)]!;
-      const s = Math.abs(field.from(n) - 16);
+      const s = Math.abs(field.from(n) - 16) + (other && flat(other, nav.nodes[n]!) < 4 ? 50 : 0);
       if (best && !(s < score)) continue;
       best = nav.nodes[n]!;
       score = s;
     }
+    return best;
+  }
+  /** The box with something to drive, or with somebody to help. */
+  aid(gift?: Gift, at?: Vec3) {
+    const { m, state } = this;
+    const list = GIFTS.filter((g) => !m.locked.has(g.id) && (g.id !== 'squad' || m.hired.length <= AID.squad - AID.each));
+    const best = at ?? this.spot();
+    if (!best || !list.length) return;
+    state.aid = { x: best.x, y: best.y, z: best.z, gift: gift ?? list[Math.floor(this.rnd * list.length)]!.id };
+    m.events.push({ type: 'aid', at: { x: best.x, y: best.y, z: best.z } });
+  }
+  /** Leaves the crate somewhere one can walk to. */
+  crate(weapon?: string, at?: Vec3) {
+    const { m, state } = this;
+    const list = CRAZY.filter((w) => !m.locked.has(w.id) && !w.crazy!.price);
+    if (!list.length) return;
+    const best = at ?? this.spot();
     if (!best) return;
     state.crate = { x: best.x, y: best.y, z: best.z, weapon: weapon ?? list[Math.floor(this.rnd * list.length)]!.id };
     m.events.push({ type: 'crate', at: { x: best.x, y: best.y, z: best.z } });
@@ -365,7 +385,7 @@ export class Horde {
   }
   /** Somebody walks over one of the small ones, and that's that. */
   private underfoot(p: Player): boolean {
-    const q = this.m.people.find((o) => {
+    const q = this.m.crew.find((o) => {
       const l = flat(o, p);
       return o.alive && o.down <= 0 && l < 0.8 && Math.abs(o.y - p.y) < 0.9 && (o.vx * (p.x - o.x) + o.vz * (p.z - o.z)) / (l || 1) > 1.5;
     });
@@ -418,7 +438,7 @@ export class Horde {
   private wayIn(): Vec3 | null {
     const { m, field } = this;
     const { nav } = m.prepared;
-    const people = m.people.filter((p) => p.alive);
+    const people = m.crew.filter((p) => p.alive);
     let best: Vec3 | null = null;
     let score = -Infinity;
     for (let i = 0; i < 40; i++) {
@@ -569,7 +589,7 @@ export class Horde {
     const near = !!q && flat(p, q) < 2.5 && Math.abs(q.y - p.y) < REACH_UP;
     if (near || m.walls.some((w) => w.gap(p) < 0.6)) f.idle = 0;
     if (!q || f.idle < 8 || field.runs < 2) return false;
-    if (f.idle < 16 && m.people.some((o) => o.alive && m.world.sees(eyeAt(o), chestAt(p)))) return false;
+    if (f.idle < 16 && m.crew.some((o) => o.alive && m.world.sees(eyeAt(o), chestAt(p)))) return false;
     const at = this.wayIn();
     if (!at) return false;
     Object.assign(p, { x: at.x, y: at.y, z: at.z, vx: 0, vz: 0 });
@@ -924,7 +944,7 @@ export class Horde {
     const [ux, uz] = [-Math.sin(p.yaw), -Math.cos(p.yaw)];
     const pane = m.world.raycast({ x: p.x, y: p.y + 0.9, z: p.z }, { x: ux, y: 0, z: uz }, 0.7, 'shot', (b) => !b.pane)?.box?.pane;
     if (pane && m.world.breakPane(pane)) m.events.push({ type: 'glass', id: pane, at: { x: p.x + ux * 0.5, y: p.y + 0.9, z: p.z + uz * 0.5 }, dir: { x: ux, y: 0, z: uz } });
-    for (const q of m.people) {
+    for (const q of m.crew) {
       const [dx, dz] = [q.x - p.x, q.z - p.z];
       if (!q.alive || Math.hypot(dx, dz) > 1 || Math.abs(q.y - p.y) > 1.5 || dx * ux + dz * uz < -0.1) continue;
       // Out of its way, and to the side they're already on.

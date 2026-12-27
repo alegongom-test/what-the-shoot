@@ -57,6 +57,8 @@ export interface WeaponDef {
   zoom: number;
   adsTime: number;
   scope?: boolean;
+  /** Not for hands: it's part of something one drives (see rides.ts). */
+  vehicle?: boolean;
   /** Speed multiplier while carried. */
   mobility: number;
   projectile?: ProjectileSpec;
@@ -266,8 +268,14 @@ export const WEAPONS: WeaponDef[] = [
   },
 ];
 
-/** The usual ones and the crazy ones. The order matters: the network sends positions in this list. */
-export const ALL_WEAPONS: WeaponDef[] = [...WEAPONS, ...CRAZY];
+const MOUNTED = { slot: 'primary', description: '', auto: true, headshot: 1.5, pellets: 1, reserve: 999, scope: false, mobility: 1, vehicle: true } as const;
+const VEHICLES: WeaponDef[] = [
+  { ...MOUNTED, id: 'drone-gun', name: 'Ametralladora del dron', class: 'smg', rate: 11, damage: 24, farDamage: 18, range: [20, 45], mag: 70, reload: 1.3, spread: 1 * D, adsSpread: 0.4 * D, bloom: 0.05 * D, recoil: [0.2 * D, 0.15 * D], zoom: 1.4, adsTime: 0.2 },
+  { ...MOUNTED, id: 'tank-cannon', name: 'Cañón', class: 'launcher', auto: false, rate: 1.1, damage: 0, farDamage: 0, range: [0, 0], mag: 4, reload: 2.2, spread: 0.4 * D, adsSpread: 0.1 * D, bloom: 0, recoil: [1.6 * D, 0.4 * D], zoom: 1.5, adsTime: 0.25, projectile: { speed: 32, gravity: 0, radius: 3.6, damage: 170, life: 4, safe: true } },
+  { ...MOUNTED, id: 'tank-gun', name: 'Ametralladora del tanque', class: 'lmg', rate: 11, damage: 27, farDamage: 20, range: [25, 55], mag: 90, reload: 1.8, spread: 1.4 * D, adsSpread: 0.5 * D, bloom: 0.06 * D, recoil: [0.25 * D, 0.2 * D], zoom: 1.4, adsTime: 0.2 },
+];
+/** The usual ones, the crazy ones and those of what's driven. The order matters: the network sends positions in this list. */
+export const ALL_WEAPONS: WeaponDef[] = [...WEAPONS, ...CRAZY, ...VEHICLES];
 const BY_ID = new Map(ALL_WEAPONS.map((w) => [w.id, w]));
 export const weaponById = (id: string): WeaponDef => {
   const w = BY_ID.get(id);
@@ -276,7 +284,7 @@ export const weaponById = (id: string): WeaponDef => {
 };
 export const isWeapon = (id: string | undefined): id is string => !!id && BY_ID.has(id);
 /** One of those anybody may choose, find or put on a map. */
-export const isUsual = (id: string | undefined): id is string => isWeapon(id) && !weaponById(id).crazy;
+export const isUsual = (id: string | undefined): id is string => isWeapon(id) && !weaponById(id).crazy && !weaponById(id).vehicle;
 
 /** Gun game order: a kill with each one wins. */
 export const LADDER = WEAPONS.filter((w) => w.ladder !== undefined)
@@ -304,7 +312,7 @@ export const KNIFE = 'knife';
 export const KNIFE_SPEC = { damage: 50, reach: 1.8, every: 1 / 0.6, strike: 0.12, busy: 0.45 };
 
 /** Display name of whatever killed somebody. */
-const OTHERS: Record<string, string> = { [KNIFE]: 'Cuchillo', burn: 'Fuego', poison: 'Veneno', drone: 'Dron', storm: 'Lluvia de fuego', chaos: 'Desconcierto', claw: 'Zarpazo', charge: 'Embestida', spit: 'Ácido', acid: 'Ácido', flask: 'Ácido', feather: 'Pluma', swoop: 'Picado', rock: 'Pedrada', slam: 'Temblor', burst: 'Reventón', bled: 'Sin ayuda a tiempo', toll: 'Disparar a lo loco', blow: 'Golpe', fall: 'Caída', crash: 'Contra la pared', petardo: 'Traca', squash: 'Aplastamiento', thorns: 'Piel de erizo', stomp: 'Pisotón', bait: 'Muñeco', carom: 'Carambola', mine: 'Mina', wasp: 'Avispa', quake: 'Terremoto', tornado: 'Tornado', laugh: 'Última risa', trail: 'Pies de fuego', confetti: 'Piñata', 'turret-gun': 'Ametralladora', 'turret-rocket': 'Lanzamisiles', 'turret-tesla': 'Bobina' };
+const OTHERS: Record<string, string> = { [KNIFE]: 'Cuchillo', burn: 'Fuego', poison: 'Veneno', drone: 'Dron', storm: 'Lluvia de fuego', chaos: 'Desconcierto', claw: 'Zarpazo', charge: 'Embestida', spit: 'Ácido', acid: 'Ácido', flask: 'Ácido', feather: 'Pluma', swoop: 'Picado', rock: 'Pedrada', slam: 'Temblor', burst: 'Reventón', bled: 'Sin ayuda a tiempo', toll: 'Disparar a lo loco', blow: 'Golpe', fall: 'Caída', crash: 'Contra la pared', petardo: 'Traca', squash: 'Aplastamiento', thorns: 'Piel de erizo', stomp: 'Pisotón', bait: 'Muñeco', carom: 'Carambola', mine: 'Mina', wasp: 'Avispa', quake: 'Terremoto', tornado: 'Tornado', tracks: 'Atropello', scrap: 'Chatarra', laugh: 'Última risa', trail: 'Pies de fuego', confetti: 'Piñata', 'turret-gun': 'Ametralladora', 'turret-rocket': 'Lanzamisiles', 'turret-tesla': 'Bobina' };
 export const weaponName = (id: string) => OTHERS[id] ?? throwableById(id)?.name ?? BY_ID.get(id)?.name ?? id;
 
 export function damageAt(w: WeaponDef, dist: number): number {

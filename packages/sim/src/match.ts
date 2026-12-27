@@ -16,6 +16,7 @@ import type { PreparedMap } from './setup';
 import { cleanMods, MODS, permitted, weaponWith, type Loadout, type Locked } from './mods';
 import { fullRules, type RuleChanges, type Rules } from './rules';
 import { CRAZY } from './crazy';
+import { dismount, drive, HIRED, hiredName, RIDES, type Ride, type RideKind } from './rides';
 import { AMMO, DRONE, MINES, PERK, QUAKE, STATUS, STREAK_LEVELS, streakFor, streakById, WASPS, type Ammo, type Perk } from './streaks';
 import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, LADDER, THROWABLES, throwableById, weaponById, WEAPONS, type ProjectileSpec, type WeaponDef } from './weapons';
 import { chance, WEAKER, type BreakState, type Piece } from './breaks';
@@ -123,6 +124,9 @@ export interface Player extends Vec3 {
   /** A running copy of that player, and the seconds it has left. */
   decoyOf: string | null;
   lasts: number;
+  /** What it's driving, and whether it only came to help: when it falls, it's gone (see rides.ts). */
+  ride: Ride | null;
+  hired: boolean;
   /** One of the undead, and how tall it is next to a person. */
   foe: FoeState | null;
   size: number;
@@ -190,7 +194,7 @@ export interface Projectile extends Vec3 {
 }
 
 /** What gadgets there are, drones and what the crazy weapons leave. The order matters for the network. */
-export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado', 'acid'] as const;
+export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado', 'acid', 'den'] as const;
 export type GadgetKind = (typeof GADGETS)[number];
 /** Something that acts by itself for a player. */
 export interface Gadget extends Vec3 {
@@ -279,7 +283,9 @@ export type GameEvent =
   /** Somebody would like a mate to take away what they built. */
   | { type: 'ask'; player: string; owner: string; kind: BuiltKind; at: Vec3 }
   /** One freezes, one hits a wall flying, somebody stomps, a turret fires a missile, a crate comes. */
-  | { type: 'freeze' | 'crash' | 'stomp' | 'squash' | 'pop' | 'crate'; at: Vec3 }
+  | { type: 'freeze' | 'crash' | 'stomp' | 'squash' | 'pop' | 'crate' | 'aid'; at: Vec3 }
+  /** Somebody starts driving something, or stops. */
+  | { type: 'ride'; player: string; kind: RideKind; on: boolean; at: Vec3 }
   /** What came out of a shot of the slot machine, 0…3. */
   | { type: 'slots'; player: string; at: Vec3; roll: number }
   /** Something for everybody falls, or somebody takes it. */
@@ -474,7 +480,7 @@ export class Match {
       id, name, bot: null, team, loadout, alive: false,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, grounded: true, sprinting: false,
       health: this.rules.health, base: this.rules.health, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
-      foe: null, size: 1, points: 0, down: 0, helped: 0, spare: false, mending: 0, mendKey: '', powers: [],
+      foe: null, ride: null, hired: false, size: 1, points: 0, down: 0, helped: 0, spare: false, mending: 0, mendKey: '', powers: [],
       form: null, swaps: 0, whistle: 0, hush: 0,
       blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, perk: null, perkFor: 0, pulse: 0, decoyOf: null, lasts: 0,
       respawnIn: 0, protectedFor: 0, sinceHurt: 99, kills: 0, deaths: 0, assists: 0, score: 0, streak: 0, stride: 0,
@@ -511,8 +517,23 @@ export class Match {
     p.weapons = [this.fresh(p, 'pistol')];
     return p;
   }
-  /** Those who really play. */
+  nextHired = 1;
+  /** One who comes to help, without a place yet. */
+  enlist(id: string): Player {
+    const p = this.create(id, hiredName(id), null, { primary: 'rifle', secondary: 'pistol' });
+    Object.assign(p, { hired: true, alive: true });
+    if (!this.replica) p.bot = new Bot(this, p, 'hard');
+    p.weapons = [this.fresh(p, 'rifle')];
+    return p;
+  }
+  get hired(): Player[] {
+    return this.players.filter((p) => p.hired && p.alive);
+  }
+  /** Those who really play, and them together with whoever came to help. */
   get people(): Player[] {
+    return this.players.filter((p) => !p.decoyOf && !p.foe && !p.hired);
+  }
+  get crew(): Player[] {
     return this.players.filter((p) => !p.decoyOf && !p.foe);
   }
 
@@ -533,7 +554,7 @@ export class Match {
 
   enemies(a: Player, b: Player) {
     if (this.calm || a === b || (a.decoyOf ?? a.id) === (b.decoyOf ?? b.id)) return false;
-    if (this.mode.coop || (a.foe && b.foe)) return !a.foe !== !b.foe;
+    if (this.mode.coop || a.hired || b.hired || (a.foe && b.foe)) return !a.foe !== !b.foe;
     if (this.hunt) return a.team !== b.team;
     // In the chaos, one side can't tell who's who.
     return !this.mode.teams || a.team !== b.team || (!!this.weather.chaos && this.weather.chaos.team === a.team);
@@ -664,6 +685,10 @@ export class Match {
         if (p.alive && p.foe.kind !== 'egg' && p.foe.act !== 'climb' && !p.foe.aloft) this.move(p, dt);
         continue;
       }
+      if (!p.alive && p.hired) {
+        this.gone.push(p.id);
+        continue;
+      }
       if (!p.alive) {
         if (p.queue?.length) {
           p.ack = p.queue[p.queue.length - 1]!.seq ?? p.ack;
@@ -686,7 +711,7 @@ export class Match {
           p.input = i;
           this.act(p, dt);
         }
-      if (p.alive && !p.decoyOf && p.down <= 0 && !this.calm && !(this.hunt && isProp(p))) this.collect(p);
+      if (p.alive && !p.decoyOf && !p.ride && p.down <= 0 && !this.calm && !(this.hunt && isProp(p))) this.collect(p);
     }
     for (const id of this.gone.splice(0)) this.remove(id);
     for (const p of this.players.filter((q) => q.decoyOf && !q.alive)) this.remove(p.id);
@@ -741,6 +766,12 @@ export class Match {
     // On the ground one crawls and shoots, and that's all.
     if (p.down > 0) p.input = { ...p.input, crouch: true, jump: false, sprint: false, ads: false, grenade: false, knife: false, power: false, use: false };
     if (this.calm) p.input = { ...p.input, fire: false, ads: false, grenade: false, knife: false, power: false };
+    if (p.ride) {
+      drive(this, p, dt);
+      p.prevUse = p.input.use;
+      if (p.alive) this.arm(p, dt);
+      return;
+    }
     if (p.input.use && !p.prevUse && !this.replica) this.use(p);
     this.mend(p, dt);
     p.prevUse = p.input.use;
@@ -754,6 +785,7 @@ export class Match {
     const u = useOf(this, p);
     if (u?.kind === 'lift') u.lift.press(p, this.time);
     else if (u?.kind === 'crate') this.buy(p, 'x:crate');
+    else if (u?.kind === 'aid') this.buy(p, 'x:aid');
     else if (u?.kind === 'built') {
       const owner = this.player(u.wall.owner);
       if (!owner || owner === p) return this.sell(u.wall, p);
@@ -953,6 +985,10 @@ export class Match {
   }
 
   // ---------- movement ----------
+  /** On wheels: the same as on foot. */
+  roll(p: Player, dt: number) {
+    this.move(p, dt);
+  }
   private move(p: Player, dt: number) {
     const i = p.input;
     const w = this.world;
@@ -976,6 +1012,7 @@ export class Match {
     let speed = p.sprinting ? SPEED.sprint : SPEED.run + (SPEED.crouch - SPEED.run) * p.crouch;
     if (p.down > 0) speed = SPEED.crawl;
     if (p.foe) speed = p.foe.speed;
+    else if (p.ride) speed = RIDES[p.ride.kind].speed;
     else speed *= def.mobility * (p.powers.includes('legs') ? POWER.speed : 1) * (p.perk === 'turbo' ? PERK.speed : 1) * (1 + (SPEED.ads - 1) * p.ads);
     if (p.slow > 0 && !(p.foe && foeById(p.foe.kind).boss)) speed *= STATUS.slow;
     if (p.foe && p.foe.cold > 0) speed *= 0.5;
@@ -1754,6 +1791,15 @@ export class Match {
       victim.alive = false;
       return;
     }
+    if (victim.ride) {
+      // What it's driving takes it all.
+      const { ride } = victim;
+      Object.assign(victim, { burn: 0, poison: 0 });
+      ride.health -= amount;
+      this.events.push({ type: 'hit', attacker: attacker?.id ?? null, victim: victim.id, weapon, damage: amount, head, at, killed: false });
+      if (ride.health <= 0) dismount(this, victim, true);
+      return;
+    }
     let dmg = victim.foe && this.brain ? this.brain.soften(victim, amount, weapon, head, dir, blast) : amount;
     if (!victim.foe && victim.powers.includes('hide')) dmg *= POWER.soak;
     if (victim.foe && attacker && !attacker.foe && (this.horde?.boosts.kill ?? 0) > 0) dmg = foeById(victim.foe.kind).boss ? dmg * 3 : Math.max(dmg, victim.health);
@@ -1778,7 +1824,7 @@ export class Match {
     }
     // Against the undead one falls first, and may get up again.
     if (victim.foe && attacker && !attacker.foe) touched(this, attacker, victim, dmg, weapon, victim.health <= 0, fullHealth(attacker));
-    const falls = victim.health <= 0 && !!this.mode.coop && !!this.brain && !victim.foe;
+    const falls = victim.health <= 0 && !!this.mode.coop && !!this.brain && !victim.foe && !victim.hired;
     const killed = victim.health <= 0 && !falls;
     this.events.push({ type: 'hit', attacker: attacker?.id ?? null, victim: victim.id, weapon, damage: dmg, head, at, killed });
     if (attacker) victim.bot?.hurtBy(attacker);
@@ -1809,6 +1855,7 @@ export class Match {
       p.assists++;
       assists.push(id);
     }
+    if (victim.hired) this.events.push({ type: 'poof', at: chestAt(victim) });
     this.events.push({ type: 'kill', killer: attacker?.id ?? null, victim: victim.id, weapon, head, dir, assists });
     if (victim.foe) this.brain?.killed(victim, attacker, head);
     this.keeper?.killed(victim, attacker);
@@ -1837,7 +1884,7 @@ export class Match {
   /** Spends points. False if it can't be. */
   buy(p: Player, item: string): boolean {
     const price = this.mode.lab ? 0 : priceOf(item, p);
-    if (this.replica || this.over || !this.brain || !p.alive || p.down > 0 || price === null || p.points < price || noSale(this, p, item)) return false;
+    if (this.replica || this.over || !this.brain || !p.alive || p.down > 0 || p.ride || price === null || p.points < price || noSale(this, p, item)) return false;
     p.points -= price;
     deliver(this, p, item);
     this.events.push({ type: 'bought', player: p.id, item });

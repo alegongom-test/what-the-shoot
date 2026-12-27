@@ -21,6 +21,7 @@ export * from './turrets';
 export * from './shop';
 export * from './walls';
 export * from './match';
+export * from './rides';
 export * from './things';
 export * from './props';
 export * from './seek';

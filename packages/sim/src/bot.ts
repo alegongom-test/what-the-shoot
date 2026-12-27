@@ -189,8 +189,8 @@ export class Bot {
     const { me, m } = this;
     const gap = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z) + Math.abs(a.y - b.y) * 3;
     let best: Player | null = null;
-    for (const p of m.people)
-      if (p !== me && p.alive && p.down > 0 && gap(p, me) < Math.min(35, best ? gap(best, me) : 35) && !m.people.some((q) => q.bot && q !== me && q !== p && q.alive && q.down <= 0 && gap(q, p) < gap(me, p))) best = p;
+    for (const p of m.crew)
+      if (p !== me && p.alive && p.down > 0 && gap(p, me) < Math.min(35, best ? gap(best, me) : 35) && !m.crew.some((q) => q.bot && q !== me && q !== p && q.alive && q.down <= 0 && gap(q, p) < gap(me, p))) best = p;
     return best;
   }
 
