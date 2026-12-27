@@ -253,7 +253,7 @@ export type GameEvent =
   | { type: 'step'; player: string; at: Vec3; loud: boolean }
   | { type: 'jump'; player: string; at: Vec3 }
   /** `what`: not somebody's feet but something thrown, that begins there. */
-  | { type: 'land'; player: string; at: Vec3; what?: ProjectileSpec['land'] }
+  | { type: 'land'; player: string; at: Vec3; what?: Exclude<ProjectileSpec['land'], 'swarm'> }
   | { type: 'spawn'; player: string }
   | { type: 'pickup'; player: string; id: string; kind: PickupState['kind']; weapon?: string }
   /** The undead: a round starts or ends, somebody falls or gets up, a boss announces something or hits the ground. */
@@ -481,7 +481,7 @@ export class Match {
     const p = this.create(id, d.name, null, { primary: 'rifle', secondary: 'pistol' });
     p.foe = {
       kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, from: { x: 0, z: 0 },
-      best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, shrunk: 0, tossedBy: null,
+      best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, shrunk: 0, climb: null, tossedBy: null,
     };
     Object.assign(p, { alive: true, size: d.size, health: d.health });
     p.weapons = [this.fresh(p, 'pistol')];
@@ -630,7 +630,7 @@ export class Match {
         if (!p.alive || !this.brain) continue;
         this.brain.heal(p, dt);
         this.brain.think(p, dt);
-        if (p.alive && p.foe.kind !== 'egg') this.move(p, dt);
+        if (p.alive && p.foe.kind !== 'egg' && p.foe.act !== 'climb') this.move(p, dt);
         continue;
       }
       if (!p.alive) {

@@ -77,14 +77,20 @@ export class HordeView {
   private cone = new ConeGeometry(0.55, 4, 14, 1, true).translate(0, -2, 0);
   private bolts: InstancedMesh;
   private live: { from: Vector3; to: Vector3; left: number }[] = [];
+  /** The way of a red hot needle, for a moment. */
+  private hot: InstancedMesh;
+  private needles: { from: Vector3; to: Vector3; left: number }[] = [];
   private time = 0;
   private puff = 0;
 
   constructor(private effects: Effects) {
     this.bolts = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0, 0.5), glow('#9fe8ff', 0.95), 160);
-    this.bolts.frustumCulled = false;
-    for (let i = 0; i < this.bolts.count; i++) this.bolts.setMatrixAt(i, HIDE);
-    this.root.add(this.bolts);
+    this.hot = new InstancedMesh(this.bolts.geometry, glow('#ff7a35', 0.9), 8);
+    for (const o of [this.bolts, this.hot]) {
+      o.frustumCulled = false;
+      for (let i = 0; i < o.count; i++) o.setMatrixAt(i, HIDE);
+      this.root.add(o);
+    }
   }
 
   private mesh(key: string, chunks: () => Chunk[]): Mesh {
@@ -146,6 +152,22 @@ export class HordeView {
           e.emit({ at, n: 1, color: r % 2 ? '#7df0d8' : '#c79bff', dir: d, speed: [reach * (1.1 + r * 0.35), reach * (1.1 + r * 0.35) + 0.01], spread: 0, size: [0.05, 0.08], grow: 1.5, life: [0.4, 0.5], glow: 1 });
         }
       e.glow(from, '#b98bff', 12);
+    } else if (kind === 'shrink') {
+      // Rings that close in on whoever it is.
+      const end = to[0]!;
+      const l = Math.hypot(end.x - at.x, end.y - at.y, end.z - at.z);
+      for (let k = 0.6; k < l; k += 0.45) e.emit({ at: { x: at.x + dir.x * k, y: at.y + dir.y * k, z: at.z + dir.z * k }, n: 1, color: k % 0.9 < 0.45 ? '#ff7ad0' : '#ffd6f2', speed: [0, 0.3], spread: 1, size: [0.05, 0.08], life: [0.12 + k * 0.012, 0.2 + k * 0.014], glow: 1 });
+      e.emit({ at: end, n: 18, color: '#ff9adb', speed: [0.5, 2.4], spread: 1, size: [0.05, 0.12], life: [0.3, 0.7], drag: 3, glow: 1, alpha: 0.8 });
+      e.glow(from, '#ff7ad0', 10);
+    } else if (kind === 'slots') {
+      for (const color of ['#ffd23e', '#ffefa8', '#ff5a4d']) e.emit({ at, n: 9, color, dir, speed: [reach * 1.6, reach * 2.6], spread: 0.24, size: [0.03, 0.06], life: [0.18, 0.4], gravity: 4, drag: 1, glow: 1 });
+      e.emit({ at, n: 5, color: '#d8d2c4', dir, speed: [1, 5], spread: 0.3, size: [0.12, 0.25], grow: 2.5, life: [0.3, 0.7], drag: 3, alpha: 0.3 });
+      e.glow(from, '#ffd23e', 16);
+    } else if (kind === 'pierce') {
+      const end = to[to.length - 1]!;
+      this.needles.push({ from: from.clone(), to: new Vector3(end.x, end.y, end.z), left: 0.45 });
+      for (const p of to.slice(0, -1)) e.emit({ at: p, n: 16, color: '#ff8a4a', dir, speed: [2, 9], spread: 0.5, size: [0.02, 0.05], life: [0.2, 0.5], gravity: 6, glow: 1 });
+      e.glow(from, '#ff6a2a', 14);
     }
   }
   /** Ice all over, in pieces or just formed. */
@@ -174,18 +196,24 @@ export class HordeView {
     this.placeThings(dt, gadgets, puff);
     for (const s of this.live) s.left -= dt;
     this.live = this.live.filter((s) => s.left > 0);
-    for (let i = 0; i < this.bolts.count; i++) {
-      const s = this.live[i];
+    this.draw(this.bolts, this.live, () => 0.016);
+    for (const s of this.needles) s.left -= dt;
+    this.needles = this.needles.filter((s) => s.left > 0);
+    this.draw(this.hot, this.needles, (left) => 0.05 * left);
+  }
+  private draw(o: InstancedMesh, list: readonly { from: Vector3; to: Vector3; left: number }[], wide: (left: number) => number) {
+    for (let i = 0; i < o.count; i++) {
+      const s = list[i];
       if (!s) {
-        this.bolts.setMatrixAt(i, HIDE);
+        o.setMatrixAt(i, HIDE);
         continue;
       }
       a.copy(s.to).sub(s.from);
       const l = a.length() || 1e-3;
       q.setFromUnitVectors(Z, a.divideScalar(l));
-      this.bolts.setMatrixAt(i, m.compose(s.from, q, b.set(0.016, 0.016, l)));
+      o.setMatrixAt(i, m.compose(s.from, q, b.set(wide(s.left), wide(s.left), l)));
     }
-    this.bolts.instanceMatrix.needsUpdate = true;
+    o.instanceMatrix.needsUpdate = true;
   }
 
   private sync<T extends { all: Group }>(map: Map<number, T>, ids: ReadonlySet<number>) {
@@ -337,7 +365,7 @@ export class HordeView {
     for (const k of Object.keys(TURRETS)) g.add(this.mesh(`${k}0`, () => TURRETS[k]!()[0]), this.mesh(`${k}1`, () => TURRETS[k]!()[1]));
     for (const d of BOOSTS) g.add(this.mesh(`d${d.id}`, DROPS[d.id]));
     g.add(this.mesh('chest', CHEST), new Mesh(this.column, glow('#fff', 0.1)), new Mesh(this.halo, glow('#fff', 0.1)));
-    for (const id of ['hen', 'disco', 'void']) g.add(buildWeapon(id).group);
+    for (const id of ['hen', 'disco', 'void', 'firework', 'banger']) g.add(buildWeapon(id).group);
     this.root.add(g);
     return () => g.removeFromParent();
   }

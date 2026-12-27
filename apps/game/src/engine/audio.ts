@@ -184,7 +184,35 @@ export class Sound {
       case 'disco':
         [523, 659, 784, 1047].forEach((f, i) => this.tone(out, { type: 'square', from: f, time: 0.09, gain: 0.25, delay: i * 0.05 }));
         this.hiss(out, { type: 'bandpass', from: 700, to: 1900, time: 0.25, gain: 0.5 });
+        break;
+      case 'shrink':
+        // Down the drain.
+        [0, 0.07, 0.14].forEach((delay, i) => this.tone(out, { from: 1900 * v - i * 350, to: 420, time: 0.16, gain: 0.5, delay }));
+        this.hiss(out, { type: 'bandpass', from: 4200, to: 900, q: 5, time: 0.3, gain: 0.3 });
+        break;
+      case 'slots':
+        this.hiss(out, { from: 2600 * v, to: 240, time: 0.24, gain: 1.4 });
+        this.tone(out, { type: 'triangle', from: 170, to: 50, time: 0.2, gain: 1 });
+        for (const delay of [0.05, 0.11, 0.17]) this.tone(out, { type: 'square', from: 1300, time: 0.025, gain: 0.2, delay });
+        break;
+      case 'pierce':
+        this.hiss(out, { type: 'highpass', from: 5200, to: 1500, time: 0.12, gain: 0.9 });
+        this.tone(out, { type: 'sawtooth', from: 2600 * v, to: 190, time: 0.34, gain: 0.5 });
+        this.tone(out, { from: 95, to: 40, time: 0.3, gain: 1 });
+        break;
+      case 'swarm':
+        this.hiss(out, { from: 1500, to: 300, time: 0.2, gain: 1 });
+        this.tone(out, { from: 520 * v, to: 2300, time: 0.42, gain: 0.35 });
+        this.hiss(out, { type: 'bandpass', from: 900, to: 3000, q: 1.2, time: 0.42, gain: 0.7, attack: 0.05 });
     }
+  }
+  /** What the slot machine has given: the better, the more it rings. */
+  prize(roll: number, at?: Vec3) {
+    const out = this.out({ at, gain: 0.45 }, 30, 1.6);
+    if (!out) return;
+    const notes = [[330], [660, 880], [660, 880, 1109], [784, 988, 1175, 1568, 1175, 1568, 1976]][roll] ?? [];
+    notes.forEach((f, i) => this.tone(out, { type: roll ? 'square' : 'triangle', from: f, time: roll === 3 ? 0.2 : 0.11, gain: 0.25, delay: 0.12 + i * 0.08 }));
+    if (roll === 3) for (let i = 0; i < 16; i++) this.tone(out, { from: 2400 + Math.random() * 1500, time: 0.06, gain: 0.2, delay: 0.5 + i * 0.055 });
   }
   private squawk(out: AudioNode, delay = 0, high = 1) {
     for (const [i, f] of [620, 900, 760].entries()) {

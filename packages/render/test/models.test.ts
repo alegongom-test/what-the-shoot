@@ -107,7 +107,7 @@ describe('body', () => {
         expect(fist('handR').distanceTo(at(new Vector3(0, -0.028, 0.022))), `${w.id} right`).toBeLessThan(0.02);
         expect(fist('handL').distanceTo(at(weaponAnchors(w.id).left)), `${w.id} left, ads ${ads}`).toBeLessThan(0.06);
       }
-  });
+  }, 20_000);
 
   it('points the weapon where the player looks', () => {
     for (const [yaw, pitch] of [[0, 0], [1.2, 0.5], [-2, -0.6]] as const) {

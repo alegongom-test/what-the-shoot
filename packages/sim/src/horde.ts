@@ -32,6 +32,8 @@ export const POINTS = { start: 500, late: 300, damage: 0.5, head: 30, revive: 15
 /** How high its hands get, from its feet: hiding on a crate isn't enough. */
 const REACH_UP = 2.2;
 const EGGS = 6;
+/** How fast one goes up a wall, m/s. */
+const UP = 2.1;
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -55,6 +57,8 @@ export class Horde {
 
   constructor(private m: Match) {
     this.field = new FlowField(m.prepared.nav);
+    // Looked for now, and not in the middle of a round.
+    void m.prepared.nav.ledges;
   }
 
   private get rnd() {
@@ -102,7 +106,7 @@ export class Horde {
     m.events.push({ type: 'round', round, boss: plan.boss });
   }
   private pick(round: number): FoeKind {
-    const list = FOES.filter((f) => f.weight && round >= f.from).map((f) => ({ id: f.id, w: f.weight * (f.from > 1 ? 1 + 0.08 * (round - f.from) : 1) }));
+    const list = FOES.filter((f) => f.weight && round >= f.from && (!f.climbs || this.m.prepared.nav.ledges.length)).map((f) => ({ id: f.id, w: f.weight * (f.from > 1 ? 1 + 0.08 * (round - f.from) : 1) }));
     let r = this.rnd * list.reduce((n, f) => n + f.w, 0);
     return (list.find((f) => (r -= f.w) <= 0) ?? list[0]!).id;
   }
@@ -388,7 +392,7 @@ export class Horde {
     const near = this.prey[0];
     if (near) p.yaw = yawTo(p, near);
     p.input = { ...idleInput(), yaw: p.yaw };
-    Object.assign(p.foe!, { max, pace: (d.boss ? 1 + (plan.pace - 1) * 0.5 : plan.pace) * (0.88 + this.rnd * 0.24), force: plan.force, wait: 0.6, special: d.jumps ? 0.4 + this.rnd : 4 + this.rnd * 2, think: this.rnd * 0.1, hatch: 12 });
+    Object.assign(p.foe!, { max, pace: (d.boss ? 1 + (plan.pace - 1) * 0.5 : plan.pace) * (0.88 + this.rnd * 0.24), force: plan.force, wait: 0.6, special: d.jumps || d.climbs ? 0.4 + this.rnd : 4 + this.rnd * 2, think: this.rnd * 0.1, hatch: 12 });
     return p;
   }
 
@@ -444,6 +448,7 @@ export class Horde {
       f.wall = wall.id;
       return this.act(f, 'hit');
     }
+    if (f.climb && !f.climb.path.length && flat(p, this.m.prepared.nav.nodes[f.climb.ledge.foot]!) < 0.3) return this.act(f, 'climb');
     if (!f.to) return;
     const l = flat(p, f.to);
     if (l > 0.05) this.turn(p, yawTo(p, f.to), dt, 7);
@@ -484,11 +489,13 @@ export class Horde {
     const way = field.ahead(p);
     if (q && best < 6 && Math.abs(q.y - p.y) < 0.6 && m.prepared.nav.straight(p, q)) f.to = { x: q.x, y: q.y, z: q.z };
     else f.to = way?.to ?? (q && best < 10 ? { x: q.x, y: q.y, z: q.z } : f.to);
+    if (foeById(f.kind).climbs) this.upTheWall(p, f, q ?? null, way?.left ?? Infinity);
     // A dancing puppet is worth going out of one's way.
     const bait = m.walls.find((w) => w.kind === 'bait' && w.gap(p) < buildById('bait').range && best > 2 && m.prepared.nav.straight(p, w));
     if (bait && !foeById(f.kind).boss) {
       f.to = { x: bait.x, y: bait.y, z: bait.z };
       f.target = null;
+      f.climb = null;
     }
     // Not getting anywhere: it comes in by another place.
     const left = way ? Math.min(way.left, 999) : best;
@@ -505,6 +512,38 @@ export class Horde {
     Object.assign(p, { x: at.x, y: at.y, z: at.z, vx: 0, vz: 0 });
     Object.assign(f, { idle: 0, to: null });
     return true;
+  }
+
+  /** Whether to go up some wall, and to where it starts. */
+  private upTheWall(p: Player, f: FoeState, q: Player | null, left: number) {
+    const { nav } = this.m.prepared;
+    if (!q || q.y - p.y < 1.5) return void (f.climb = null);
+    if (f.climb) {
+      const { path, ledge } = f.climb;
+      while (path[0] && flat(p, path[0]) < 0.3) path.shift();
+      f.idle = 0;
+      f.to = path[0] ?? nav.nodes[ledge.foot]!;
+      if ((f.climb.left -= 0.1) <= 0) f.climb = null;
+      return;
+    }
+    if (f.special > 0) return;
+    f.special = 1.5;
+    /** Metres of the whole way, being up already or going straight to the foot. */
+    const list = nav.ledges
+      .map((ledge) => {
+        const foot = nav.nodes[ledge.foot]!;
+        return { ledge, rest: (ledge.y - foot.y) * 1.2 + this.field.from(ledge.to), near: Math.abs(foot.y - p.y) < 1.5 ? flat(p, foot) : Infinity };
+      })
+      .filter((x) => x.near + x.rest < left - 3)
+      .sort((a, b) => a.near + a.rest - b.near - b.rest);
+    for (const { ledge, rest } of list.slice(0, 3)) {
+      const path = nav.path(p, nav.nodes[ledge.foot]!);
+      if (!path) continue;
+      const long = path.reduce((n, w, i) => n + flat(path[i - 1] ?? p, w), 0);
+      if (long + rest > left - 3) continue;
+      f.climb = { ledge, path, left: 4 + long };
+      return;
+    }
   }
 
   /** Whatever each kind does that the others don't. True: it has started. */
@@ -543,7 +582,7 @@ export class Horde {
     const i = p.input;
     i.right = 0;
     const once = (at: number) => !f.done && f.t >= at && (f.done = true);
-    if (f.act !== 'charge' && f.act !== 'stunned' && t && f.wall === null && f.act !== 'leap') this.turn(p, yawTo(p, t), dt, f.act === 'windup' && f.t > 0.55 ? 0.6 : 5);
+    if (f.act !== 'charge' && f.act !== 'stunned' && t && f.wall === null && f.act !== 'leap' && f.act !== 'climb') this.turn(p, yawTo(p, t), dt, f.act === 'windup' && f.t > 0.55 ? 0.6 : 5);
     f.speed = 0;
     switch (f.act) {
       case 'hit': {
@@ -588,6 +627,8 @@ export class Horde {
         i.forward = 1;
         return;
       }
+      case 'climb':
+        return this.climbing(p, f, dt);
       case 'spit':
         if (!once(0.45)) return;
         f.wait = d.every;
@@ -638,6 +679,45 @@ export class Horde {
     }
   }
 
+  /** Up, and then across. Its body goes by where a walking one couldn't: nothing else moves it meanwhile. */
+  private climbing(p: Player, f: FoeState, dt: number) {
+    const { m } = this;
+    const { nodes } = m.prepared.nav;
+    if (!f.climb) return this.act(f, 'walk');
+    const { ledge } = f.climb;
+    const [foot, to] = [nodes[ledge.foot]!, nodes[ledge.to]!];
+    p.vx = p.vy = p.vz = 0;
+    p.grounded = false;
+    p.yaw = p.input.yaw = yawTo(foot, to);
+    if (p.y < ledge.y && !f.done) {
+      const pull = Math.min(1, dt * 6);
+      p.x += (foot.x - p.x) * pull;
+      p.z += (foot.z - p.z) * pull;
+      p.y = Math.min(ledge.y, p.y + UP * f.pace * (f.shrunk > 0 ? SHRUNK.speed : 1) * dt);
+      return;
+    }
+    if (!f.done) {
+      f.done = true;
+      if (ledge.pane && m.world.breakPane(ledge.pane)) m.events.push({ type: 'glass', id: ledge.pane, at: { x: (foot.x + to.x) / 2, y: ledge.y + 0.5, z: (foot.z + to.z) / 2 }, dir: { x: -Math.sin(p.yaw), y: 0, z: -Math.cos(p.yaw) } });
+    }
+    const l = flat(p, to);
+    const step = Math.min(l, 1.9 * dt);
+    if (l > 0.02) {
+      p.x += ((to.x - p.x) / l) * step;
+      p.z += ((to.z - p.z) / l) * step;
+      return;
+    }
+    // From the sill it drops to the floor by itself.
+    Object.assign(f, { climb: null, to: null, special: 1.5 });
+    this.act(f, 'walk');
+  }
+  /** A good blow, and it lets go. */
+  private shaken(f: FoeState, amount: number, blast: boolean) {
+    if (f.act !== 'climb' || (!blast && amount < 45)) return;
+    f.climb = null;
+    this.act(f, 'walk');
+  }
+
   private strike(p: Player, t: Player, damage: number, weapon: string, push: number) {
     const l = flat(p, t) || 1;
     const dir = { x: (t.x - p.x) / l, y: 0, z: (t.z - p.z) / l };
@@ -685,6 +765,7 @@ export class Horde {
   /** What's left of a blow after armour and weak spots. */
   soften(p: Player, amount: number, weapon: string, head: boolean, dir: Vec3, blast: boolean): number {
     const f = p.foe!;
+    this.shaken(f, amount, blast);
     // Ice breaks easily, unless it's more ice.
     if (f.frozen > 0 && weapon !== 'ventisca') return amount * 2.2;
     if (f.act === 'stunned') return amount * 1.6;

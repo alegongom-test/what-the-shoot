@@ -164,6 +164,8 @@ class Particles {
 }
 
 // ---------- bullet marks ----------
+/** What an explosion leaves on the floor goes away: seconds it stays, and those it takes to fade at the end. */
+export const SCORCH = { time: 15, fade: 2.5, most: 14 };
 function markTexture(): DataTexture {
   const n = 32;
   const d = new Uint8Array(n * n * 4);
@@ -201,6 +203,7 @@ export class Effects {
   private flying: { from: Vector3; dir: Vector3; len: number; t: number }[] = [];
   private marks: InstancedMesh;
   private markNext = 0;
+  private scorches: { mesh: Mesh<BufferGeometry, MeshBasicMaterial>; left: number }[] = [];
   private chips: InstancedMesh;
   private chip: { p: Vector3; v: Vector3; q: Quaternion; w: Vector3; size: Vector3; life: number }[];
   private chipNext = 0;
@@ -223,6 +226,13 @@ export class Effects {
     this.tracers = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0, -0.5), new MeshBasicMaterial({ color: '#ffd98a', transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false, fog: false }), 64);
     this.marks = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: markTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), quality.decals);
     this.marks.renderOrder = 1;
+    for (let i = 0; i < SCORCH.most; i++) {
+      const mesh = new Mesh(this.marks.geometry as PlaneGeometry, (this.marks.material as MeshBasicMaterial).clone());
+      mesh.renderOrder = 1;
+      mesh.visible = false;
+      this.scorches.push({ mesh, left: 0 });
+      this.root.add(mesh);
+    }
     const chips = quality.id === 'low' ? 60 : 160;
     this.chips = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ roughness: 0.35, metalness: 0.3 }), chips);
     this.chip = Array.from({ length: chips }, () => ({ p: new Vector3(), v: new Vector3(), q: new Quaternion(), w: new Vector3(), size: new Vector3(), life: 0 }));
@@ -290,6 +300,15 @@ export class Effects {
     this.marks.instanceMatrix.needsUpdate = true;
   }
 
+  private scorch(x: number, y: number, z: number, size: number) {
+    const o = this.scorches.reduce((a, b) => (b.left < a.left ? b : a));
+    o.left = SCORCH.time;
+    o.mesh.visible = true;
+    o.mesh.position.set(x, y, z);
+    o.mesh.rotation.set(-Math.PI / 2, 0, Math.random() * 6.28);
+    o.mesh.scale.setScalar(size);
+  }
+
   private throwChip(p: Vec3, vel: Vector3, size: [number, number, number], color: string, life: number) {
     const i = this.chipNext;
     this.chipNext = (i + 1) % this.chip.length;
@@ -331,7 +350,7 @@ export class Effects {
     for (let i = 0; i < 10; i++) this.throwChip(at, v2.set(rnd(-6, 6), rnd(2, 7), rnd(-6, 6)), [rnd(0.02, 0.07), rnd(0.02, 0.05), rnd(0.02, 0.07)], '#3a3632', rnd(1, 2));
     this.light.flash(at, 60, radius * 3.5, 0.4, '#ffa14d');
     const g = this.world.groundHeight(at.x, at.z, at.y + 0.1);
-    if (at.y - g < 1) this.mark({ x: at.x, y: g, z: at.z }, { x: 0, y: 1, z: 0 }, radius * 0.6);
+    if (at.y - g < 1) this.scorch(at.x, g + 0.004, at.z, radius * 0.6);
   }
 
   /** A flashbang: hardly any smoke, and light everywhere. */
@@ -471,6 +490,13 @@ export class Effects {
       this.chips.setMatrixAt(i, c.life > 0 ? m.compose(c.p, c.q, s.copy(c.size).multiplyScalar(Math.min(1, c.life * 4))) : HIDE);
     });
     this.chips.instanceMatrix.needsUpdate = true;
+
+    for (const o of this.scorches) {
+      if (o.left <= 0) continue;
+      o.left -= dt;
+      o.mesh.visible = o.left > 0;
+      o.mesh.material.opacity = Math.min(1, Math.max(0, o.left) / SCORCH.fade);
+    }
 
     for (const b of this.balls) {
       if (!b.mesh.visible) continue;

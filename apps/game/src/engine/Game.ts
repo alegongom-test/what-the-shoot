@@ -176,6 +176,7 @@ const NEWS: Record<number, string> = {
   3: 'Llegan los corredores: rápidos y frágiles',
   4: 'Llegan los saltarines: pasan por encima de las barricadas y suben adonde estés',
   6: 'Llegan los escupidores: envenenan desde lejos',
+  7: 'Llegan los escaladores: si estás arriba, suben por la fachada',
   8: 'Llegan los blindados: a la cabeza o por la espalda',
   11: 'Llegan los reventones: explotan al morir',
 };
@@ -295,6 +296,7 @@ export class Game {
     r.shadowMap.type = PCFShadowMap;
     r.autoClear = false;
     this.ratio = Math.min(devicePixelRatio, this.quality.pixelRatio);
+    if (this.match.mode.coop) void prepared.nav.ledges;
     this.view = new MapView(prepared.map, this.quality, !!this.match.mode.hide);
     this.scene.add(this.view.root);
     this.light = new Lighting(r, this.scene, prepared.map.sky, this.quality, this.view.lamps, prepared.world.bounds);
@@ -792,11 +794,11 @@ export class Game {
           });
           const hit = e.traces[0];
           if (hit && hit.surface && hit.surface !== 'body') sound.impact(hit.to, hit.surface === 'metal');
-          sound.shot(def.class, { silenced: def.silenced, ...(own ? { gain: 0.8 } : { at: e.from, muffled: this.muffled(e.from) }) });
+          sound.shot(def.pellets > 1 ? 'shotgun' : def.class, { silenced: def.silenced, ...(own ? { gain: 0.8 } : { at: e.from, muffled: this.muffled(e.from) }) });
           if (own) {
             this.kick(def.recoil);
             tmp2.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
-            if (!['revolver', 'tordo', 'bisagra'].includes(def.id)) effects.casing(tmp.lerp(this.camera.position, 0.55), tmp2, def.class === 'shotgun');
+            if (!['revolver', 'tordo', 'bisagra', 'perdigon'].includes(def.id)) effects.casing(tmp.lerp(this.camera.position, 0.55), tmp2, def.class === 'shotgun');
           } else a.body.fire(size);
           break;
         }
@@ -868,6 +870,8 @@ export class Game {
             this.crazy.feathers(e.at);
             sound.cluck(e.at, true);
           } else if (e.weapon === 'discoteca') this.crazy.confetti(e.at, 9);
+          else if (e.weapon === 'traca') this.crazy.confetti(e.at, 14);
+          else if (e.weapon === 'petardo') this.crazy.confetti(e.at, 4);
           sound.explosion(e.at, this.muffled(e.at));
           if (e.weapon === 'burst') sound.splat(e.at, false);
           const d = this.camera.position.distanceTo(tmp.set(e.at.x, e.at.y, e.at.z));
@@ -903,6 +907,20 @@ export class Game {
           effects.quake({ ...e.at, y: e.at.y - 0.8 }, 0.8);
           sound.land(e.at);
           break;
+        case 'squash':
+          effects.splat(e.at, 0.7, '#8f2f2a');
+          sound.splat(e.at, false);
+          break;
+        case 'slots': {
+          const own = e.player === me.id;
+          sound.prize(e.roll, own ? undefined : e.at);
+          if (e.roll === 3) {
+            const by = this.actor(e.player);
+            if (by) this.crazy.confetti(chestAt(by.p), 26);
+          }
+          if (own && e.roll) this.notice(['', '¡Doble!', '¡Triple, y a bailar!', '¡PREMIO GORDO!'][e.roll]!, e.roll === 3 ? '+300 puntos, y no queda nadie en pie' : '', e.roll === 3 ? 2600 : 900);
+          break;
+        }
         case 'stomp':
           effects.quake(e.at, 2.2);
           sound.explosion(e.at, true);
@@ -992,7 +1010,9 @@ export class Game {
         case 'round': {
           const boss = e.boss && foeById(e.boss);
           sound.horn(!!boss);
-          this.notice(boss ? boss.name : `Ronda ${e.round}`, boss ? `Ronda ${e.round}: ${BOSS_TIPS[boss.id]}` : NEWS[e.round] ?? '', boss || NEWS[e.round] ? 5200 : 2200);
+          // Those who climb only come where there's something to climb.
+          const news = e.round === foeById('climber').from && !this.match.prepared.nav.ledges.length ? '' : NEWS[e.round] ?? '';
+          this.notice(boss ? boss.name : `Ronda ${e.round}`, boss ? `Ronda ${e.round}: ${BOSS_TIPS[boss.id]}` : news, boss || news ? 5200 : 2200);
           break;
         }
         case 'cleared':
@@ -1262,6 +1282,7 @@ export class Game {
         const f = p.foe!;
         foe.doing(f.act, f.t);
         foe.mad({ frozen: p.alive && f.frozen > 0, cold: p.alive && (f.cold > 0 || f.chill > 0.25), dance: f.dance > 0, float: f.float > 0 });
+        foe.tall(p.size / foeById(f.kind).size, dt);
       }
       else if (p.alive) this.arm(a);
       if (this.disguises) {

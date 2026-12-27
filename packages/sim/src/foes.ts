@@ -1,5 +1,8 @@
+import type { Ledge } from './nav';
+import type { Vec3 } from './world';
+
 /** The undead: what each kind is like, and what they can be doing. */
-export type FoeKind = 'walker' | 'runner' | 'spitter' | 'armored' | 'bloater' | 'egg' | 'butcher' | 'matron' | 'colossus' | 'leaper';
+export type FoeKind = 'walker' | 'runner' | 'spitter' | 'armored' | 'bloater' | 'egg' | 'butcher' | 'matron' | 'colossus' | 'leaper' | 'climber';
 
 export interface FoeDef {
   id: FoeKind;
@@ -21,6 +24,8 @@ export interface FoeDef {
   boss?: boolean;
   /** The only ones that leave the ground by themselves: over barricades and up to ledges. */
   jumps?: boolean;
+  /** Goes up walls, when somebody is upstairs. */
+  climbs?: boolean;
 }
 
 /** The order matters: the network sends positions in this list. */
@@ -35,6 +40,7 @@ export const FOES: FoeDef[] = [
   { id: 'matron', name: 'La Matriarca', from: 0, weight: 0, health: 800, speed: 1.6, damage: 26, every: 1.5, reach: 1.5, size: 1.2, bounty: 400, boss: true },
   { id: 'colossus', name: 'El Coloso', from: 0, weight: 0, health: 1200, speed: 1.6, damage: 40, every: 1.8, reach: 1.7, size: 1.3, bounty: 400, boss: true },
   { id: 'leaper', name: 'Saltarín', from: 4, weight: 3.5, health: 55, speed: 3, damage: 16, every: 1.1, reach: 1.25, size: 0.92, bounty: 80, jumps: true },
+  { id: 'climber', name: 'Escalador', from: 7, weight: 3, health: 65, speed: 2.6, damage: 15, every: 1.1, reach: 1.25, size: 0.96, bounty: 80, climbs: true },
 ];
 const BY_ID = new Map(FOES.map((f) => [f.id, f]));
 export const foeById = (id: FoeKind) => BY_ID.get(id)!;
@@ -45,9 +51,9 @@ export const BOSS_EVERY = 5;
 /**
  * What a foe is doing, and how long it takes, in seconds. The order matters for the network.
  * `windup`: about to charge. `fuse`: dead and about to burst.
- * `leap`: crouching to jump, and then in the air.
+ * `leap`: crouching to jump, and then in the air. `climb`: up a wall.
  */
-export const ACTS = { walk: 1, hit: 0.75, spit: 0.8, windup: 0.8, charge: 1.7, stunned: 3, lay: 1.3, throw: 1, slam: 1.2, fuse: 0.45, leap: 2 } as const;
+export const ACTS = { walk: 1, hit: 0.75, spit: 0.8, windup: 0.8, charge: 1.7, stunned: 3, lay: 1.3, throw: 1, slam: 1.2, fuse: 0.45, leap: 2, climb: 8 } as const;
 export type FoeAct = keyof typeof ACTS;
 export const ACT_LIST = Object.keys(ACTS) as FoeAct[];
 
@@ -90,6 +96,8 @@ export interface FoeState {
   toss: number;
   /** Seconds left as small as a doll. */
   shrunk: number;
+  /** On the way to the foot of a wall: which one, by where, and seconds until it looks for another. */
+  climb: { ledge: Ledge; path: Vec3[]; left: number } | null;
   /** Who sent it flying: the fall is theirs. */
   tossedBy: string | null;
 }

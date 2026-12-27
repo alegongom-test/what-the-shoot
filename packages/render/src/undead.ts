@@ -41,13 +41,14 @@ const LOOKS: Record<Exclude<FoeKind, 'egg'>, Look[]> = {
   ],
   bloater: [{ tone: '#a877a0', top: worn('#7a6a82', '#574a5e', '#5c1d4a'), legs: plain('#3a3340'), hair: '#4a3350' }],
   leaper: [{ tone: '#86a59a', top: worn('#3f6b5c', '#29483e', '#1d2f2a'), legs: plain('#2b3a3a'), hair: '#20302c', models: { shin: 'shorts', foot: 'bare' } }],
+  climber: [{ tone: '#a39bb4', top: worn('#4f4a63', '#363247', '#241d33'), legs: plain('#2a2733'), hair: '#15121d', models: { torso: 'shirt', arm: 'short', shin: 'shorts', foot: 'bare' } }],
   butcher: [{ tone: '#a98a7c', top: worn('#5c2a24', '#3f1b17', '#2a0e0b'), legs: plain('#2e2a2a'), hair: '#1d1713', feet: '#1c1614', models: { head: 'skull', foot: 'boot', hand: 'glove', arm: 'short' } }],
   matron: [{ tone: '#c3bfae', top: worn('#7f6a74', '#5d4a54', '#8f3140'), legs: worn('#6a5862', '#4c3e46'), hair: '#d9d5c6', models: { torso: 'jacket', arm: 'sleeve' } }],
   colossus: [{ tone: '#7c7f86', top: worn('#5f6369', '#474a50', '#33353a'), legs: plain('#3c3e44'), hair: '#4a4d53', gear: plain('#55585e'), models: { torso: 'armor', arm: 'pad', forearm: 'bracer', foot: 'boot' } }],
 };
 /** How wide they are, compared with their height. */
-const WIDTH: Partial<Record<FoeKind, number>> = { bloater: 1.14, butcher: 1.16, colossus: 1.22, runner: 0.94, leaper: 0.88 };
-const EYES: Record<FoeKind, string> = { walker: '#ffe08a', runner: '#ff6a4a', spitter: '#c8ff4a', armored: '#ffb347', bloater: '#ff8ae0', egg: '#fff', leaper: '#4affc0', butcher: '#ff3a2a', matron: '#e0b3ff', colossus: '#6ad6ff' };
+const WIDTH: Partial<Record<FoeKind, number>> = { bloater: 1.14, butcher: 1.16, colossus: 1.22, runner: 0.94, leaper: 0.88, climber: 0.86 };
+const EYES: Record<FoeKind, string> = { walker: '#ffe08a', runner: '#ff6a4a', spitter: '#c8ff4a', armored: '#ffb347', bloater: '#ff8ae0', egg: '#fff', leaper: '#4affc0', climber: '#b48aff', butcher: '#ff3a2a', matron: '#e0b3ff', colossus: '#6ad6ff' };
 
 export function foeSkin(kind: Exclude<FoeKind, 'egg'>, n = 0): CharacterSkin {
   const l = LOOKS[kind][n % LOOKS[kind].length]!;
@@ -72,7 +73,7 @@ const chunk = (geo: BufferGeometry, color: string, at: Matrix4): Chunk => ({ geo
 const ball = (r: number) => new SphereGeometry(r, 14, 10);
 const rock = (r: number) => new DodecahedronGeometry(r, 0);
 
-type On = 'head' | 'chest' | 'hips' | 'handR' | 'armL' | 'armR';
+type On = 'head' | 'chest' | 'hips' | 'handR' | 'handL' | 'armL' | 'armR';
 const EXTRAS: Partial<Record<FoeKind, () => Partial<Record<On, Chunk[]>>>> = {
   bloater: () => ({
     chest: [
@@ -87,6 +88,14 @@ const EXTRAS: Partial<Record<FoeKind, () => Partial<Record<On, Chunk[]>>>> = {
     handR: [-0.03, 0, 0.03].map((x) => chunk(new ConeGeometry(0.011, 0.14, 6), '#e4e2cf', place(x, -0.17, 0.03, [Math.PI, 0, 0]))),
     armL: [chunk(new ConeGeometry(0.03, 0.13, 6), '#cfe0c8', place(0.05, -0.24, -0.03, [0, 0, -2]))],
     armR: [chunk(new ConeGeometry(0.03, 0.13, 6), '#cfe0c8', place(-0.05, -0.24, -0.03, [0, 0, 2]))],
+  }),
+  // Hooks for hands, and a crest of bones down its back.
+  climber: () => ({
+    chest: [0.36, 0.24, 0.12, 0].map((y, i) => chunk(new ConeGeometry(0.03, 0.12 - i * 0.015, 6), '#d9d2e6', place(0, y, -0.17, [-1.2, 0, 0]))),
+    armL: [chunk(new ConeGeometry(0.022, 0.12, 6), '#d9d2e6', place(0.04, -0.25, -0.05, [-2, 0, 0]))],
+    armR: [chunk(new ConeGeometry(0.022, 0.12, 6), '#d9d2e6', place(-0.04, -0.25, -0.05, [-2, 0, 0]))],
+    handR: [-0.03, 0, 0.03].map((x) => chunk(new ConeGeometry(0.012, 0.2, 6), '#efe9da', place(x, -0.19, 0.045, [Math.PI - 0.45, 0, 0]))),
+    handL: [-0.03, 0, 0.03].map((x) => chunk(new ConeGeometry(0.012, 0.2, 6), '#efe9da', place(x, -0.19, 0.045, [Math.PI - 0.45, 0, 0]))),
   }),
   butcher: () => ({
     chest: [chunk(new BoxGeometry(0.34, 0.4, 0.02), '#c9bfae', place(0, 0.14, 0.17)), chunk(new BoxGeometry(0.16, 0.2, 0.012), '#7a1d16', place(0.05, 0.1, 0.184, [0, 0, 0.3]))],
@@ -155,7 +164,7 @@ export class Undead extends Character {
       this.rig.root.visible = false;
       return;
     }
-    this.object.scale.set(w, size, w);
+    this.object.scale.copy(this.full.set(w, size, w));
     let eye = EYE_MATERIALS.get(kind);
     if (!eye) EYE_MATERIALS.set(kind, (eye = new MeshBasicMaterial({ color: EYES[kind] })));
     for (const s of [1, -1]) {
@@ -187,6 +196,14 @@ export class Undead extends Character {
     this.stiff = s.frozen;
   }
   private stiff = false;
+  private full = new Vector3(1, 1, 1);
+  private small = 1;
+  /** How tall it is next to its usual self. */
+  tall(k: number, dt: number) {
+    if (this.egg || Math.abs(k - this.small) < 1e-3) return;
+    this.small += (k - this.small) * (1 - Math.exp(-dt * 9));
+    this.object.scale.copy(this.full).multiplyScalar(this.small);
+  }
   private hang = 0;
   override setHidden(on: boolean) {
     if (this.egg) this.egg.visible = !on;
@@ -261,6 +278,23 @@ export class Undead extends Character {
         chest.rotation.x += 0.3;
         head.rotation.x -= 0.35;
         return this.arms(0.24, 0.62, 0.42, 0.03);
+      }
+      case 'climb': {
+        // Hand over hand, with its face to the wall and looking up.
+        const { armL, armR, forearmL, forearmR, handL, handR, thighL, thighR, shinL, shinR } = bones;
+        const beat = this.clock * 7;
+        chest.rotation.x -= 0.14;
+        head.rotation.x -= 0.5;
+        for (const s of [1, -1]) {
+          const up = Math.sin(beat) * s;
+          hold.set(s * 0.2, 0.62 + up * 0.17, 0.27);
+          reach(s === 1 ? armL : armR, s === 1 ? forearmL : forearmR, hold, RIG.arm, RIG.forearm, pole.set(s, -0.4, -0.2), -1);
+          (s === 1 ? handL : handR).quaternion.identity();
+          const [thigh, shin] = s === 1 ? [thighL, shinL] : [thighR, shinR];
+          thigh.rotation.set(-0.95 + up * 0.45, 0, s * 0.35);
+          shin.rotation.set(1.35 - up * 0.4, 0, 0);
+        }
+        return;
       }
       case 'hit': {
         const r = raise(0.36);

@@ -210,11 +210,11 @@ export const MAD: Record<string, Design> = {
       g.grip();
       g.side('paint', [[0.1, 0.015], [0.1, 0.12], [0.08, 0.14], [-0.14, 0.14], [-0.17, 0.11], [-0.17, 0.015]], 0.1, 0, 0.012);
       stock(g);
-      g.box('accent', [0, 0.08, 0.103], [0.088, 0.075, 0.006], [0, 0, 0], 0.002).parts[g.parts.length - 1]!.chunk.color!.set('#f0c541');
+      g.box('accent', [0, 0.139, 0.028], [0.092, 0.014, 0.07], [0, 0, 0], 0.003).parts[g.parts.length - 1]!.chunk.color!.set('#f0c541');
       g.mag(() => {
         [-0.025, 0, 0.025].forEach((x, i) => {
-          g.put('paint', cyl(0.028, 0.028, 0.021, 18), [x, 0.08, 0.088], [0, 0, Math.PI / 2], '#fbf6e8');
-          g.put('accent', new SphereGeometry(0.0075, 10, 8), [x, 0.08, 0.116], [0, 0, 0], ['#d8322a', '#f2a02c', '#3aa655'][i]);
+          g.put('paint', cyl(0.028, 0.028, 0.021, 18), [x, 0.14, 0.028], [0, 0, Math.PI / 2], '#fbf6e8');
+          g.put('accent', new SphereGeometry(0.0085, 10, 8), [x, 0.158, 0.045], [0, 0, 0], ['#d8322a', '#f2a02c', '#3aa655'][i]);
         });
       });
       // The lever, on the right.
@@ -227,7 +227,7 @@ export const MAD: Record<string, Design> = {
         g.tube('black', 0.07, -0.4302, -0.4312, 0.021, 0.021, x);
       }
       g.box('wood', [0, 0.04, -0.27], [0.08, 0.03, 0.14], [0, 0, 0], 0.01);
-      g.box('accent', [0, 0.155, -0.03], [0.07, 0.03, 0.1], [0, 0, 0], 0.008).parts[g.parts.length - 1]!.chunk.color!.set('#f0c541');
+      g.box('accent', [0, 0.148, -0.075], [0.07, 0.026, 0.05], [0, 0, 0], 0.008).parts[g.parts.length - 1]!.chunk.color!.set('#f0c541');
       return { muzzle: v(0, 0.07, -0.435), left: v(0, 0.018, -0.27), leftHold: 'under', sight: v(0, 0.19, 0.2), stance: 'shoulder', length: 0.72 };
     },
   },

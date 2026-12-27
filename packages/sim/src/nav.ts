@@ -17,6 +17,17 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -
 
 /** A point of a path. `lift`: it's reached riding that lift from one floor to another; `hop`: jumping from the one before. */
 export type Waypoint = Vec3 & { hop?: boolean; lift?: { index: number; from: number; to: number } };
+/** A way up a wall, for those who climb: from the foot, straight up to `y`, and across to a place upstairs. */
+export interface Ledge {
+  foot: number;
+  to: number;
+  y: number;
+  /** Window it goes through. */
+  pane?: string;
+}
+/** Lowest and highest climb, how far the wall may be from the place upstairs, in cells, and room one needs to squeeze through. */
+const CLIMB = { min: 1.7, max: 9, cells: 4, tall: 0.95, sills: [0, 0.3, 0.6, 0.85, 1, 1.15, 1.3] };
+
 /** What a ride costs, in metres of walking. */
 export type RideCost = (lift: number, from: number, to: number) => number;
 
@@ -41,6 +52,7 @@ export class Nav {
   readonly hops = new Map<number, number[]>();
   /** Those that go over railings, which not every mode allows (see `World.guard`). */
   private readonly fenced = new Set<string>();
+  private found: Ledge[] | null = null;
   /** Components again, jumps included. */
   private readonly far: Int32Array;
 
@@ -131,6 +143,76 @@ export class Nav {
     const top = (i: number): number => (root[i] === i ? i : (root[i] = top(root[i]!)));
     for (const [a, list] of this.hops) for (const b of list) root[top(this.comp[a]!)] = top(this.comp[b]!);
     this.far = Int32Array.from(this.comp, (k) => top(k));
+  }
+
+  /** Looked for the first time somebody asks: only the undead climb. */
+  get ledges(): readonly Ledge[] {
+    return (this.found ??= this.findLedges());
+  }
+
+  /** Where one gets upstairs by the outside of a wall: through a window, over a railing or by the edge of a floor. */
+  private findLedges() {
+    const w = this.world;
+    const list: Ledge[] = [];
+    // Without glass, and with the railings as low as they look.
+    const panes = w.boxes.filter((b) => b.pane);
+    const gone = panes.map((b) => b.gone);
+    const tops = w.rails.map((r) => r.box.y1);
+    for (const b of panes) b.gone = true;
+    for (const r of w.rails) r.box.y1 = r.top;
+    const sky = new Map<number, number>();
+    const taken = new Set<string>();
+    const free = (x: number, z: number, y0: number, y1: number, r?: number) => {
+      const o = w.resolve(x, z, y0, y1, r);
+      return Math.hypot(o.x - x, o.z - z) < 0.05;
+    };
+    for (const [key, here] of this.cells) {
+      const i = key % this.cols;
+      const j = Math.floor(key / this.cols);
+      for (const h of here) {
+        const q = this.nodes[h]!;
+        if (q.y < CLIMB.min || this.far[h] !== this.far[this.mainNodes[0]!] || this.flight[h]! >= 0) continue;
+        for (let k = 0; k < 4; k++) {
+          if (this.links[h * 8 + k]! >= 0) continue;
+          const [di, dj] = DIRS[k]!;
+          const name = [k, Math.round(q.x / 1.1), Math.round(q.z / 1.1), Math.round(q.y)].join();
+          for (let s = 1; s <= CLIMB.cells && !taken.has(name); s++) {
+            if (i + di * s < 0 || i + di * s >= this.cols) break;
+            for (const foot of this.cells.get((j + dj * s) * this.cols + i + di * s) ?? []) {
+              const p = this.nodes[foot]!;
+              const up = q.y - p.y;
+              if (this.comp[foot] !== this.main || this.flight[foot]! >= 0 || up < CLIMB.min || up > CLIMB.max) continue;
+              if (!sky.has(foot)) sky.set(foot, w.ceilingHeight(p.x, p.z, p.y + 1));
+              const roof = sky.get(foot)!;
+              if (roof < q.y + CLIMB.tall) continue;
+              const sill = CLIMB.sills.find((o) => {
+                const y = q.y + o;
+                if (roof < y + CLIMB.tall || !free(p.x, p.z, p.y + STEP, y + CLIMB.tall)) return false;
+                for (let t = 0.1; t < 1; t += 0.15) {
+                  const [x, z] = [p.x + (q.x - p.x) * t, p.z + (q.z - p.z) * t];
+                  if (w.ceilingHeight(x, z, y + 0.05) < y + CLIMB.tall || !free(x, z, y + 0.03, y + CLIMB.tall, 0.2)) return false;
+                }
+                return true;
+              });
+              if (sill === undefined) continue;
+              // Something to hold on to all the way, but for the thickness of the floor. Low ones are reached from the ground.
+              let held = true;
+              for (let y = p.y + 0.5; up > 2.6 && y < q.y - 0.8 && held; y += 0.5) held = !free(p.x, p.z, y, y + 0.3, 0.75);
+              if (!held) continue;
+              taken.add(name);
+              const y = q.y + sill;
+              const [mx, mz, half] = [(p.x + q.x) / 2, (p.z + q.z) / 2, Math.hypot(q.x - p.x, q.z - p.z) / 2];
+              const pane = panes.find((b) => b.y1 > y + 0.05 && b.y0 < y + CLIMB.tall && Math.abs((mx - b.cx) * b.ux + (mz - b.cz) * b.uz) < b.hx && Math.abs((mz - b.cz) * b.ux - (mx - b.cx) * b.uz) < half + 0.05)?.pane;
+              list.push({ foot, to: h, y, ...(pane ? { pane } : {}) });
+              break;
+            }
+          }
+        }
+      }
+    }
+    panes.forEach((b, n) => (b.gone = gone[n]!));
+    w.rails.forEach((r, n) => (r.box.y1 = tops[n]!));
+    return list;
   }
 
   /**

@@ -381,7 +381,7 @@ export const MORE: Record<string, Design> = {
       g.side('black', [[-0.14, 0.03], [-0.175, 0.03], [-0.185, -0.06], [-0.152, -0.064]], 0.03);
       // The sight that looks for them, on one side.
       g.optic(() => g.box('black', [-0.02, 0.2, -0.05], [0.05, 0.05, 0.1], [0, 0, 0], 0.008).box('lens', [-0.02, 0.2, -0.101], [0.036, 0.036, 0.003], [0, 0, 0], 0.001).box('steel', [-0.02, 0.177, -0.05], [0.02, 0.012, 0.06]));
-      return { muzzle: v(0, 0.1, -0.285), left: v(0, -0.02, -0.162), leftHold: 'fist', sight: v(-0.02, 0.2, 0.2), stance: 'bazooka', length: 0.52 };
+      return { muzzle: v(0, 0.1, -0.285), left: v(0, -0.02, -0.162), leftHold: 'fist', sight: v(-0.02, 0.238, 0.2), stance: 'bazooka', length: 0.52 };
     },
   },
   // A straight pull shotgun: long rifled barrel and iron nerves.
@@ -441,9 +441,8 @@ export const MORE: Record<string, Design> = {
       g.side('paint', [[0.15, 0.088], [0.32, 0.082], [0.335, -0.052], [0.3, -0.058], [0.24, 0.0], [0.15, 0.03]], 0.034, 0, 0.006);
       g.box('black', [0, 0.014, 0.332], [0.037, 0.13, 0.014]);
       g.rail(0.094, 0.06, -0.15);
-      // A short tube sight.
-      g.mount(0.1, -0.04).optic(() => g.scope(0.137, 0.02, -0.09, 0.015));
-      return { muzzle: v(0, 0.06, -0.685), left: v(0, 0.026, -0.3), leftHold: 'under', sight: v(0, 0.137, 0.2), stance: 'shoulder', length: 1.03 };
+      g.mount(0.1, -0.04).optic(() => g.holo(0.1, -0.03));
+      return { muzzle: v(0, 0.06, -0.685), left: v(0, 0.026, -0.3), leftHold: 'under', sight: v(0, 0.134, 0.2), stance: 'shoulder', length: 1.03 };
     },
   },
   // Sand-coloured, with two drums side by side under it.

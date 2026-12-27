@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 import { link } from '../engine/link';
 import { settings } from '../settings';
 import BotsPicker from './BotsPicker.vue';
+import RulesPicker from './RulesPicker.vue';
 import Choice from './Choice.vue';
 import MapPicker from './MapPicker.vue';
 import WaitStatus from './WaitStatus.vue';
@@ -66,6 +67,7 @@ const left = computed(() => (s.nextAt ? Math.max(0, Math.ceil((s.nextAt - now.va
       <div class="field">Modo<Choice v-model="settings.mode" label="Modo" :options="MODES" /></div>
       <div class="field">Mapa<MapPicker v-model="settings.map" :maps="maps" small /></div>
       <BotsPicker />
+      <RulesPicker />
       <button class="primary" @click="link.next()">Preparar partida nueva para todos</button>
     </div>
   </section>

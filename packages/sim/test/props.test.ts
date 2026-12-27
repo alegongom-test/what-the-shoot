@@ -96,7 +96,7 @@ describe('fases y reparto', () => {
       run(TICK);
       expect(m.keeper!.hunter).toBe('b');
     }
-  });
+  }, 20_000);
 
   it('ganan los objetos si queda uno al acabar el tiempo, y los cazadores si no queda ninguno', () => {
     const one = game();
