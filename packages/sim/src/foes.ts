@@ -2,7 +2,7 @@ import type { Ledge } from './nav';
 import type { Vec3 } from './world';
 
 /** The undead: what each kind is like, and what they can be doing. */
-export type FoeKind = 'walker' | 'runner' | 'spitter' | 'armored' | 'bloater' | 'egg' | 'butcher' | 'matron' | 'colossus' | 'leaper' | 'climber' | 'harpy' | 'blight' | 'chimera' | 'cinder' | 'venom' | 'jolt';
+export type FoeKind = 'walker' | 'runner' | 'spitter' | 'armored' | 'bloater' | 'egg' | 'butcher' | 'matron' | 'colossus' | 'leaper' | 'climber' | 'harpy' | 'blight' | 'chimera' | 'cinder' | 'venom' | 'jolt' | 'stuffed' | 'mini' | 'chameleon';
 
 export interface FoeDef {
   id: FoeKind;
@@ -52,12 +52,19 @@ export const FOES: FoeDef[] = [
   { id: 'cinder', name: 'Quimera de fuego', from: 0, weight: 0, health: 260, speed: 3, damage: 16, every: 1.2, reach: 1.4, size: 1.02, bounty: 120, kin: true, jumps: true },
   { id: 'venom', name: 'Quimera de veneno', from: 0, weight: 0, health: 260, speed: 3, damage: 16, every: 1.2, reach: 1.4, size: 1.02, bounty: 120, kin: true, jumps: true },
   { id: 'jolt', name: 'Quimera de trueno', from: 0, weight: 0, health: 260, speed: 3, damage: 16, every: 1.2, reach: 1.4, size: 1.02, bounty: 120, kin: true, jumps: true },
+  { id: 'stuffed', name: 'Relleno', from: 5, weight: 2.5, health: 130, speed: 1.6, damage: 22, every: 1.5, reach: 1.3, size: 1.12, bounty: 80 },
+  { id: 'mini', name: 'Rellenito', from: 0, weight: 0, health: 25, speed: 3.5, damage: 7, every: 0.9, reach: 1, size: 0.52, bounty: 15 },
+  { id: 'chameleon', name: 'Camaleón', from: 9, weight: 3, health: 75, speed: 2.5, damage: 18, every: 1.2, reach: 1.25, size: 0.97, bounty: 90 },
 ];
 const BY_ID = new Map(FOES.map((f) => [f.id, f]));
 export const foeById = (id: FoeKind) => BY_ID.get(id)!;
 /** They take turns, one every BOSS_EVERY rounds; in each match, in a different order. */
 export const BOSSES: FoeKind[] = ['butcher', 'matron', 'colossus', 'harpy', 'blight', 'chimera'];
 export const KIN: FoeKind[] = ['cinder', 'venom', 'jolt'];
+/** How many small ones come out of a stuffed one, unless there are this many foes about already. */
+export const STUFFING = { count: 3, most: 42 };
+/** Seconds that one passes unseen, and between one time and the next. */
+export const VEIL = { time: 4, every: 8 };
 export const BOSS_EVERY = 5;
 
 /** The rounds of nothing but bosses: which ones come, one more every two rounds, and how tough they are. */
@@ -119,6 +126,8 @@ export interface FoeState {
   toss: number;
   /** Seconds left as small as a doll. */
   shrunk: number;
+  /** Seconds left all but invisible. A blow, given or taken, puts an end to it. */
+  veiled: number;
   /** On the way to the foot of a wall: which one, by where, and seconds until it looks for another. */
   climb: { ledge: Ledge; path: Vec3[]; left: number } | null;
   /** Who sent it flying: the fall is theirs. */

@@ -158,8 +158,10 @@ De 1 a 10 personas, en línea o sin conexión. Nadie ataca a los suyos.
 | Errante | Ronda 1 | Lento, en grupo |
 | Corredor | Ronda 3 | Rápido y frágil |
 | Saltarín | Ronda 4 | Salta barricadas y sube a sitios altos |
+| Relleno | Ronda 5 | Al caer suelta tres pequeños y rápidos |
 | Escupidor | Ronda 6 | Veneno a distancia |
 | Blindado | Ronda 8 | Solo es débil por la cabeza y la espalda |
+| Camaleón | Ronda 9 | Cada pocos segundos se vuelve casi invisible |
 | Reventón | Ronda 11 | Explota al caer, también contra los suyos |
 
 **Jefes,** cada 5 rondas y por turnos. Al repetirse vuelven más fuertes:

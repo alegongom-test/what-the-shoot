@@ -191,9 +191,11 @@ const BOSS_TIPS: Partial<Record<FoeKind, string>> = {
 const NEWS: Record<number, string> = {
   3: 'Llegan los corredores: rápidos y frágiles',
   4: 'Llegan los saltarines: pasan por encima de las barricadas y suben adonde estés',
+  5: 'Llegan los rellenos: al caer sueltan tres pequeños',
   6: 'Llegan los escupidores: envenenan desde lejos',
   7: 'Llegan los escaladores: si estás arriba, suben por la fachada',
   8: 'Llegan los blindados: a la cabeza o por la espalda',
+  9: 'Llegan los camaleones: cada poco se vuelven casi invisibles',
   11: 'Llegan los reventones: explotan al morir',
 };
 
@@ -1135,7 +1137,7 @@ export class Game {
           sound.horn(!!boss);
           // Those who climb only come where there's something to climb.
           const news = e.round === foeById('climber').from && !this.match.prepared.nav.ledges.length ? '' : NEWS[e.round] ?? '';
-          this.notice(boss ? boss.name : `Ronda ${e.round}`, boss ? `Ronda ${e.round}: ${BOSS_TIPS[boss.id]}` : news, boss || news ? 5200 : 2200);
+          this.notice(boss ? boss.name : `Ronda ${e.round}`, boss ? `Ronda ${e.round}: ${BOSS_TIPS[boss.id]}${news ? `. ${news}` : ''}` : news, boss || news ? 5200 : 2200);
           break;
         }
         case 'cleared':
@@ -1415,7 +1417,7 @@ export class Game {
       if (foe) {
         const f = p.foe!;
         foe.doing(f.act, f.t);
-        foe.mad({ frozen: p.alive && f.frozen > 0, cold: p.alive && (f.cold > 0 || f.chill > 0.25), dance: f.dance > 0, float: f.float > 0 });
+        foe.mad({ frozen: p.alive && f.frozen > 0, cold: p.alive && (f.cold > 0 || f.chill > 0.25), dance: f.dance > 0, float: f.float > 0, veiled: p.alive && f.veiled > 0 });
         foe.tall(p.size / foeById(f.kind).size, dt);
       }
       else if (p.alive) this.arm(a);

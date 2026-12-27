@@ -324,7 +324,7 @@ export function packFoe(p: Player): FoeRow {
   const pct = (v: number) => Math.round(v * 100);
   return [
     p.id, FOES.findIndex((d) => d.id === f.kind), pct(p.x), pct(p.y), pct(p.z), Math.round(p.yaw * 1000), ACT_LIST.indexOf(f.act), f.act === 'walk' ? 0 : pct(Math.min(1, f.t / ACTS[f.act])),
-    Math.ceil((p.health / f.max) * 100), (p.alive ? 16 : 0) | (f.frozen > 0 ? 32 : 0) | (f.cold > 0 ? 64 : 0) | (f.dance > 0 ? 128 : 0) | (f.float > 0 || f.toss > 0 ? 256 : 0) | (f.shrunk > 0 ? 512 : 0) | EFFECTS.reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0),
+    Math.ceil((p.health / f.max) * 100), (p.alive ? 16 : 0) | (f.frozen > 0 ? 32 : 0) | (f.cold > 0 ? 64 : 0) | (f.dance > 0 ? 128 : 0) | (f.float > 0 || f.toss > 0 ? 256 : 0) | (f.shrunk > 0 ? 512 : 0) | (f.veiled > 0 ? 1024 : 0) | EFFECTS.reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0),
   ];
 }
 export const foeKind = (r: FoeRow) => FOES[r[1]]?.id ?? 'walker';
@@ -345,7 +345,7 @@ export function applyFoe(p: Player, a: FoeRow, b: FoeRow, k: number, span: numbe
   f.max = foeById(f.kind).health;
   p.health = (near[8] / 100) * f.max;
   p.alive = !!(near[9] & 16);
-  (['frozen', 'cold', 'dance', 'float', 'shrunk'] as const).forEach((e, i) => (f[e] = near[9] & (32 << i) ? 0.1 : 0));
+  (['frozen', 'cold', 'dance', 'float', 'shrunk', 'veiled'] as const).forEach((e, i) => (f[e] = near[9] & (32 << i) ? 0.1 : 0));
   const { size, boss } = foeById(f.kind);
   p.size = size * (f.shrunk > 0 ? SHRUNK[boss ? 'boss' : 'size'] : 1);
   EFFECTS.forEach((e, i) => (p[e] = near[9] & (1 << i) ? 0.1 : 0));

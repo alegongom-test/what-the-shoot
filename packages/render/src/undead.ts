@@ -1,7 +1,7 @@
 import { ACTS, foeById, WALL, type FoeAct, type FoeKind, type Wall } from '@wts/sim';
 import { BoxGeometry, type BufferGeometry, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Quaternion, SphereGeometry, Vector3 } from 'three';
 import { RIG } from './body';
-import { Character, type Pose } from './character';
+import { Character, CLOAK, type Pose } from './character';
 import { type Chunk, mergeChunks } from './merge';
 import { reach } from './rig';
 import { PIECE_KINDS, PIECES, kindOf, type CharacterSkin, type Paint, type PieceKind } from './skin';
@@ -42,6 +42,10 @@ const LOOKS: Record<Exclude<FoeKind, 'egg'>, Look[]> = {
   bloater: [{ tone: '#a877a0', top: worn('#7a6a82', '#574a5e', '#5c1d4a'), legs: plain('#3a3340'), hair: '#4a3350' }],
   leaper: [{ tone: '#86a59a', top: worn('#3f6b5c', '#29483e', '#1d2f2a'), legs: plain('#2b3a3a'), hair: '#20302c', models: { shin: 'shorts', foot: 'bare' } }],
   climber: [{ tone: '#a39bb4', top: worn('#4f4a63', '#363247', '#241d33'), legs: plain('#2a2733'), hair: '#15121d', models: { torso: 'shirt', arm: 'short', shin: 'shorts', foot: 'bare' } }],
+  // Patches sewn over a body that's about to burst its seams; the ones inside are cut from the same cloth.
+  stuffed: [{ tone: '#b59a86', top: paint('urban', ['#b06a3a', '#7d4526', '#d9b98a', '#b06a3a'], 1.6), legs: worn('#6b5a3c', '#4c3f29'), hair: '#5a3a22', models: { torso: 'jacket', arm: 'sleeve' } }],
+  mini: [{ tone: '#c9ab94', top: paint('urban', ['#c97a42', '#8f5230', '#e6cba0', '#c97a42'], 1.6), legs: plain('#6b5a3c'), hair: '#6b4528', models: { foot: 'bare' } }],
+  chameleon: [{ tone: '#5f9f8a', top: worn('#2f7f8f', '#4a3f8a', '#8fb84a'), legs: worn('#3d6f8a', '#2f4a6b', '#5a8f5a'), hair: '#3f8f6f', models: { torso: 'shirt', arm: 'short', shin: 'shorts', foot: 'bare' } }],
   butcher: [{ tone: '#a98a7c', top: worn('#5c2a24', '#3f1b17', '#2a0e0b'), legs: plain('#2e2a2a'), hair: '#1d1713', feet: '#1c1614', models: { head: 'skull', foot: 'boot', hand: 'glove', arm: 'short' } }],
   matron: [{ tone: '#c3bfae', top: worn('#7f6a74', '#5d4a54', '#8f3140'), legs: worn('#6a5862', '#4c3e46'), hair: '#d9d5c6', models: { torso: 'jacket', arm: 'sleeve' } }],
   colossus: [{ tone: '#7c7f86', top: worn('#5f6369', '#474a50', '#33353a'), legs: plain('#3c3e44'), hair: '#4a4d53', gear: plain('#55585e'), models: { torso: 'armor', arm: 'pad', forearm: 'bracer', foot: 'boot' } }],
@@ -53,8 +57,8 @@ const LOOKS: Record<Exclude<FoeKind, 'egg'>, Look[]> = {
   jolt: [{ tone: '#7f93b8', top: worn('#2f4470', '#203050', '#8fe8ff'), legs: plain('#1c2536'), hair: '#bff2ff', models: { torso: 'shirt', arm: 'short', forearm: 'bracer', shin: 'shorts', foot: 'bare' } }],
 };
 /** How wide they are, compared with their height. */
-const WIDTH: Partial<Record<FoeKind, number>> = { bloater: 1.14, butcher: 1.16, colossus: 1.22, runner: 0.94, blight: 1.2, chimera: 1.1, harpy: 0.92, leaper: 0.88, climber: 0.86 };
-const EYES: Record<FoeKind, string> = { walker: '#ffe08a', runner: '#ff6a4a', spitter: '#c8ff4a', armored: '#ffb347', bloater: '#ff8ae0', egg: '#fff', leaper: '#4affc0', climber: '#b48aff', butcher: '#ff3a2a', matron: '#e0b3ff', colossus: '#6ad6ff', harpy: '#ff5ad0', blight: '#d6ff3a', chimera: '#ffc83a', cinder: '#ffb03a', venom: '#c8ff5a', jolt: '#d8f8ff' };
+const WIDTH: Partial<Record<FoeKind, number>> = { stuffed: 1.24, mini: 1.2, chameleon: 0.9, bloater: 1.14, butcher: 1.16, colossus: 1.22, runner: 0.94, blight: 1.2, chimera: 1.1, harpy: 0.92, leaper: 0.88, climber: 0.86 };
+const EYES: Record<FoeKind, string> = { stuffed: '#ffd08a', mini: '#ffe6a8', chameleon: '#ffe23a', walker: '#ffe08a', runner: '#ff6a4a', spitter: '#c8ff4a', armored: '#ffb347', bloater: '#ff8ae0', egg: '#fff', leaper: '#4affc0', climber: '#b48aff', butcher: '#ff3a2a', matron: '#e0b3ff', colossus: '#6ad6ff', harpy: '#ff5ad0', blight: '#d6ff3a', chimera: '#ffc83a', cinder: '#ffb03a', venom: '#c8ff5a', jolt: '#d8f8ff' };
 
 export function foeSkin(kind: Exclude<FoeKind, 'egg'>, n = 0): CharacterSkin {
   const l = LOOKS[kind][n % LOOKS[kind].length]!;
@@ -97,6 +101,31 @@ const EXTRAS: Partial<Record<FoeKind, () => Partial<Record<On, Chunk[]>>>> = {
       chunk(ball(0.25), '#a4709c', place(0, 0.1, 0.1, [0, 0, 0], [1.05, 1.1, 0.95])),
       ...[[0.12, 0.24, 0.28, 0.06], [-0.13, 0.12, 0.3, 0.075], [0.05, -0.02, 0.32, 0.05], [-0.04, 0.27, 0.3, 0.04], [0.17, 0.06, 0.24, 0.05]].map(([x, y, z, r]) => chunk(ball(r!), '#ff9ad5', place(x!, y!, z!))),
     ],
+  }),
+  // A belly with seams, and somebody's hands coming out of them.
+  stuffed: () => ({
+    chest: [
+      chunk(ball(0.27), '#c9a07a', place(0, 0.06, 0.08, [0, 0, 0], [1.1, 1.1, 0.95])),
+      ...[-2, -1, 0, 1, 2].map((i) => chunk(new BoxGeometry(0.09, 0.014, 0.012), '#3a241a', place(0, 0.06 + i * 0.075, 0.342 - Math.abs(i) * 0.022, [i * -0.25, 0, i % 2 ? 0.25 : -0.25]))),
+      chunk(new BoxGeometry(0.014, 0.4, 0.012), '#5c1d16', place(0, 0.06, 0.332)),
+      ...[[0.16, 0.13, 1], [-0.17, 0.0, -1]].flatMap(([x, y, s]) => [chunk(ball(0.045), '#d9bfa6', place(x!, y!, 0.3)), ...[-1, 0, 1].map((k) => chunk(new CylinderGeometry(0.009, 0.011, 0.075, 6), '#d9bfa6', place(x! + k * 0.024, y! + 0.03, 0.335, [0.9, 0, -k * 0.35 - s! * 0.2])))]),
+    ],
+    hips: [chunk(ball(0.2), '#8a6a4c', place(0, 0, 0.06, [0, 0, 0], [1.15, 0.8, 1]))],
+  }),
+  mini: () => ({ chest: [chunk(ball(0.2), '#d9b48c', place(0, 0.06, 0.07, [0, 0, 0], [1.05, 1, 0.9]))], head: [-1, 1].map((s) => chunk(ball(0.05), '#d9b48c', place(s * 0.1, 0.13, 0.02))) }),
+  // Eyes that stick out, a casque and a curled tail.
+  chameleon: () => ({
+    head: [
+      ...[-1, 1].flatMap((s) => [chunk(ball(0.048), '#7fc49a', place(s * 0.085, 0.17, 0.06)), chunk(ball(0.024), '#ffe23a', place(s * 0.112, 0.175, 0.09)), chunk(ball(0.011), '#14100c', place(s * 0.122, 0.176, 0.109))]),
+      chunk(new ConeGeometry(0.09, 0.2, 5), '#3f8f6f', place(0, 0.26, -0.07, [-0.55, 0, 0], [0.7, 1, 1.2])),
+    ],
+    chest: [0.36, 0.26, 0.16, 0.06].map((y, i) => chunk(new ConeGeometry(0.028, 0.11, 5), i % 2 ? '#8fd45a' : '#3fb0a8', place(0, y, -0.17, [-1.3, 0, 0]))),
+    hips: Array.from({ length: 15 }, (_, i) => {
+      // Straight back first, and then round and round.
+      const a = Math.max(0, i - 4) * 0.62;
+      const r = 0.12 - i * 0.004;
+      return chunk(ball(0.05 - i * 0.0022), i % 3 ? '#4fa58c' : '#8fb84a', i < 5 ? place(0, -0.02 - i * 0.01, -0.14 - i * 0.055) : place(0, -0.06 + r - Math.cos(a) * r, -0.36 - Math.sin(a) * r));
+    }),
   }),
   spitter: () => ({ head: [chunk(ball(0.075), '#c4ea52', place(0, 0.02, 0.06, [0, 0, 0], [1.2, 0.8, 1]))] }),
   // Springs for calves, and claws.
@@ -254,9 +283,10 @@ export class Undead extends Character {
   private dancing = false;
   private lifted = 0;
   /** What the crazy weapons do to them. */
-  mad(s: { frozen: boolean; cold: boolean; dance: boolean; float: boolean }) {
+  mad(s: { frozen: boolean; cold: boolean; dance: boolean; float: boolean; veiled?: boolean }) {
     if (this.egg) return;
-    const look = s.frozen ? ICE : s.cold ? COLD : null;
+    const look = s.frozen ? ICE : s.veiled ? CLOAK : s.cold ? COLD : null;
+    this.veiled = !!s.veiled;
     this.wear(look);
     for (const o of this.added) o.material = look ?? FLESH;
     this.dancing = s.dance;
@@ -264,6 +294,7 @@ export class Undead extends Character {
     this.stiff = s.frozen;
   }
   private stiff = false;
+  private veiled = false;
   private full = new Vector3(1, 1, 1);
   private small = 1;
   /** How tall it is next to its usual self. */
@@ -443,14 +474,14 @@ export class Undead extends Character {
           // Clawing at the air.
           const s = Math.sin(this.clock * 11);
           this.arms(0.2, 0.3 + s * 0.08, 0.4, 0.1);
-        } else if (this.kind === 'bloater' || this.kind === 'armored' || this.kind === 'blight') this.arms(0.36, 0.02, 0.16, 0.05);
+        } else if (this.kind === 'bloater' || this.kind === 'stuffed' || this.kind === 'armored' || this.kind === 'blight') this.arms(0.36, 0.02, 0.16, 0.05);
         else if (this.wings.length) this.arms(0.3, 0.2 + sway * 0.05, 0.3, 0.05);
         else this.arms(0.17 + this.limp * 0.04, 0.35, 0.49, 0.04);
     }
   }
-  /** Only the bodies up close show their eyes. */
+  /** Only the bodies up close show their eyes, and none that nobody is meant to see. */
   showEyes(on: boolean) {
-    for (const o of this.lit) o.visible = on;
+    for (const o of this.lit) o.visible = on && !this.veiled;
   }
 }
 

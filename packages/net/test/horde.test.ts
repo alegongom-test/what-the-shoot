@@ -287,9 +287,9 @@ describe('contra los no muertos, en línea', () => {
     run(1, keep);
     const f = { x: -Math.sin(p.yaw), z: -Math.cos(p.yaw) };
     const foe = match.brain!.bring('armored', { x: p.x + f.x * 9, y: p.y, z: p.z + f.z * 9 });
-    foe.foe!.frozen = 3;
+    foe.foe!.frozen = foe.foe!.veiled = 3;
     run(0.4, keep);
-    for (const c of [a!, b!]) expect(c.online.match.player(foe.id)!.foe!.frozen).toBeGreaterThan(0);
+    for (const c of [a!, b!]) for (const k of ['frozen', 'veiled'] as const) expect(c.online.match.player(foe.id)!.foe![k]).toBeGreaterThan(0);
     foe.health = foe.foe!.max = 9999;
     a!.input = { ...idleInput(), yaw: p.yaw, pitch: -0.4, fire: true };
     run(0.9, keep);

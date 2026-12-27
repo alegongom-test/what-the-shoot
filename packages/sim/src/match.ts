@@ -513,7 +513,7 @@ export class Match {
     const p = this.create(id, d.name, null, { primary: 'rifle', secondary: 'pistol' });
     p.foe = {
       kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, thrown: 0, aloft: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, from: { x: 0, z: 0 },
-      best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, shrunk: 0, climb: null, tossedBy: null,
+      best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, shrunk: 0, veiled: 0, climb: null, tossedBy: null,
     };
     Object.assign(p, { alive: true, size: d.size, health: d.health });
     p.weapons = [this.fresh(p, 'pistol')];
@@ -562,9 +562,9 @@ export class Match {
     return !this.mode.teams || a.team !== b.team || (!!this.weather.chaos && this.weather.chaos.team === a.team);
   }
 
-  /** Whether the crosshair and the help to aim may react to somebody: never to one that passes for an object. */
+  /** Whether the crosshair and the help to aim may react to somebody: never to one that passes for an object, nor to a foe that has vanished. */
   tells(a: Player, b: Player) {
-    return this.enemies(a, b) && !b.form;
+    return this.enemies(a, b) && !b.form && !b.foe?.veiled;
   }
 
   spawn(p: Player) {
@@ -2019,7 +2019,7 @@ const pos = (p: Vec3): Vec3 => ({ x: p.x, y: p.y, z: p.z });
 const along = (o: Vec3, d: Vec3, t: number): Vec3 => ({ x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t });
 export const eyeAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + eyeOf(p), z: p.z });
 /** Camouflaged, and not giving itself away by shooting. */
-export const unseen = (p: Player) => p.perk === 'cloak' && p.cooldown <= 0;
+export const unseen = (p: Player) => (p.foe ? p.foe.veiled > 0 : p.perk === 'cloak' && p.cooldown <= 0);
 export const chestAt = (p: Player): Vec3 => ({ x: p.x, y: p.y + heightOf(p) * 0.68, z: p.z });
 
 // ---------- body hits ----------
