@@ -1,7 +1,7 @@
 import { PRESETS } from '@wts/render/skin';
 import { chestAt, idleInput, TICK, type GameEvent, type Input } from '@wts/sim';
 import { describe, expect, it } from 'vitest';
-import { OnlineMatch, PROTOCOL, type ClientMessage, type MatchStart, type RoomSetup, type ServerMessage } from '../src';
+import { OnlineMatch, PROTOCOL, type ClientMessage, type MatchStart, type RoomInfo, type RoomSetup, type ServerMessage } from '../src';
 import { Lobby, type Peer } from '../src/server';
 
 const setup: RoomSetup = { mode: 'horde', map: 'warehouse', level: 'hard', bots: 9, allies: 1, enemies: 2, coop: false, open: true, min: 1 };
@@ -22,6 +22,7 @@ function net() {
     errors: string[];
     input: Input;
     bytes: number[];
+    rooms: RoomInfo[];
     send(m: ClientMessage): void;
   }
   const browser = (name: string) => {
@@ -30,6 +31,7 @@ function net() {
     const peer: Peer = lobby.connect((text) => later(() => {
       const m = JSON.parse(text) as ServerMessage;
       if (m.t === 'welcome') c.id = m.id;
+      if (m.t === 'rooms') c.rooms = m.list;
       if (m.t === 'error') c.errors.push(m.text);
       if (m.t === 'match') {
         c.start = m;
@@ -100,6 +102,17 @@ describe('contra los no muertos, en línea', () => {
     for (const f of match.players) if (f.foe) match.damage(null, f, 1e5, 'fall', false, chestAt(f), { x: 0, y: 0, z: 0 });
     run(3.4, keep);
     expect(a!.online.match.players.some((p) => p.id === foes[0]!.id)).toBe(false);
+  });
+
+  it('los modificadores llegan a todos y salen en la lista', () => {
+    const { play, browser, run } = net();
+    const { people: [a, b], match } = play(['Ana', 'Leo'], { rules: { ammo: 50, health: 150, crazy: 0 } });
+    for (const m of [match, a!.online.match, b!.online.match]) expect(m.rules).toMatchObject({ ammo: 50, health: 150, crazy: 0, walls: 8 });
+    expect(match.people.map((p) => p.health)).toEqual([150, 150]);
+    const c = browser('Eva');
+    c.send({ t: 'rooms' });
+    run(0.4);
+    expect(c.rooms[0]!.rules).toEqual(['Munición al 50 %', 'Vida al 150 %', 'Sin armas locas']);
   });
 
   it('un disparo cuenta contra lo que se ve, y los puntos llegan', () => {

@@ -26,8 +26,6 @@ export const BUILDS: BuildDef[] = [
   { id: 'bait', name: 'Muñeco', description: 'Baila y los atrae. Cuando lo rompen, explota.', price: 1000, health: 260, range: 10, every: 0, damage: 190, wear: 0 },
 ];
 export const buildById = (id: BuiltKind | undefined) => BUILDS.find((b) => b.id === (id ?? 'wall'))!;
-/** Of all there can be at once, not counting barricades. */
-export const MAX_TURRETS = 6;
 const REFUND = 0.5;
 const ROCKET: ProjectileSpec = { speed: 15, gravity: 0, radius: 2.8, damage: 100, life: 3, homing: 4, safe: true };
 export const turretSpec = (id: string) => (id === 'turret-rocket' ? ROCKET : undefined);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isTouch } from '@wts/render';
 import { listMaps, loadMap, type MapInfo } from '@wts/maps';
-import { modeById, MODES } from '@wts/sim';
+import { modeById, MODES, rulesFor } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { character, settings } from '../settings';
 import Arsenal from './Arsenal.vue';
@@ -9,6 +9,7 @@ import BotsPicker from './BotsPicker.vue';
 import CharacterPreview from './CharacterPreview.vue';
 import MapPicker from './MapPicker.vue';
 import OnlinePanel from './OnlinePanel.vue';
+import RulesPicker from './RulesPicker.vue';
 import SettingsPanel from './SettingsPanel.vue';
 
 defineProps<{ error?: string }>();
@@ -77,6 +78,11 @@ onBeforeUnmount(() => {
         <section>
           <h2>{{ mode.teams ? 'Equipos' : settings.mode === 'practice' ? 'Maniquíes' : mode.coop ? 'Compañía' : mode.hide ? 'Jugadores' : 'Rivales' }}</h2>
           <BotsPicker alone />
+        </section>
+
+        <section v-if="rulesFor(mode).length">
+          <h2>Modificadores</h2>
+          <RulesPicker />
         </section>
 
         <section v-if="mode.loadout !== 'ladder'">

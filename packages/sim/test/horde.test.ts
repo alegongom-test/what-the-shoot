@@ -132,7 +132,7 @@ describe('la gente', () => {
     put(mate, { ...a, x: a.x + 0.8 });
     g.run(DOWN.help + 0.2);
     expect(g.me.down).toBe(0);
-    expect(g.me.health).toBeGreaterThanOrEqual(DOWN.health);
+    expect(g.me.health).toBeGreaterThanOrEqual(100 * DOWN.health);
     expect(mate.points).toBe(POINTS.start + POINTS.revive);
     expect(g.events.filter((e) => e.type === 'up')).toEqual([{ type: 'up', player: 'p0', by: 'p1' }]);
   });

@@ -9,6 +9,7 @@ export * from './nav';
 export * from './rooms';
 export * from './setup';
 export * from './modes';
+export * from './rules';
 export * from './foes';
 export * from './flow';
 export * from './horde';

@@ -5,7 +5,7 @@ import {
   autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, HordeView, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
 } from '@wts/render';
 import {
-  aimedThing, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeOf, forwardOf, heightOf, hidersFit, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type Vec3,
+  aimedThing, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeOf, forwardOf, heightOf, hidersFit, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type RuleChanges, type Vec3, describeRules,
 } from '@wts/sim';
 import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { reactive } from 'vue';
@@ -30,6 +30,8 @@ export interface GameOptions {
   name: string;
   /** Hide and seek against bots: the side one starts on. */
   role: 'any' | 'hunter' | 'prop';
+  /** What's different from usual. */
+  rules?: RuleChanges;
   /** A match played on the server. */
   online?: { link: Link; start: MatchStart };
 }
@@ -151,6 +153,8 @@ const newHud = () => ({
   teams: null as null | { a: number; b: number; mine: Team },
   feed: [] as FeedLine[],
   notice: null as null | { id: number; text: string; sub: string },
+  /** What's different from usual in this match, for a while at the start. */
+  rules: [] as string[],
   markers: [] as Marker[],
   zone: null as null | { owner: Team | null; contested: boolean; left: number },
   table: [] as Row[],
@@ -264,7 +268,7 @@ export class Game {
     if (online) this.online = new OnlineMatch(online.start, online.link.state.id, opts.name, (i) => online.link.send({ t: 'i', i }));
     const prepared = this.online?.prepared ?? prepareMap(opts.map);
     this.floors = listLevels(prepared.map.plan).map((l) => l.name);
-    this.match = this.online?.match ?? new Match(prepared, { mode: opts.mode, seed: (Math.random() * 2 ** 31) | 0, hunter: opts.role === 'hunter' ? 'me' : opts.role === 'prop' ? 'bot-0' : undefined });
+    this.match = this.online?.match ?? new Match(prepared, { mode: opts.mode, rules: opts.rules, seed: (Math.random() * 2 ** 31) | 0, hunter: opts.role === 'hunter' ? 'me' : opts.role === 'prop' ? 'bot-0' : undefined });
 
     // Players.
     const { teams } = this.match.mode;
@@ -388,6 +392,14 @@ export class Game {
     this.online!.begin();
     this.earned = null;
     this.hud.calm = false;
+    this.tellRules();
+  }
+  private told = false;
+  private tellRules() {
+    if (this.told || this.match.calm) return;
+    this.told = true;
+    this.hud.rules = describeRules(this.match.rules, this.match.mode);
+    setTimeout(() => (this.hud.rules = []), 9000);
   }
 
   /** Resolves when the first frame can be shown. */
@@ -499,6 +511,7 @@ export class Game {
     // Waiting to come back, the mouse is for choosing weapons.
     if (this.input && !device.pad && (this.me.alive || this.match.horde || this.match.hunt)) await this.input.lock();
     this.hud.paused = this.hud.padLost = false;
+    this.tellRules();
     const { online } = this.opts;
     if (online && ready && (this.match.calm || !this.online!.joined)) online.link.send({ t: 'ready', loadout: { ...this.me.loadout } });
   }

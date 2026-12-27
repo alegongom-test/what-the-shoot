@@ -13,7 +13,7 @@ export interface PowerDef {
 }
 /** The order matters: the network sends them as bits. */
 export const POWERS: PowerDef[] = [
-  { id: 'tough', name: 'Corazón de toro', description: 'Tienes 160 de vida en vez de 100.', price: 2500 },
+  { id: 'tough', name: 'Corazón de toro', description: 'Tienes 60 puntos más de vida.', price: 2500 },
   { id: 'hide', name: 'Piel dura', description: 'Todo te hace un cuarto menos de daño.', price: 2500 },
   { id: 'legs', name: 'Piernas ligeras', description: 'Te mueves un 15 % más rápido.', price: 2000 },
   { id: 'deft', name: 'Manos rápidas', description: 'Recargas en poco más de la mitad de tiempo.', price: 2200 },
@@ -29,7 +29,7 @@ export const powersToBits = (ids: readonly string[]) => POWERS.reduce((n, p, i) 
 export const bitsToPowers = (bits: number) => POWERS.filter((_, i) => bits & (1 << i)).map((p) => p.id);
 
 export const POWER = { health: 60, soak: 0.75, speed: 1.15, knife: 4, reach: 2.7, thorns: 45, stomp: { damage: 40, radius: 2.4 }, laugh: { damage: 220, radius: 4.5 } };
-export const fullHealth = (p: Pick<Player, 'powers'>) => 100 + (p.powers.includes('tough') ? POWER.health : 0);
+export const fullHealth = (p: Pick<Player, 'powers' | 'base'>) => p.base + (p.powers.includes('tough') ? POWER.health : 0);
 
 /** What the undead leave behind now and then: for everybody, and for a while. */
 export type BoostKind = 'kill' | 'sight' | 'endless' | 'gold' | 'party';

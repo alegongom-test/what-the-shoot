@@ -401,9 +401,9 @@ export class Bot {
     }
     const wants = m.pickups.filter((u) => {
       if (u.backIn > 0) return false;
-      if (u.kind === 'health') return me.health < 60;
+      if (u.kind === 'health') return me.health < me.base * 0.6;
       if (u.kind === 'armor') return me.armor < 40 && rnd() < 0.5;
-      if (u.kind === 'ammo') return me.weapons.every((w) => w.reserve < weaponWith(w.id, w.mods).reserve * 0.4);
+      if (u.kind === 'ammo') return me.weapons.every((w) => w.reserve < m.reserveOf(me, w) * 0.4);
       return !me.weapons[2] && rnd() < 0.5;
     });
     if (wants.length) {

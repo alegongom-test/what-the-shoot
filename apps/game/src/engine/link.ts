@@ -1,5 +1,6 @@
 import { BUILTIN_MAPS, loadMap } from '@wts/maps';
 import { PROTOCOL, SOCKET_PATH, type ClientMessage, type MatchStart, type RoomInfo, type RoomSetup, type RosterEntry, type ServerMessage, type Snapshot, type Waiter } from '@wts/net';
+import { cleanRules, modeById } from '@wts/sim';
 import { reactive } from 'vue';
 import { character, settings } from '../settings';
 
@@ -203,8 +204,9 @@ export class Link {
 /** What's chosen in the menu, for the server. Maps made in the editor travel whole. */
 function chosen(): { setup: RoomSetup; map?: unknown } {
   const { mode, map, level, bots, allies, enemies, coop, open, min } = settings;
+  const rules = cleanRules(settings.rules, modeById(mode));
   const builtin = BUILTIN_MAPS.some((m) => m.id === map);
-  return { setup: { mode, map: builtin ? map : '', level, bots, allies, enemies, coop, open, min }, ...(builtin ? {} : { map: loadMap(map) }) };
+  return { setup: { mode, map: builtin ? map : '', level, bots, allies, enemies, coop, open, min, rules }, ...(builtin ? {} : { map: loadMap(map) }) };
 }
 
 export const link = new Link();

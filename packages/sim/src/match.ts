@@ -13,7 +13,9 @@ import { modeById, ZONE_TIME, type ModeDef, type ModeId } from './modes';
 import { Rng } from './rng';
 import { spotToWorld } from './rooms';
 import type { PreparedMap } from './setup';
-import { cleanMods, permitted, weaponWith, type Loadout, type Locked } from './mods';
+import { cleanMods, MODS, permitted, weaponWith, type Loadout, type Locked } from './mods';
+import { fullRules, type RuleChanges, type Rules } from './rules';
+import { CRAZY } from './crazy';
 import { AMMO, DRONE, STATUS, STREAK_LEVELS, streakFor, streakById, type Ammo } from './streaks';
 import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, LADDER, THROWABLES, throwableById, weaponById, WEAPONS, type ProjectileSpec, type WeaponDef } from './weapons';
 import type { Lift } from './lifts';
@@ -81,6 +83,8 @@ export interface Player extends Vec3 {
   grounded: boolean;
   sprinting: boolean;
   health: number;
+  /** Health it starts with, not counting what it has bought. */
+  base: number;
   armor: number;
   weapons: Carried[];
   current: number;
@@ -327,6 +331,8 @@ export interface MatchOptions {
   replica?: boolean;
   /** What nobody may use (see Locked). */
   locked?: Iterable<string>;
+  /** What's different from usual. */
+  rules?: RuleChanges;
   /** Hide and seek: who hunts first or, when it's drawn, who has already been. */
   hunter?: string;
   been?: ReadonlySet<string>;
@@ -342,6 +348,7 @@ export class Match {
   readonly gadgets: Gadget[] = [];
   readonly weather: Weather = { moon: null, chaos: null, storm: null };
   readonly locked: Locked;
+  readonly rules: Rules;
   readonly pickups: PickupState[];
   readonly teamScore: Record<Team, number> = { a: 0, b: 0 };
   zone: ZoneState | null = null;
@@ -385,8 +392,10 @@ export class Match {
     this.replica = !!opts.replica;
     this.calm = !!opts.calm;
     this.chat = new Chat(this);
+    this.rules = fullRules(opts.rules, this.mode);
+    const { crazy } = this.rules;
     // An explosion would search a whole room at once.
-    this.locked = new Set([...(opts.locked ?? []), ...(this.mode.hide ? [...WEAPONS.filter((w) => w.projectile).map((w) => w.id), ...THROWABLES.map((t) => t.id)] : [])]);
+    this.locked = new Set([...(opts.locked ?? []), ...(crazy ? [] : [...CRAZY, ...MODS.filter((x) => x.crazy)].map((x) => x.id)), ...(this.mode.hide ? [...WEAPONS.filter((w) => w.projectile).map((w) => w.id), ...THROWABLES.map((t) => t.id)] : [])]);
     this.rng = new Rng(this.seed);
     const at = (s: { p: [number, number]; level: string | null }) => spotToWorld(map.plan, s);
     const usable = map.spawns.filter((s) => nav.reachable(at(s)));
@@ -438,7 +447,7 @@ export class Match {
     const p: Player = {
       id, name, bot: null, team, loadout, alive: false,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, grounded: true, sprinting: false,
-      health: 100, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
+      health: this.rules.health, base: this.rules.health, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
       foe: null, size: 1, points: 0, down: 0, helped: 0, spare: false, powers: [],
       form: null, swaps: 0, whistle: 0, hush: 0,
       blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, pulse: 0, decoyOf: null, lasts: 0,
@@ -473,7 +482,7 @@ export class Match {
       best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, tossedBy: null,
     };
     Object.assign(p, { alive: true, size: d.size, health: d.health });
-    p.weapons = [fresh('pistol')];
+    p.weapons = [this.fresh(p, 'pistol')];
     return p;
   }
   /** Those who really play. */
@@ -554,14 +563,14 @@ export class Match {
     } else this.give(p, [l.primary, l.secondary].map((id) => permitted(id, this.locked)), l.mods);
     const allowed = THROWABLES.filter((t) => !this.locked.has(t.id));
     p.throwable = (allowed.find((t) => t.id === l.throwable) ?? allowed[0])?.id ?? GRENADE;
-    p.grenades = this.mode.loadout !== 'ladder' && allowed.length ? 2 : 0;
+    p.grenades = this.mode.loadout !== 'ladder' && allowed.length ? this.rules.nades : 0;
     p.bot?.reset();
     this.events.push({ type: 'spawn', player: p.id });
   }
 
   /** Replaces what a player carries. */
   give(p: Player, ids: string[], mods: Loadout['mods'] = {}) {
-    p.weapons = ids.map((id) => fresh(id, cleanMods(id, mods[id], this.locked)));
+    p.weapons = ids.map((id) => this.fresh(p, id, cleanMods(id, mods[id], this.locked)));
     p.current = 0;
     p.reloading = 0;
     p.swapping = 0.35;
@@ -721,7 +730,14 @@ export class Match {
   }
   /** Most ammunition that fits for one of the weapons somebody carries. */
   reserveOf(p: Player, w: Carried) {
-    return weaponWith(w.id, w.mods, p.powers.includes('deft')).reserve;
+    const { reserve } = weaponWith(w.id, w.mods, p.powers.includes('deft'));
+    return reserve && Math.max(1, Math.round((reserve * this.rules.ammo) / 100));
+  }
+  /** A weapon with everything that fits. */
+  fresh(p: Player, id: string, mods: string[] = []): Carried {
+    const w: Carried = { id, mag: weaponWith(id, mods).mag, reserve: 0, ...(mods.length ? { mods } : {}) };
+    w.reserve = this.reserveOf(p, w);
+    return w;
   }
   newId() {
     return this.nextProjectile++;
@@ -1371,7 +1387,7 @@ export class Match {
 
   /** One more kill in a row: maybe a reward. */
   private reward(p: Player) {
-    if (this.hunt || this.mode.loadout === 'ladder' || (p.bot && ['easy', 'dummy'].includes(p.bot.level))) return;
+    if (this.hunt || !this.rules.streaks || this.mode.loadout === 'ladder' || (p.bot && ['easy', 'dummy'].includes(p.bot.level))) return;
     p.run++;
     const each = this.mode.perReward ?? 1;
     const level = STREAK_LEVELS.find((l) => l * each === p.run);
@@ -1686,14 +1702,15 @@ export class Match {
       case 'ammo': {
         let used = false;
         for (const c of p.weapons) {
-          const d = weaponWith(c.id, c.mods);
-          if (c.reserve < d.reserve) {
-            c.reserve = Math.min(d.reserve, c.reserve + Math.max(1, Math.ceil(d.reserve / 2)));
+          if (!c) continue;
+          const most = this.reserveOf(p, c);
+          if (c.reserve < most) {
+            c.reserve = Math.min(most, c.reserve + Math.max(1, Math.ceil(most / 2)));
             used = true;
           }
         }
-        if (p.grenades < 2) {
-          p.grenades = 2;
+        if (p.grenades < this.rules.nades) {
+          p.grenades = this.rules.nades;
           used = true;
         }
         return used;
@@ -1702,13 +1719,13 @@ export class Match {
         if (!u.weapon) return false;
         const have = p.weapons.find((c) => c?.id === u.weapon);
         if (have) {
-          const { reserve } = weaponWith(have.id, have.mods);
+          const reserve = this.reserveOf(p, have);
           if (have.reserve >= reserve) return false;
           have.reserve = reserve;
           return true;
         }
         // Third slot: found weapons don't replace the loadout, only each other.
-        p.weapons[2] = fresh(u.weapon);
+        p.weapons[2] = this.fresh(p, u.weapon);
         if (p.bot || p.current === 2) {
           p.current = 2;
           p.reloading = 0;
@@ -1720,10 +1737,6 @@ export class Match {
   }
 }
 
-const fresh = (id: string, mods: string[] = []): Carried => {
-  const d = weaponWith(id, mods);
-  return { id, mag: d.mag, reserve: d.reserve, ...(mods.length ? { mods } : {}) };
-};
 const textHash = (s: string) => {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);

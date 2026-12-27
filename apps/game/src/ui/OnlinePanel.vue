@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { modeById } from '@wts/sim';
+import { describeRules, modeById } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { link } from '../engine/link';
 import { settings } from '../settings';
@@ -11,6 +11,7 @@ const PEOPLE = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, name: String(i 
 const code = ref('');
 const s = link.state;
 const mode = computed(() => modeById(settings.mode));
+const rules = computed(() => describeRules(settings.rules, mode.value));
 let timer = 0;
 
 const attempt = (what: Promise<void>) => what.catch(() => {});
@@ -32,6 +33,7 @@ onBeforeUnmount(() => clearInterval(timer));
     <section>
       <h3>Crear una partida</h3>
       <p><b>{{ mode.name }}</b> en {{ map }}. <span class="dim">Cambia el modo, el mapa y los bots en el menú. {{ mode.coop ? 'Hasta 10 personas.' : '' }} Cada persona que entra ocupa el sitio de un bot.</span></p>
+      <p v-if="rules.length" class="rules">Con modificadores: {{ rules.join(' · ') }}</p>
       <label v-if="mode.teams" class="check"><input v-model="settings.coop" type="checkbox" /> Todos en el mismo equipo, contra los bots</label>
       <div class="who">
         <span class="seg" role="group" aria-label="Quién puede entrar">
@@ -53,7 +55,7 @@ onBeforeUnmount(() => clearInterval(timer));
       </form>
       <ul v-if="s.rooms.length">
         <li v-for="r in s.rooms" :key="r.code">
-          <span><b>{{ r.map }}</b><small>{{ modeById(r.mode).name }} · {{ r.people }} {{ r.people === 1 ? 'persona' : 'personas' }} · {{ r.waiting ? 'esperando' : 'en juego' }}</small></span>
+          <span><b>{{ r.map }}</b><small>{{ modeById(r.mode).name }} · {{ r.people }} {{ r.people === 1 ? 'persona' : 'personas' }} · {{ r.waiting ? 'esperando' : 'en juego' }}</small><small v-if="r.rules?.length" class="rules">Con modificadores: {{ r.rules.join(' · ') }}</small></span>
           <button @click="attempt(link.join(r.code))">Entrar</button>
         </li>
       </ul>
@@ -125,6 +127,10 @@ li {
 }
 li small {
   display: block;
+}
+small.rules,
+.rules {
+  color: var(--accent);
 }
 .error {
   color: #ffb4ad;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { modeById } from '@wts/sim';
+import { describeRules, modeById } from '@wts/sim';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { Game, type GameOptions } from '../engine/Game';
 import { loadout, settings } from '../settings';
@@ -42,6 +42,7 @@ const help = computed(() => {
 const wait = computed(() => props.options.online?.link.state.wait);
 const ready = computed(() => !!wait.value?.people.find((p) => p.id === props.options.online!.link.state.id)?.ready);
 const mode = computed(() => modeById(props.options.mode));
+const rules = computed(() => describeRules(props.options.rules, mode.value));
 const hud = computed(() => game.value?.hud);
 const free = computed(() => mode.value.loadout === 'free');
 
@@ -102,7 +103,7 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
     <canvas ref="canvas" />
     <template v-if="game && hud?.ready">
       <Hud v-if="started" :hud="hud" :options="options" />
-      <div v-if="wait && !hud.paused" class="waiting"><WaitStatus big /><p v-if="device.pad || !game.touch" class="dim">{{ device.pad ? padHint('pause') : 'Esc' }} para {{ ready ? 'ver la sala' : 'volver a la sala y decir que estás listo' }}</p></div>
+      <div v-if="wait && !hud.paused" class="waiting"><WaitStatus big /><p v-if="rules.length" class="rules">Partida con modificadores: {{ rules.join(' · ') }}</p><p v-if="device.pad || !game.touch" class="dim">{{ device.pad ? padHint('pause') : 'Esc' }} para {{ ready ? 'ver la sala' : 'volver a la sala y decir que estás listo' }}</p></div>
       <TouchControls v-if="game.touch && !device.pad && !hud.paused && !hud.over && hud.alive && !hud.shop" :game="game" />
       <ChatPanel v-if="started && !hud.paused && settings.chat" :hud="hud" @say="(p) => game!.say(p)" />
       <ShopPanel v-if="hud.shop && hud.alive && !hud.paused && !hud.over" :game="game" />
@@ -121,6 +122,7 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
           <p v-if="hud.padLost" class="hint" role="status">El mando se ha desconectado. Vuelve a conectarlo y pulsa un botón, o sigue sin él.</p>
           <p v-if="started && options.online && !wait" class="dim">La partida sigue mientras tanto.</p>
           <p v-if="!started || wait" class="dim">{{ mode.name }}. {{ mode.description }}</p>
+          <p v-if="rules.length" class="rules"><b>Partida con modificadores</b> {{ rules.join(' · ') }}</p>
           <div class="buttons">
             <button class="primary big" data-pad-menu :data-pad-back="started && !showSettings ? '' : null" @click="play(!ready)">{{ wait ? (ready ? 'Volver' : 'Listo') : started ? 'Seguir' : game.touch && !device.pad ? 'Toca para empezar' : 'Empezar' }}</button>
             <button v-if="wait && !ready" @click="play(false)">Pasear por el mapa</button>
@@ -215,6 +217,16 @@ small,
 }
 .hint {
   color: var(--accent);
+}
+.rules {
+  color: var(--accent);
+}
+.box .rules {
+  border-left: 3px solid var(--accent);
+  padding-left: 12px;
+}
+.box .rules b {
+  display: block;
 }
 .buttons {
   display: flex;

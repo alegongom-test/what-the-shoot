@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BUILDS, carryOf, crazyForSale, EXTRAS, MAX_TURRETS, MOD_SLOTS, modById, modsForSale, noSale, POWERS, priceOf, weaponById, weaponsForSale, type WeaponClass } from '@wts/sim';
+import { BUILDS, carryOf, crazyForSale, EXTRAS, MOD_SLOTS, modById, modsForSale, noSale, POWERS, priceOf, weaponById, weaponsForSale, type WeaponClass } from '@wts/sim';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { actionOf } from '../engine/bindings';
 import { device, hint } from '../engine/device';
@@ -28,8 +28,9 @@ interface Item {
 }
 const item = (id: string, name: string, about = ''): Item => ({ id, name, about, price: priceOf(id, props.game.me)!, no: noSale(props.game.match, props.game.me, id) });
 const basic = computed(() => (beat.value, EXTRAS.map((e) => item(e.id, e.name, e.description))));
+const { rules } = props.game.match;
 const powers = computed(() => (beat.value, POWERS.map((e) => item(e.id, e.name, e.description))));
-const builds = computed(() => (beat.value, BUILDS.map((e) => item(e.id, e.name, e.description))));
+const builds = computed(() => (beat.value, BUILDS.filter((e) => (e.id === 'wall' ? rules.walls : rules.turrets)).map((e) => item(e.id, e.name, e.description))));
 const crazy = computed(() => (beat.value, crazyForSale(props.game.match.locked).map((w) => ({ ...item(`w:${w.id}`, w.name, w.description), weapon: w.id }))));
 const families = computed(() => (beat.value, FAMILIES.map(([name, classes]) => ({ name, list: weaponsForSale(props.game.match.locked).filter((w) => classes.includes(w.class)).map((w) => ({ ...item(`w:${w.id}`, w.name, w.description), weapon: w.id })) })).filter((f) => f.list.length)));
 const slots = computed(() => {
@@ -117,7 +118,7 @@ onBeforeUnmount(() => {
       </template>
       <template v-else-if="tab === 'crazy'">
         <p class="dim">Solo contra los no muertos. A veces una de ellas aparece en un baúl por el mapa, mucho más barata. {{ room ? 'Te cabe otra arma.' : 'No te caben más: al comprar eliges cuál dejas, y esa se pierde.' }}</p>
-        <p v-if="!crazy.length">Este servidor no las ofrece.</p>
+        <p v-if="!crazy.length">En esta partida no hay.</p>
         <div class="cards">
           <button v-for="i in crazy" :key="i.id" :data-item="i.id" :disabled="!!i.no || i.price > points" @click="take(i)">
             <b>{{ i.name }}</b><small><img v-if="thumbs[i.weapon]" :src="thumbs[i.weapon]" alt="" />{{ i.about }}</small><em :class="{ short: !i.no && i.price > points }">{{ i.no ?? i.price }}</em>
@@ -125,7 +126,7 @@ onBeforeUnmount(() => {
         </div>
       </template>
       <template v-else-if="tab === 'powers' || tab === 'builds'">
-        <p class="dim">{{ tab === 'powers' ? 'Son para toda la partida, aunque caigas.' : `Se levantan delante de ti. Caben ${MAX_TURRETS} torretas en total y se gastan al usarse. Si las quitas, recuperas la mitad de lo que les quede.` }}</p>
+        <p class="dim">{{ tab === 'powers' ? 'Son para toda la partida, aunque caigas.' : `Se levantan delante de ti. Caben ${rules.walls} barricadas y ${rules.turrets} torretas en total, y se gastan al usarse. Si las quitas, recuperas la mitad de lo que les quede.` }}</p>
         <div class="cards">
           <button v-for="i in tab === 'powers' ? powers : builds" :key="i.id" :disabled="!!i.no || i.price > points" @click="buy(i)">
             <b>{{ i.name }}</b><small>{{ i.about }}</small><em :class="{ short: !i.no && i.price > points }">{{ i.no ?? i.price }}</em>

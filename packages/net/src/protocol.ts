@@ -1,6 +1,6 @@
 import { MAX_PLAYERS, type GameMap, type Team } from '@wts/maps';
 import { CharacterSkin } from '@wts/render/skin';
-import { ACT_LIST, ACTS, ALL_WEAPONS, bitsToMods, bitsToPowers, BOT_LEVELS, foeById, FOES, GADGETS, idleInput, isUsual, MODES, modsToBits, powersToBits, weaponById, weaponWith, isWeapon, PHRASES, WEAPONS, type Ammo, type Gadget, type GameEvent, type HordeState, type HuntState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type WallRow, type Weather, type ZoneState, type PhraseId } from '@wts/sim';
+import { ACT_LIST, ACTS, ALL_WEAPONS, bitsToMods, bitsToPowers, BOT_LEVELS, cleanRules, foeById, FOES, GADGETS, idleInput, isUsual, MODES, modsToBits, powersToBits, weaponById, weaponWith, isWeapon, PHRASES, WEAPONS, type Ammo, type Gadget, type GameEvent, type HordeState, type HuntState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type WallRow, type Weather, type ZoneState, type PhraseId } from '@wts/sim';
 import { z } from 'zod';
 
 /**
@@ -8,7 +8,7 @@ import { z } from 'zod';
  * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
  * through the schemas below, inputs through `readInput`.
  */
-export const PROTOCOL = 8;
+export const PROTOCOL = 9;
 /** Steps of the simulation between snapshots: 30 per second. */
 export const SNAPSHOT_EVERY = 2;
 /** Path of the WebSocket on the server. */
@@ -30,6 +30,8 @@ export const RoomSetup = z.object({
   open: z.boolean(),
   /** People needed for a match to start. */
   min: z.number().int().min(1).max(8),
+  /** What's different from usual (see RULES). */
+  rules: z.record(z.string().max(12), z.unknown()).transform((o) => cleanRules(o)).optional(),
 });
 export type RoomSetup = z.infer<typeof RoomSetup>;
 
@@ -83,6 +85,8 @@ export interface RoomInfo {
   people: number;
   /** Not started yet. */
   waiting: boolean;
+  /** What's different from usual, in words. */
+  rules?: string[];
 }
 /** Somebody in a room whose match hasn't started. */
 export interface Waiter {

@@ -94,6 +94,7 @@ const zoneText = computed(() => {
       </li>
     </TransitionGroup>
 
+    <Transition name="notice"><div v-if="hud.rules.length && !hud.over" class="rules" role="status"><b>Partida con modificadores</b>{{ hud.rules.join(' · ') }}</div></Transition>
     <Transition name="notice"><div v-if="hud.notice && !hud.over" :key="hud.notice.id" class="notice">{{ hud.notice.text }}<small v-if="hud.notice.sub">{{ hud.notice.sub }}</small></div></Transition>
 
     <div v-if="hud.lift && !hud.over" class="lift" role="status">
@@ -699,6 +700,22 @@ const zoneText = computed(() => {
 }
 .feed-leave-to {
   opacity: 0;
+}
+.rules {
+  left: 50%;
+  top: 19%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(520px, 80vw);
+  padding: 7px 16px;
+  border-radius: 9px;
+  background: rgb(18 23 28 / 0.72);
+  text-align: center;
+  font-size: 15px;
+}
+.rules b {
+  display: block;
+  color: var(--accent);
 }
 .notice {
   left: 50%;

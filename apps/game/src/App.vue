@@ -27,7 +27,7 @@ const joining = ref('');
 /** What a match takes from the player's preferences. */
 function mine() {
   const { level, bots, allies, enemies, playerName } = settings;
-  return { role: settings.role, level, bots, allies, enemies, loadout: loadout(), skin: JSON.parse(JSON.stringify(character.skin)), name: playerName.trim() || 'Yo' };
+  return { rules: { ...settings.rules }, role: settings.role, level, bots, allies, enemies, loadout: loadout(), skin: JSON.parse(JSON.stringify(character.skin)), name: playerName.trim() || 'Yo' };
 }
 function open(o: GameOptions) {
   error.value = joining.value = '';
@@ -44,7 +44,7 @@ function play() {
 link.onStart = (start: MatchStart) => {
   // With the code in the address, reloading the page comes back to the match.
   history.replaceState(null, '', `${location.pathname}?room=${start.code}`);
-  open({ map: start.map, mode: start.setup.mode, ...mine(), online: { link, start } });
+  open({ map: start.map, mode: start.setup.mode, ...mine(), rules: start.setup.rules, online: { link, start } });
 };
 link.onLost = (why) => leave(why);
 

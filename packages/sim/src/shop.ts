@@ -2,7 +2,7 @@ import type { Match, Player } from './match';
 import { cleanMods, MAX_MODS, modById, modsFor, weaponWith, type Locked, type ModDef } from './mods';
 import { CRATE_PRICE, CRAZY, CRAZY_PRICE } from './crazy';
 import { CRATE, POWER, powerById } from './powers';
-import { BUILDS, MAX_TURRETS } from './turrets';
+import { BUILDS } from './turrets';
 import { isWeapon, THROWABLES, weaponById, WEAPONS, type WeaponClass } from './weapons';
 
 /**
@@ -21,12 +21,12 @@ export const MOD_PRICE = 500;
 export const CRAZY_MOD_PRICE = 1200;
 /** Ammunition for whoever carries three. */
 const AMMO_THREE = 750;
-/** Weapons one can carry, and barricades there can be. */
+/** Weapons one can carry. */
 export const CARRY = 2;
 export const carryOf = (p: Pick<Player, 'powers'>) => CARRY + (p.powers.includes('pocket') ? 1 : 0);
-export const MAX_WALLS = 8;
 const VEST = 100;
-const NADES = 4;
+/** Grenades that fit, next to those one starts with. */
+const NADES = 2;
 
 export const weaponPrice = (id: string) => (weaponById(id).crazy ? CRAZY_PRICE : BY_CLASS[weaponById(id).class]);
 export const crazyForSale = (locked?: Locked) => CRAZY.filter((w) => !locked?.has(w.id));
@@ -76,17 +76,18 @@ export function noSale(m: Match, p: Player, item: string): string | null {
     case 'armor':
       return p.armor >= VEST ? 'Al máximo' : null;
     case 'nades':
-      if (THROWABLES.every((t) => m.locked.has(t.id))) return 'No disponible';
-      return p.grenades >= NADES ? 'No caben más' : null;
+      if (!m.rules.nades || THROWABLES.every((t) => m.locked.has(t.id))) return 'No disponible';
+      return p.grenades >= NADES * m.rules.nades ? 'No caben más' : null;
     case 'spare':
       return p.spare ? 'Ya lo tienes' : null;
     case 'wall':
-      return m.walls.filter((w) => !w.kind || w.kind === 'wall').length >= MAX_WALLS ? 'Hay demasiadas' : m.wallSpot(p) ? null : 'Aquí no cabe';
+      if (!m.rules.walls) return 'No disponible';
+      return m.walls.filter((w) => !w.kind || w.kind === 'wall').length >= m.rules.walls ? 'Hay demasiadas' : m.wallSpot(p) ? null : 'Aquí no cabe';
     default: {
       if (powerById(item)) return p.powers.includes(item) ? 'Ya lo tienes' : m.locked.has(item) ? 'No disponible' : null;
       const b = BUILDS.find((x) => x.id === item);
-      if (!b) return 'No disponible';
-      return m.walls.filter((w) => w.kind && w.kind !== 'wall').length >= MAX_TURRETS ? 'Hay demasiadas' : m.wallSpot(p, b.id) ? null : 'Aquí no cabe';
+      if (!b || !m.rules.turrets) return 'No disponible';
+      return m.walls.filter((w) => w.kind && w.kind !== 'wall').length >= m.rules.turrets ? 'Hay demasiadas' : m.wallSpot(p, b.id) ? null : 'Aquí no cabe';
     }
   }
 }
@@ -97,8 +98,7 @@ export function deliver(m: Match, p: Player, item: string) {
   const id = item === 'x:crate' ? m.horde!.crate!.weapon : named;
   const { state } = m.weapon(p);
   if (item.startsWith('w:') || item === 'x:crate') {
-    const { mag, reserve } = weaponById(id);
-    const w = { id, mag, reserve };
+    const w = m.fresh(p, id);
     if (at === null && p.weapons.length < carryOf(p)) p.weapons.push(w);
     else p.weapons[at ?? p.current] = w;
     p.current = p.weapons.indexOf(w);
@@ -112,7 +112,7 @@ export function deliver(m: Match, p: Player, item: string) {
     state.mag = after.mag;
   } else if (item === 'ammo') for (const w of p.weapons) w.reserve = Math.max(w.reserve, m.reserveOf(p, w));
   else if (item === 'armor') p.armor = VEST;
-  else if (item === 'nades') p.grenades = Math.min(NADES, p.grenades + 2);
+  else if (item === 'nades') p.grenades = Math.min(NADES * m.rules.nades, p.grenades + 2);
   else if (item === 'spare') p.spare = true;
   else if (powerById(item)) {
     p.powers = [...p.powers, item];

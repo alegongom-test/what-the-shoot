@@ -5,7 +5,7 @@ import { burstAt, flame, toss } from './havoc';
 import { CRAZY } from './crazy';
 import { boostById, BOOSTS, CRATE, DROP, noBoosts, POWER, POWERS, type BoostKind, type Boosts, type Crate, type Drop } from './powers';
 import { carryOf, modsForSale, priceOf, weaponsForSale } from './shop';
-import { buildById, BUILDS, MAX_TURRETS } from './turrets';
+import { buildById, BUILDS } from './turrets';
 import type { Wall } from './walls';
 import { weaponById, type ProjectileSpec } from './weapons';
 import type { Vec3 } from './world';
@@ -26,8 +26,8 @@ export interface HordeState {
 
 /** Seconds before the first round, and between rounds. */
 export const BREAKS = { first: 12, next: 15 };
-/** Seconds one lasts on the ground, those a mate needs to help, from how close, and the health one gets up with. */
-export const DOWN = { time: 20, help: 3.5, reach: 1.8, health: 50, alone: 3 };
+/** Seconds one lasts on the ground, those a mate needs to help, from how close, and the part of its health one gets up with. */
+export const DOWN = { time: 20, help: 3.5, reach: 1.8, health: 0.5, alone: 3 };
 export const POINTS = { start: 500, late: 300, damage: 0.5, head: 30, revive: 150, round: 100, perRound: 25 };
 /** How high its hands get, from its feet: hiding on a crate isn't enough. */
 const REACH_UP = 2.2;
@@ -154,7 +154,7 @@ export class Horde {
     if (p.powers.includes('laugh')) burstAt(this.m, p, 'laugh', { x: p.x, y: p.y + 0.8, z: p.z }, POWER.laugh.radius, POWER.laugh.damage);
   }
   private getUp(p: Player, by: Player | null) {
-    Object.assign(p, { health: DOWN.health, down: 0, helped: 0, protectedFor: 1.5, sinceHurt: 0 });
+    Object.assign(p, { health: p.base * DOWN.health, down: 0, helped: 0, protectedFor: 1.5, sinceHurt: 0 });
     this.m.events.push({ type: 'up', player: p.id, by: by?.id ?? null });
   }
 
@@ -219,7 +219,7 @@ export class Horde {
       m.buy(p, 'x:crate');
     }
     const turrets = m.walls.filter((w) => w.kind && w.kind !== 'wall');
-    if (state.phase !== 'break' || p.points < 3000 || turrets.length >= MAX_TURRETS || turrets.some((w) => w.owner === p.id) || this.rnd > 0.3) return;
+    if (state.phase !== 'break' || p.points < 3000 || turrets.length >= m.rules.turrets || turrets.some((w) => w.owner === p.id) || this.rnd > 0.3) return;
     const kinds = BUILDS.filter((b) => b.id !== 'wall' && b.price + 1000 < p.points);
     if (kinds.length) m.buy(p, kinds[Math.floor(this.rnd * kinds.length)]!.id);
   }

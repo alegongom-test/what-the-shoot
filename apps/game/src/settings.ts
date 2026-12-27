@@ -1,5 +1,5 @@
 import { DEFAULT_SKIN, isTouch, parseSkin, type CharacterSkin, type QualityId } from '@wts/render';
-import { cleanMods, DEFAULT_STREAKS, isWeapon, STREAK_LEVELS, streakById, throwableById, weaponById, type BotLevel, type Loadout, type ModeId } from '@wts/sim';
+import { cleanMods, cleanRules, DEFAULT_STREAKS, isWeapon, STREAK_LEVELS, streakById, throwableById, weaponById, type BotLevel, type Loadout, type ModeId, type RuleChanges } from '@wts/sim';
 import { reactive, watch } from 'vue';
 import { DEFAULT_KEYS, parseBindings, type Bindings } from './engine/bindings';
 import { DEFAULT_PAD, parsePad, type PadSettings } from './engine/gamepad';
@@ -49,6 +49,8 @@ export interface Settings {
   open: boolean;
   /** Online: people needed to start. */
   min: number;
+  /** What's different from usual in the matches one starts. */
+  rules: RuleChanges;
   keys: Bindings;
   pad: PadSettings;
   touchLayout: TouchLayout;
@@ -88,6 +90,7 @@ const DEFAULTS: Settings = {
   coop: false,
   open: true,
   min: 2,
+  rules: {},
   keys: DEFAULT_KEYS,
   pad: DEFAULT_PAD,
   touchLayout: DEFAULT_LAYOUT,
@@ -128,6 +131,7 @@ function load(): Settings {
   const mods = (saved.mods && typeof saved.mods === 'object' ? saved.mods : {}) as Record<string, unknown>;
   out.mods = Object.fromEntries(Object.entries(mods).filter(([k, v]) => isWeapon(k) && Array.isArray(v)).map(([k, v]) => [k, [...cleanMods(k, v as unknown[])]]));
   if (!['any', 'hunter', 'prop'].includes(out.role)) out.role = DEFAULTS.role;
+  out.rules = cleanRules(saved.rules);
   if (!throwableById(out.throwable)) out.throwable = DEFAULTS.throwable;
   const streaks = Array.isArray(saved.streaks) ? saved.streaks : [];
   out.streaks = STREAK_LEVELS.map((l, i) => streaks.find((s) => streakById(s)?.level === l) ?? DEFAULT_STREAKS[i]!);

@@ -1,6 +1,6 @@
 import { BUILTIN_MAPS, GameMap, type Team } from '@wts/maps';
 import type { CharacterSkin } from '@wts/render/skin';
-import { checkMap, heard, hidersFit, isHunter, Match, modeById, packLift, prepareMap, TICK, type GameEvent, type Loadout, type PreparedMap } from '@wts/sim';
+import { checkMap, describeRules, heard, hidersFit, isHunter, Match, modeById, packLift, prepareMap, TICK, type GameEvent, type Loadout, type PreparedMap } from '@wts/sim';
 import { botProfiles } from './profiles';
 import {
   ClientMessage, packFoe, packGadget, packOwn, packPlayer, packProjectile, PROTOCOL, readInput, secretRow, SNAPSHOT_EVERY, tidy, type MatchStart, type RoomSetup, type RosterEntry, type ServerMessage,
@@ -82,7 +82,7 @@ export class Room {
     const prepared = prepareMap(this.source);
     this.map = prepared.map;
     this.seed = Math.floor(Math.random() * 2 ** 31);
-    this.match = new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, been: this.been });
+    this.match = new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, rules: this.setup.rules, been: this.been });
     this.hall = this.walkable(prepared);
     this.bots.clear();
     this.panes.clear();
@@ -101,7 +101,7 @@ export class Room {
   }
 
   // ---------- before the match ----------
-  private walkable = (prepared: PreparedMap) => new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, calm: true });
+  private walkable = (prepared: PreparedMap) => new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, rules: this.setup.rules, calm: true });
   /** Where people are now. */
   private get live() {
     return this.hall ?? this.match;
@@ -429,7 +429,7 @@ export class Lobby {
       if (m.t === 'ping') return send({ t: 'pong', c: m.c });
       if (m.t === 'rooms') {
         const list = [...this.rooms.values()].filter((r) => r.setup.open && r.members.size > 0 && r.members.size < r.max);
-        return send({ t: 'rooms', list: list.slice(0, 30).map((r) => ({ code: r.code, map: r.match.prepared.map.name, mode: r.setup.mode, people: r.members.size, waiting: r.waiting })) });
+        return send({ t: 'rooms', list: list.slice(0, 30).map((r) => ({ code: r.code, map: r.match.prepared.map.name, mode: r.setup.mode, people: r.members.size, waiting: r.waiting, rules: describeRules(r.setup.rules, r.match.mode) })) });
       }
       if (!me) return error('Falta presentarse.');
       switch (m.t) {
