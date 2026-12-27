@@ -1,7 +1,7 @@
 import { foeById } from './foes';
-import { chestAt, eyeAt, type Gadget, type GameEvent, type Match, type Player, type Projectile } from './match';
+import { chestAt, eyeAt, rayBody, type Gadget, type GameEvent, type Match, type Player, type Projectile } from './match';
 import { hops } from './turrets';
-import type { WeaponDef } from './weapons';
+import { weaponById, type ProjectileSpec, type WeaponDef } from './weapons';
 import type { Vec3 } from './world';
 
 /** What the crazy weapons do: at the moment of the shot, and what they leave going on. */
@@ -36,6 +36,9 @@ export function chill(m: Match, q: Player, much: number, time: number) {
   m.events.push({ type: 'freeze', at: chestAt(q) });
 }
 
+/** How small they get, and what's left then of their speed and their blows. Blows to them count for more. */
+export const SHRUNK = { size: 0.42, boss: 0.8, speed: 0.7, force: 0.4, frail: 2.2 };
+
 /** Whoever is inside the cone and in sight, closest first. */
 function inCone(m: Match, p: Player, from: Vec3, aim: Vec3, reach: number, cone: number) {
   const view = p.queue ? p.input.view : undefined;
@@ -68,22 +71,70 @@ export function unleash(m: Match, p: Player, def: WeaponDef, aim: Vec3): Traces 
     if (chain.length) traces = chain.map((q) => ({ to: chestAt(q), n: null, surface: 'body' as const }));
     hit = chain.map((q) => ({ q, at: chestAt(q), l: 0, dir: aim, off: 0 }));
   }
+  if (c.kind === 'shrink') {
+    hit = [...hit].sort((a, b) => a.off - b.off).slice(0, 1);
+    if (hit.length) traces = [{ to: hit[0]!.at, n: null, surface: 'body' }];
+  }
+  if (c.kind === 'pierce') return pierce(m, p, def, from, aim);
   if (m.replica) return traces;
+  if (c.kind === 'slots') roll(m, p, def, hit, from);
   hit.forEach(({ q, at, l, dir }, n) => {
     const f = q.foe;
-    if (!f) return;
+    if (!f || c.kind === 'slots') return;
     const plan = Math.hypot(dir.x, dir.z) || 1;
     const flat = { x: dir.x / plan, y: 0, z: dir.z / plan };
     if (c.kind === 'fire') Object.assign(q, { burn: Math.max(q.burn, c.time), harmBy: p.id });
     if (c.kind === 'arc') f.cold = Math.max(f.cold, 0.5);
     if (c.kind === 'wind') toss(q, flat, c.power * (1 - (0.4 * l) / c.reach), 4.5, p, c.time);
     if (c.kind === 'lift' && !isBoss(q) && !isEgg(q) && f.float <= 0) Object.assign(f, { float: c.time, tossedBy: p.id });
-    m.damage(p, q, def.damage * (c.kind === 'arc' ? 0.85 ** n : 1 - (0.4 * l) / c.reach) * (c.kind === 'lift' && isBoss(q) ? 4 : 1), def.id, false, at, dir, true);
+    m.damage(p, q, def.damage * (c.kind === 'arc' ? 0.85 ** n : 1 - (0.4 * l) / c.reach) * ((c.kind === 'lift' || c.kind === 'shrink') && isBoss(q) ? 4 : 1), def.id, false, at, dir, true);
+    if (c.kind === 'shrink' && q.alive && !isEgg(q)) f.shrunk = c.time;
     if (c.kind === 'ice' && q.alive) chill(m, q, c.power, c.time);
     m.taint(p, q);
   });
   // Now and then the fire stays on the floor.
   if (c.kind === 'fire' && m.rng.next() < 0.12) flame(m, p, def.id, to, 4);
+  return traces;
+}
+
+/** What the slot machine may give: how often, how much harder it hits, and points. The order is that of the event. */
+export const ROLLS = [
+  { chance: 0.46, times: 1, points: 0 },
+  { chance: 0.3, times: 2, points: 0 },
+  { chance: 0.17, times: 3, points: 0 },
+  { chance: 0.07, times: 12, points: 300 },
+];
+function roll(m: Match, p: Player, def: WeaponDef, hit: ReturnType<typeof inCone>, from: Vec3) {
+  let r = m.rng.next();
+  const k = Math.max(0, ROLLS.findIndex((x) => (r -= x.chance) <= 0));
+  const { times, points } = ROLLS[k]!;
+  m.events.push({ type: 'slots', player: p.id, at: from, roll: k });
+  // The prize doesn't come for shooting at the sky.
+  if (points && hit.length) m.brain?.earn(p, points);
+  for (const { q, at, l, dir } of hit) {
+    if (times === 3 && !isBoss(q)) q.foe!.dance = Math.max(q.foe!.dance, def.crazy!.time);
+    m.damage(p, q, def.damage * (isBoss(q) ? Math.min(4, times) : times) * (1 - (0.6 * l) / def.crazy!.reach), def.id, false, at, dir, true);
+    m.taint(p, q);
+  }
+}
+
+/** Straight through walls and bodies, harder after each one. */
+function pierce(m: Match, p: Player, def: WeaponDef, from: Vec3, aim: Vec3): Traces {
+  const c = def.crazy!;
+  const view = p.queue ? p.input.view : undefined;
+  const hits = m.players
+    .filter((q) => q.alive && m.enemies(p, q))
+    .map((q) => ({ q, h: rayBody(from, aim, view === undefined ? q : m.seenAt(q, view), c.reach) }))
+    .filter((x) => x.h)
+    .sort((a, b) => a.h!.t - b.h!.t);
+  const on = (t: number) => ({ x: from.x + aim.x * t, y: from.y + aim.y * t, z: from.z + aim.z * t });
+  const traces: Traces = [...hits.map(({ h }) => ({ to: on(h!.t), n: null, surface: 'body' as const })), { to: on(c.reach), n: null, surface: null }];
+  if (m.replica) return traces;
+  hits.forEach(({ q, h }, n) => {
+    const head = h!.part === 'head';
+    m.damage(p, q, def.damage * (1 + c.power * n) * (head ? def.headshot : 1), def.id, head, on(h!.t), aim);
+    m.taint(p, q);
+  });
   return traces;
 }
 
@@ -101,14 +152,28 @@ function begin(m: Match, kind: Gadget['kind'], owner: string, weapon: string, at
   m.gadgets.push({ id: m.newId(), kind, owner, weapon, spec, x: at.x, y: at.y, z: at.z, yaw: 0, health: 1, left, wait: 0, think: 0, target: null, path: [] });
 }
 
+export const PETARDO: ProjectileSpec = { speed: 9, gravity: 0, radius: 2, damage: 62, life: 2.6, homing: 12, safe: true };
+/** Off they go, up and all around, each one after somebody else while there are enough. */
+function swarm(m: Match, r: Projectile, owner: Player | null, spec: ProjectileSpec) {
+  m.explode({ ...r, spec }, owner);
+  const near = m.players.filter((q) => q.foe && q.alive && gap(q, r) < 22).sort((a, b) => gap(a, r) - gap(b, r));
+  const n = weaponById('traca').crazy!.power;
+  const y = Math.min(m.world.ceilingHeight(r.x, r.z, r.y) - 0.2, r.y + 0.3);
+  for (let i = 0; i < n; i++) {
+    const a = ((i + m.rng.next() * 0.6) / n) * Math.PI * 2;
+    m.projectiles.push({ id: m.newId(), owner: r.owner, weapon: 'petardo', spec: PETARDO, x: r.x, y, z: r.z, vx: Math.cos(a) * 5, vy: 2, vz: Math.sin(a) * 5, age: -0.08 * m.rng.next(), target: near.length ? near[i % near.length]!.id : null });
+  }
+}
+
 /** Something thrown has got where it was going, and something begins there. */
 export function land(m: Match, r: Projectile, owner: Player | null) {
   const { land: kind, ...spec } = r.spec;
-  const time = { hole: 3, hen: 8, disco: 6 }[kind!];
+  if (!kind || kind === 'swarm') return swarm(m, r, owner, spec);
+  const time = { hole: 3, hen: 8, disco: 6 }[kind];
   const floor = m.world.groundHeight(r.x, r.z, r.y + 0.3);
   const roof = m.world.ceilingHeight(r.x, r.z, r.y) - 0.5;
   const y = kind === 'hen' ? floor : Math.min(roof, Math.max(r.y, floor + (kind === 'hole' ? 1.3 : 2)));
-  begin(m, kind!, owner?.id ?? r.owner, r.weapon, { x: r.x, y, z: r.z }, time, spec);
+  begin(m, kind, owner?.id ?? r.owner, r.weapon, { x: r.x, y, z: r.z }, time, spec);
   m.events.push({ type: 'land', player: '', at: { x: r.x, y, z: r.z }, what: kind });
 }
 

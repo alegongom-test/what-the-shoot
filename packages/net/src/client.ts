@@ -177,6 +177,7 @@ export class OnlineMatch {
       case 'blow':
       case 'cramped':
       case 'dare':
+      case 'slots':
       case 'whistle':
       case 'toll':
         return e.player === id;

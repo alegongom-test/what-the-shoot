@@ -88,6 +88,8 @@ export interface FoeState {
   dance: number;
   float: number;
   toss: number;
+  /** Seconds left as small as a doll. */
+  shrunk: number;
   /** Who sent it flying: the fall is theirs. */
   tossedBy: string | null;
 }

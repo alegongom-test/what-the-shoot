@@ -4,7 +4,7 @@ import type { WeaponDef } from './weapons';
  * The crazy weapons: only against the undead, and only bought there. Each one does something no
  * other does; `CrazyDef` is what that something needs to know. What they do is in havoc.ts.
  */
-export type CrazyKind = 'fire' | 'ice' | 'arc' | 'lift' | 'wind' | 'hole' | 'hen' | 'disco';
+export type CrazyKind = 'fire' | 'ice' | 'arc' | 'lift' | 'wind' | 'hole' | 'hen' | 'disco' | 'shrink' | 'slots' | 'pierce' | 'swarm';
 
 export interface CrazyDef {
   kind: CrazyKind;
@@ -62,6 +62,27 @@ export const CRAZY: WeaponDef[] = [
     auto: false, rate: 1, damage: 0, mag: 1, reserve: 8, reload: 2.2,
     spread: 1 * D, adsSpread: 0.4 * D, recoil: [2 * D, 0.5 * D], zoom: 1.2, adsTime: 0.26, mobility: 0.95, crazy: { kind: 'disco', reach: 0, cone: 0, time: 6, power: 1 },
     projectile: { speed: 15, gravity: 11, radius: 6.5, damage: 110, life: 4, land: 'disco', safe: true },
+  },
+  {
+    ...base, slot: 'secondary', id: 'pulgarcito', name: 'Pulgarcito', class: 'pistol', description: 'Los encoge. De ese tamaño apenas pegan, cualquier cosa los mata… y se pisan.',
+    auto: false, rate: 2.6, damage: 10, mag: 8, reserve: 56, reload: 1.6,
+    spread: 1.5 * D, adsSpread: 0.6 * D, recoil: [1.4 * D, 0.5 * D], zoom: 1.3, adsTime: 0.16, mobility: 1.04, crazy: { kind: 'shrink', reach: 24, cone: 4 * D, time: 8, power: 0.42 },
+  },
+  {
+    ...base, id: 'tragaperras', name: 'Tragaperras', class: 'shotgun', description: 'Cada disparo es una tirada: doble, triple con baile… o el premio gordo.',
+    auto: false, rate: 1.5, damage: 95, mag: 5, reserve: 40, reload: 2.3,
+    spread: 7 * D, adsSpread: 5 * D, recoil: [3.4 * D, 0.9 * D], zoom: 1.12, adsTime: 0.2, mobility: 0.98, crazy: { kind: 'slots', reach: 13, cone: 11 * D, time: 3, power: 1 },
+  },
+  {
+    ...base, headshot: 2, id: 'aguja', name: 'Ensartador', class: 'sniper', description: 'Una aguja al rojo que atraviesa paredes y a todos los que pille en fila. Cada uno le da más fuerza.',
+    auto: false, rate: 0.85, damage: 210, mag: 4, reserve: 32, reload: 2.7,
+    spread: 5 * D, adsSpread: 0.02 * D, recoil: [4 * D, 0.6 * D], zoom: 3, adsTime: 0.3, scope: true, mobility: 0.92, crazy: { kind: 'pierce', reach: 90, cone: 0, time: 0, power: 0.35 },
+  },
+  {
+    ...base, id: 'traca', name: 'Traca', class: 'launcher', description: 'Un cohete que al reventar suelta siete petardos, y cada uno busca a quién.',
+    auto: false, rate: 1, damage: 0, mag: 2, reserve: 14, reload: 2.5,
+    spread: 1 * D, adsSpread: 0.3 * D, recoil: [3.2 * D, 0.7 * D], zoom: 1.3, adsTime: 0.27, mobility: 0.91, crazy: { kind: 'swarm', reach: 0, cone: 0, time: 0, power: 7 },
+    projectile: { speed: 26, gravity: 2, radius: 3.2, damage: 110, life: 3, land: 'swarm', safe: true },
   },
 ];
 export const CRAZY_PRICE = 5000;

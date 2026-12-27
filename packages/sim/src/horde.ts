@@ -1,7 +1,7 @@
 import { ACTS, BURST, FOES, foeById, ROCK, roundPlan, SLAM, SPIT, type FoeAct, type FoeKind, type FoeState } from './foes';
 import { FlowField } from './flow';
 import { chestAt, eyeAt, idleInput, type Match, type Player } from './match';
-import { burstAt, flame, toss } from './havoc';
+import { burstAt, flame, toss, SHRUNK } from './havoc';
 import { CRAZY } from './crazy';
 import { boostById, BOOSTS, CRATE, DROP, noBoosts, POWER, POWERS, type BoostKind, type Boosts, type Crate, type Drop } from './powers';
 import { carryOf, modsForSale, priceOf, weaponsForSale } from './shop';
@@ -303,13 +303,24 @@ export class Horde {
   boom(w: Wall) {
     burstAt(this.m, this.m.player(w.owner) ?? null, 'bait', { x: w.x, y: w.y + 0.9, z: w.z }, 4.2, buildById('bait').damage);
   }
+  /** Somebody walks over one of the small ones, and that's that. */
+  private underfoot(p: Player): boolean {
+    const q = this.m.people.find((o) => {
+      const l = flat(o, p);
+      return o.alive && o.down <= 0 && l < 0.8 && Math.abs(o.y - p.y) < 0.9 && (o.vx * (p.x - o.x) + o.vz * (p.z - o.z)) / (l || 1) > 1.5;
+    });
+    if (!q) return false;
+    this.m.events.push({ type: 'squash', at: { x: p.x, y: p.y, z: p.z } });
+    this.m.damage(q, p, 1e4, 'squash', false, chestAt(p), { x: 0, y: -1, z: 0 });
+    return !p.alive;
+  }
   /** Frozen, dancing or in the air: it can't do anything about it. */
   private helpless(p: Player, f: FoeState, dt: number): boolean {
     const boss = !!foeById(f.kind).boss;
     if (this.state.boosts.party > 0 && !boss) f.dance = Math.max(f.dance, 0.2);
     const [frozen, dance, float, tossed] = [f.frozen > 0, f.dance > 0, f.float > 0, f.toss > 0 && !p.grounded];
     f.chill = Math.max(0, f.chill - 0.25 * dt);
-    for (const k of ['frozen', 'cold', 'dance', 'float', 'toss'] as const) f[k] = Math.max(0, f[k] - dt);
+    for (const k of ['frozen', 'cold', 'dance', 'float', 'toss', 'shrunk'] as const) f[k] = Math.max(0, f[k] - dt);
     if (!frozen && !dance && !float && !tossed) return false;
     if (f.act !== 'walk') this.act(f, 'walk');
     p.input.forward = p.input.right = 0;
@@ -395,6 +406,8 @@ export class Horde {
       if ((f.hatch -= dt) <= 0) this.hatch(p);
       return;
     }
+    p.size = d.size * (f.shrunk > 0 ? SHRUNK[d.boss ? 'boss' : 'size'] : 1);
+    if (f.shrunk > 0 && !d.boss && this.underfoot(p)) return;
     if (this.helpless(p, f, dt)) return;
     // Dazzled: they don't know where to go.
     if (p.blind > 0.4 && !d.boss) {
@@ -435,7 +448,7 @@ export class Horde {
     const l = flat(p, f.to);
     if (l > 0.05) this.turn(p, yawTo(p, f.to), dt, 7);
     const hold = f.kind === 'spitter' && near < 7 && near > d.reach && this.clear(p, target!) ? 0 : 1;
-    f.speed = d.speed * f.pace * (near < d.reach * 0.6 ? 0 : hold);
+    f.speed = d.speed * f.pace * (near < d.reach * 0.6 ? 0 : hold) * (f.shrunk > 0 ? SHRUNK.speed : 1);
     if (l > 0.12 && f.speed > 0) {
       // Straight to the point, whatever way it's still facing.
       const off = wrap(yawTo(p, f.to) - p.yaw);
@@ -630,7 +643,7 @@ export class Horde {
     const dir = { x: (t.x - p.x) / l, y: 0, z: (t.z - p.z) / l };
     t.vx += dir.x * push;
     t.vz += dir.z * push;
-    this.m.damage(p, t, damage, weapon, false, chestAt(t), dir);
+    this.m.damage(p, t, damage * (p.foe!.shrunk > 0 ? SHRUNK.force : 1), weapon, false, chestAt(t), dir);
     if (t.powers.includes('thorns') && !t.decoyOf) {
       this.m.events.push({ type: 'arc', from: chestAt(t), to: [chestAt(p)] });
       toss(p, { x: -dir.x, y: 0, z: -dir.z }, 9, 3.5, t, 0.8);
@@ -675,6 +688,7 @@ export class Horde {
     // Ice breaks easily, unless it's more ice.
     if (f.frozen > 0 && weapon !== 'ventisca') return amount * 2.2;
     if (f.act === 'stunned') return amount * 1.6;
+    if (f.shrunk > 0) return amount * (foeById(f.kind).boss ? 1.3 : SHRUNK.frail);
     if (f.kind !== 'armored' || head || weapon === 'burn' || weapon === 'poison') return amount;
     if (blast) return amount * 0.7;
     // Plates only in front.

@@ -42,11 +42,11 @@ const kill = (m: Match, by: Player, v: Player, weapon = 'rifle') => {
 };
 
 describe('weapons', () => {
-  it('there are 22, as many of each kind as planned, and the ladder is still the same', () => {
+  it('there are 36, as many of each kind as planned, and the ladder is still the same', () => {
     const n = (k: string) => WEAPONS.filter((w) => w.class === k).length;
-    expect(WEAPONS).toHaveLength(22);
-    expect(new Set(WEAPONS.map((w) => w.id)).size).toBe(22);
-    expect([n('smg'), n('rifle'), n('pistol'), n('sniper'), n('shotgun')]).toEqual([4, 4, 4, 3, 3]);
+    expect(WEAPONS).toHaveLength(36);
+    expect(new Set(WEAPONS.map((w) => w.id)).size).toBe(36);
+    expect([n('smg'), n('rifle'), n('pistol'), n('sniper'), n('shotgun'), n('launcher'), n('lmg')]).toEqual([6, 6, 6, 5, 5, 5, 3]);
     expect(LADDER).toHaveLength(9);
   });
 

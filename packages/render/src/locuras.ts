@@ -186,10 +186,106 @@ export const MAD: Record<string, Design> = {
       return { muzzle: v(0, 0.06, -0.47), left: v(0, 0.012, -0.21), leftHold: 'under', sight: v(0, 0.15, 0.2), stance: 'shoulder', length: 0.76 };
     },
   },
+  // A bathroom bottle with a cork: "drink me".
+  pulgarcito: {
+    color: '#3f8f5a',
+    build: (g) => {
+      g.grip('wood', 0.028, 0.095);
+      g.side('paint', [[0.05, 0.028], [0.05, 0.07], [0.03, 0.084], [-0.09, 0.084], [-0.1, 0.03]], 0.034, 0, 0.007);
+      g.mag(() => {
+        g.put('gloss', new SphereGeometry(0.034, 18, 12).scale(1, 1.1, 1), [0, 0.116, -0.01], [0, 0, 0], '#ff7ad0');
+        g.put('gloss', cyl(0.013, 0.015, 0.03, 12), [0, 0.158, -0.01], [0, 0, 0], '#ffc2ea').put('wood', cyl(0.014, 0.012, 0.018, 10), [0, 0.176, -0.01]);
+      });
+      // The barrel gets smaller and smaller.
+      [0.03, 0.024, 0.0185, 0.0135].forEach((r, i) => g.tube(i % 2 ? 'accent' : 'paint', 0.058, -0.095 - i * 0.032, -0.128 - i * 0.032, r, r * 0.92, 0, 18));
+      ball(g, [0, 0.058, -0.232], 0.012, '#ff7ad0');
+      for (const s of [-1, 1]) ring(g, 0.058, -0.03, 0.013, 0.003, '#ffd23e', s * 0.0185);
+      return { muzzle: v(0, 0.058, -0.245), left: v(-0.012, -0.012, 0.004), leftHold: 'fist', sight: v(0, 0.195, 0.36), stance: 'pistol', length: 0.32 };
+    },
+  },
+  // Three reels, a lever, and lights all around.
+  tragaperras: {
+    color: '#b3202e',
+    build: (g) => {
+      g.grip();
+      g.side('paint', [[0.1, 0.015], [0.1, 0.12], [0.08, 0.14], [-0.14, 0.14], [-0.17, 0.11], [-0.17, 0.015]], 0.1, 0, 0.012);
+      stock(g);
+      g.box('accent', [0, 0.08, 0.103], [0.088, 0.075, 0.006], [0, 0, 0], 0.002).parts[g.parts.length - 1]!.chunk.color!.set('#f0c541');
+      g.mag(() => {
+        [-0.025, 0, 0.025].forEach((x, i) => {
+          g.put('paint', cyl(0.028, 0.028, 0.021, 18), [x, 0.08, 0.088], [0, 0, Math.PI / 2], '#fbf6e8');
+          g.put('accent', new SphereGeometry(0.0075, 10, 8), [x, 0.08, 0.116], [0, 0, 0], ['#d8322a', '#f2a02c', '#3aa655'][i]);
+        });
+      });
+      // The lever, on the right.
+      g.stick('steel', [0.056, 0.05, -0.02], [0.084, 0.15, 0.0], 0.005);
+      ball(g, [0.086, 0.158, 0.002], 0.016, '#ff3b30');
+      for (const x of [-0.052, 0.052]) for (let i = 0; i < 5; i++) ball(g, [x, 0.116, 0.07 - i * 0.05], 0.0075, i % 2 ? '#ffe24a' : '#fff6d0');
+      for (const x of [-0.027, 0.027]) {
+        g.tube('steel', 0.07, -0.16, -0.42, 0.024, 0.024, x, 18);
+        g.tube('accent', 0.07, -0.4, -0.43, 0.029, 0.031, x, 18);
+        g.tube('black', 0.07, -0.4302, -0.4312, 0.021, 0.021, x);
+      }
+      g.box('wood', [0, 0.04, -0.27], [0.08, 0.03, 0.14], [0, 0, 0], 0.01);
+      g.box('accent', [0, 0.155, -0.03], [0.07, 0.03, 0.1], [0, 0, 0], 0.008).parts[g.parts.length - 1]!.chunk.color!.set('#f0c541');
+      return { muzzle: v(0, 0.07, -0.435), left: v(0, 0.018, -0.27), leftHold: 'under', sight: v(0, 0.19, 0.2), stance: 'shoulder', length: 0.72 };
+    },
+  },
+  // Half crossbow, half knitting.
+  aguja: {
+    color: '#d9d2c4',
+    build: (g) => {
+      g.grip('wood', 0.016, 0.1);
+      g.side('paint', [[0.1, 0.018], [0.1, 0.08], [-0.24, 0.074], [-0.26, 0.05], [-0.22, 0.018]], 0.046, 0, 0.008);
+      stock(g, 'wood');
+      for (const x of [-0.024, 0.024]) g.stick('steel', [x, 0.07, -0.24], [x, 0.064, -0.72], 0.0065);
+      for (let i = 0; i < 5; i++) g.box('black', [0, 0.066, -0.32 - i * 0.09], [0.06, 0.02, 0.014], [0, 0, 0], 0.003);
+      // The needle, already red hot.
+      g.mag(() => {
+        g.tube('accent', 0.076, -0.05, -0.8, 0.0055, 0.0055, 0, 10);
+        g.parts[g.parts.length - 1]!.chunk.color!.set('#ff5a2a');
+        g.put('accent', new ConeGeometry(0.0085, 0.07, 10), [0, 0.076, -0.83], [-Math.PI / 2, 0, 0], '#ffd27a');
+        g.put('accent', new TorusGeometry(0.011, 0.0035, 8, 16).scale(0.6, 1, 1), [0, 0.076, -0.035], [0, Math.PI / 2, 0], '#ff5a2a');
+      });
+      // A ball of wool, because why not.
+      for (const [t, a] of [[0, 0], [0.8, 0.5], [1.7, 1], [2.5, 1.6]] as const) g.put('wood', new TorusGeometry(0.026, 0.011, 8, 18), [-0.045, 0.02, -0.15], [t, a, 0], '#c0407a');
+      g.put('wood', new SphereGeometry(0.03, 12, 10), [-0.045, 0.02, -0.15], [0, 0, 0], '#d85a92');
+      g.scope(0.138, 0.06, -0.17, 0.018);
+      return { muzzle: v(0, 0.076, -0.87), left: v(0, 0.012, -0.3), leftHold: 'under', sight: v(0, 0.138, 0.2), stance: 'shoulder', length: 1.15 };
+    },
+  },
+  // A street party rolled up in a tube.
+  traca: {
+    color: '#2f6fd0',
+    build: (g) => {
+      g.grip('black', 0.0, 0.1);
+      g.tube('paint', 0.075, 0.22, -0.4, 0.058, 0.058, 0, 24);
+      ['#ff4f5e', '#ffd23e', '#ff4f5e', '#ffd23e', '#ff4f5e'].forEach((c, i) => {
+        g.tube('accent', 0.075, 0.16 - i * 0.12, 0.13 - i * 0.12, 0.0595, 0.0595, 0, 24);
+        g.parts[g.parts.length - 1]!.chunk.color!.set(c);
+      });
+      g.tube('black', 0.075, 0.22, 0.25, 0.06, 0.075, 0, 24);
+      g.tube('black', 0.075, -0.4, -0.42, 0.066, 0.066, 0, 24);
+      g.mag(() => {
+        g.tube('accent', 0.075, -0.36, -0.44, 0.042, 0.042, 0, 18);
+        g.parts[g.parts.length - 1]!.chunk.color!.set('#ff4f5e');
+        g.put('accent', new ConeGeometry(0.05, 0.08, 18), [0, 0.075, -0.48], [-Math.PI / 2, 0, 0], '#ffd23e');
+      });
+      // A string of bangers hanging below.
+      for (let i = 0; i < 7; i++) g.put('accent', cyl(0.0085, 0.0085, 0.036, 10), [0.062 + (i % 2) * 0.012, 0.03 - (i % 2) * 0.012, 0.13 - i * 0.055], [0.3, 0, (i % 2 ? 1 : -1) * 0.5], i % 2 ? '#d8322a' : '#e8772e');
+      g.stick('wood', [0.066, 0.045, 0.16], [0.066, 0.045, -0.23], 0.003);
+      g.side('black', [[-0.13, 0.022], [-0.165, 0.022], [-0.175, -0.066], [-0.142, -0.07]], 0.03);
+      g.box('black', [0, 0.15, -0.06], [0.012, 0.03, 0.03]);
+      return { muzzle: v(0, 0.075, -0.5), left: v(0, -0.026, -0.152), leftHold: 'fist', sight: v(0, 0.182, 0.2), stance: 'shoulder', length: 0.76 };
+    },
+  },
   // What flies, and what stays there.
   hen: { color: '#f6f1e4', build: (g) => (hen(g, [0, 0.2, 0], 1), [-1, 1].forEach((s) => g.stick('accent', [s * 0.04, 0.1, 0], [s * 0.045, 0.0, -0.01], 0.008)), small) },
   disco: { color: '#e8eef5', build: (g) => (g.put('steel', new IcosahedronGeometry(0.17, 3), [0, 0, 0], [0, 0, 0], '#eef4fb'), g.put('black', cyl(0.02, 0.02, 0.06, 10), [0, 0.18, 0]), small) },
   void: { color: '#08060c', build: (g) => (ball(g, [0, 0, 0], 0.13, '#08060c'), ring(g, 0, 0, 0.19, 0.01, '#c08bff'), small) },
+  firework: { color: '#ff4f5e', build: (g) => (g.tube('paint', 0, 0.12, -0.1, 0.045, 0.045, 0, 16), g.put('accent', new ConeGeometry(0.056, 0.1, 16), [0, 0, -0.15], [-Math.PI / 2, 0, 0], '#ffd23e'), g.stick('wood', [0.045, 0, 0.0], [0.045, 0, 0.4], 0.006), small) },
+  banger: { color: '#d8322a', build: (g) => (g.tube('paint', 0, 0.06, -0.06, 0.024, 0.024, 0, 12), g.tube('accent', 0, 0.02, -0.0, 0.0255, 0.0255, 0, 12), g.stick('steel', [0, 0, 0.06], [0.01, 0.012, 0.1], 0.004), small) },
+  dart: { color: '#d0d5d8', build: (g) => { g.tube('paint', 0, 0.12, -0.1, 0.021, 0.021, 0, 14).put('accent', new ConeGeometry(0.021, 0.06, 14), [0, 0, -0.13], [-Math.PI / 2, 0, 0]); for (const a of [0, Math.PI / 2]) g.box('black', [0, 0, 0.1], [0.09, 0.004, 0.04], [0, 0, a], 0.001); return small; } },
 };
 
 /** The attachments of the crazy weapons, that stick out so that everybody sees them. */

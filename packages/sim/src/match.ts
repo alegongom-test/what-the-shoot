@@ -4,7 +4,7 @@ import { Chat } from './chat';
 import { foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
 import { Horde, POINTS, type HordeState } from './horde';
 import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, tollOf, type Form, type HuntState } from './props';
-import { land, stepHavoc, touched, unleash } from './havoc';
+import { land, PETARDO, stepHavoc, touched, unleash } from './havoc';
 import { type BoostKind, fullHealth, noBoosts, POWER, useOf } from './powers';
 import { deliver, noSale, priceOf } from './shop';
 import { buildById, stepTurrets, turretSpec } from './turrets';
@@ -264,7 +264,9 @@ export type GameEvent =
   | { type: 'bought'; player: string; item: string }
   | { type: 'sold'; player: string; points: number }
   /** One freezes, one hits a wall flying, somebody stomps, a turret fires a missile, a crate comes. */
-  | { type: 'freeze' | 'crash' | 'stomp' | 'pop' | 'crate'; at: Vec3 }
+  | { type: 'freeze' | 'crash' | 'stomp' | 'squash' | 'pop' | 'crate'; at: Vec3 }
+  /** What came out of a shot of the slot machine, 0…3. */
+  | { type: 'slots'; player: string; at: Vec3; roll: number }
   /** Something for everybody falls, or somebody takes it. */
   | { type: 'drop'; kind: BoostKind; at: Vec3 }
   | { type: 'boost'; kind: BoostKind; player: string }
@@ -311,7 +313,7 @@ const DECOYS = 3;
 const BY_REWARD = new Set(['drone', 'storm', 'burn', 'poison', 'chaos', 'turret-gun', 'turret-rocket', 'turret-tesla', 'bait']);
 
 /** How whatever flies under that name behaves. */
-export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : (turretSpec(id) ?? throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
+export const projectileSpec = (id: string): ProjectileSpec => (id === 'storm' ? STORM : id === 'spit' ? SPIT : id === 'rock' ? ROCK : id === 'petardo' ? PETARDO : (turretSpec(id) ?? throwableById(id)?.spec ?? (isWeapon(id) ? weaponById(id).projectile : undefined) ?? GRENADE_SPEC));
 
 const tall = (crouch: number) => HEIGHT.stand + (HEIGHT.crouch - HEIGHT.stand) * crouch;
 export const heightOf = (p: { crouch: number; size?: number; form?: Form | null }) => p.form?.thing.h ?? tall(p.crouch) * (p.size ?? 1);
@@ -479,7 +481,7 @@ export class Match {
     const p = this.create(id, d.name, null, { primary: 'rifle', secondary: 'pistol' });
     p.foe = {
       kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, from: { x: 0, z: 0 },
-      best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, tossedBy: null,
+      best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, shrunk: 0, tossedBy: null,
     };
     Object.assign(p, { alive: true, size: d.size, health: d.health });
     p.weapons = [this.fresh(p, 'pistol')];
