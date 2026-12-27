@@ -571,7 +571,7 @@ function house(): PlanContent {
       { c: 'sofa', at: [2.9, 7.6], face: 'W' },
       { c: 'coffee-table', at: [1.7, 7.6], face: 'W' },
       { c: 'rug', at: [1.8, 7.6], face: 'W' },
-      { c: 'armchair', at: [1.7, 5.5], face: 'N' },
+      { c: 'armchair', at: [2.6, 5.5], face: 'N' },
       { c: 'dining-table', at: [5, 6.6] },
       { c: 'chair', at: [4.6, 7.4] },
       { c: 'chair', at: [5.4, 7.4] },

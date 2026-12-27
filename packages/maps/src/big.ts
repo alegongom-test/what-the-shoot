@@ -344,7 +344,8 @@ function freighter(): PlanContent {
       { c: 'bench', at: [4.6, 10.8] },
       { c: 'fridge', at: [6.6, 6.5], wall: true },
       // Deck: containers to hide behind, and to climb with the crates.
-      { c: 'container', at: [17.6, 16.2], face: 'E', color: '#b5482f' },
+      // (This one stands well away from the bridge's doors.)
+      { c: 'container', at: [18.6, 14.4], color: '#b5482f' },
       { c: 'container', at: [29.4, 8], face: 'E', color: '#2f6f8f' },
       { c: 'container', at: [30, 13.6], face: 'E', color: '#3f7f4a' },
       { c: 'container', at: [30, 16.6], face: 'E', color: '#c9992e' },
@@ -355,7 +356,7 @@ function freighter(): PlanContent {
       { c: 'crate', at: [41.4, 10.6] },
       { c: 'crate-small', at: [41.4, 11.7] },
       { c: 'pipes', at: [38, 16.8] },
-      { c: 'pallet-goods', at: [18.6, 11.6] },
+      { c: 'pallet-goods', at: [20.9, 10.4] },
       { c: 'pallet-goods', at: [47, 9] },
       { c: 'military-crate', at: [25, 16.8] },
       { c: 'sandbags', at: [53.6, 10.4] },

@@ -29,6 +29,29 @@ describe.each(BUILTIN_MAPS.map((m) => [m.id, m] as const))('map %s', (_id, def) 
     expect(world.boxes.length).toBeGreaterThan(5);
   });
 
+  it('nothing stands in the way of a door', () => {
+    const { nav } = prepared!;
+    const shut: string[] = [];
+    for (const { info, content } of allLevelViews(map.plan)) {
+      const y = levelElevation(map.plan, info.id);
+      const nodes = new Map(content.walls.nodes.map((n) => [n.id, n.p] as const));
+      for (const o of content.openings) {
+        const e = content.walls.edges.find((w) => w.id === o.edgeId)!;
+        if (o.kind !== 'door' || e.sagitta) continue;
+        const [a, b] = [nodes.get(e.a)!, nodes.get(e.b)!];
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const [ux, uy] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        const at = (s: number) => [a[0] + ux * o.offset - uy * s, a[1] + uy * o.offset + ux * s] as const;
+        const sides = [0.7, -0.7].map(at);
+        if (!sides.every(([x, z]) => content.rooms.some((r) => r.kind !== 'void' && inRing([x, z], r.polygon)))) continue;
+        // (Really on that side: not still under the lintel.)
+        const near = sides.map(([x, z]) => nav.mainNodes.map((i) => nav.nodes[i]!).filter((n) => Math.abs(n.y - y) < 0.3 && Math.hypot(n.x - x, -n.z - z) < 0.55 && Math.abs((n.x - a[0]) * -uy + (-n.z - a[1]) * ux) > 0.4));
+        if (!near[0]!.some((p) => near[1]!.some((q) => nav.straight(p, q)))) shut.push(`${info.name}: ${at(0).map((v) => v.toFixed(1))}`);
+      }
+    }
+    expect(shut).toEqual([]);
+  });
+
   it('gets spawns, pickups and zones where one can stand', () => {
     const m = prepared!.map;
     expect(m.spawns.length).toBeGreaterThanOrEqual(6);
