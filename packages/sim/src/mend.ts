@@ -20,7 +20,7 @@ export function mendable(m: Match, p: Player, eye: Vec3, look: Vec3): Mendable |
   const { world } = m;
   const { breaks } = world;
   if (!breaks?.changes || !p.alive || p.down > 0) return null;
-  const cost = m.horde ? MEND.cost : 0;
+  const cost = m.mode.coop ? MEND.cost : 0;
   const on = (t: number) => ({ x: eye.x + look.x * t, y: eye.y + look.y * t, z: eye.z + look.z * t });
   const hit = world.raycast(eye, look, MEND.reach, 'shot', (b) => !!b.loose || !!b.pane, true);
   const of = (piece: Piece | null, at: Vec3): Mendable | null => piece && piece.state ? { key: `p${piece.index}`, name: piece.fence ? 'valla' : (world.things[piece.item!]?.name ?? 'mueble').toLowerCase(), at, cost, stretch: null, piece } : null;
