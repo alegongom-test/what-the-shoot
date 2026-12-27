@@ -1023,7 +1023,7 @@ export class Game {
         case 'aid':
           effects.poof(e.at);
           sound.chime();
-          this.notice('Ha llegado una caja de refuerzos', `${giftById(this.match.horde?.aid?.gift ?? '')?.name ?? 'Un regalo'} por ${AID.price}, hasta la próxima ronda`, 5200);
+          this.notice('Ha llegado una caja de refuerzos', `${giftById(this.match.horde?.aid?.gift ?? '')?.name ?? 'Un regalo'} por ${AID.price}, hasta que acabe la próxima ronda`, 5200);
           break;
         case 'ride':
           effects.poof(e.at);

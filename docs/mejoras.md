@@ -105,6 +105,15 @@ Se elige una mejora por nivel junto a las armas. Al llegar a las bajas se guarda
 | 8 bajas | Lluvia de fuego | Cae por todo el mapa durante 8 segundos. Bajo techo se está a salvo |
 | 8 bajas | Desconcierto | 10 segundos: los rivales ven a todos iguales, sin nombres ni colores, y se hacen daño entre ellos. Solo por equipos |
 | 8 bajas | Gravedad lunar | 15 segundos: todos saltan muy alto, pero solo tú y los tuyos apuntáis bien en el aire |
+| 3 bajas | Turbo | 14 segundos: un 35 % más de velocidad y saltos más altos |
+| 3 bajas | Sanguijuela | 15 segundos: la mitad del daño hecho cura |
+| 3 bajas | Carambola | 15 segundos: cada bala que acierta salta también al rival más cercano |
+| 5 bajas | Camuflaje | 14 segundos casi invisible, salvo al disparar |
+| 5 bajas | Campo de minas | Cinco minas alrededor, durante un minuto |
+| 5 bajas | Avispero | Ocho avispas explosivas buscan a los rivales más cercanos |
+| 8 bajas | Terremoto | 7 segundos: una sacudida por segundo a los rivales con los pies en el suelo |
+| 8 bajas | Bala de oro | 10 segundos: cada bala que acierta es una baja. Los jefes reciben el triple |
+| 8 bajas | Tornado | 14 segundos: persigue a los rivales, los levanta y los deja caer |
 
 En carrera de armas no hay rachas. Los bots también las consiguen, menos en nivel fácil.
 

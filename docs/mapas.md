@@ -1,0 +1,134 @@
+# Crear mapas
+
+Hay dos maneras de hacer un mapa:
+
+- **Con el editor** (<http://localhost:5180/editor/>). Se dibuja, se prueba y se guarda en el navegador, o se exporta como fichero. No hay que tocar código.
+- **En código**, para los que vienen con el juego. Es lo que explica este documento.
+
+Los dos producen lo mismo: un `GameMap` (`packages/maps/src/schema.ts`), que es un plano con sus plantas más los puntos de aparición, los objetos que se recogen, las zonas y los ascensores.
+
+## Los pasos
+
+1. Crea `packages/maps/src/<nombre>.ts` con una función que devuelva `buildPlan(...)`. Los mejores ejemplos son `submarine.ts` (pequeño, tres plantas) y `castle.ts` (grande, con patio al aire libre).
+2. Regístralo en `BUILTIN_MAPS`, en `builtin.ts`:
+
+   ```ts
+   make('faro', 'El Faro', 'Una frase que cuente cómo se juega.', faro, { max: 16, bots: 6, sky: 'night', border: 'cliffs' }),
+   ```
+
+3. Pasa las pruebas y míralo en el juego (más abajo).
+
+No hace falta nada más: el menú, la miniatura, el editor, los bots, los no muertos y el servidor lo cogen de esa lista. El `id` no se cambia después de publicar, porque las partidas guardadas lo llevan.
+
+| Opción | Valores | Si no se pone |
+| --- | --- | --- |
+| `max` | De 2 a 24 personas | 16 |
+| `bots` | Los que se sugieren | 5 |
+| `sky` | `day`, `sunset`, `night` | `day` |
+| `border` | `hills`, `cliffs`, `forest`, `none` | `hills` |
+| `lifts` | Hasta 8 ascensores | Ninguno |
+| `spawns`, `pickups`, `zones` | Puntos a mano, solo en la planta baja | Se reparten solos por todo el mapa |
+
+Lo normal es no poner los tres últimos: el reparto automático ya busca sitios buenos en todas las plantas.
+
+## El plano
+
+Todo va en metros, vistos desde arriba: `x` hacia la derecha e `y` hacia abajo si se dibuja en un papel. Las coordenadas negativas valen.
+
+Cada planta es un `FloorSpec`:
+
+```ts
+const planta: FloorSpec = {
+  outline: [[0, 0, 20, 12]],                       // Rectángulos [x, y, ancho, fondo] que ocupa el edificio
+  facade: 'ashlar',                                // Acabado de los muros por fuera
+  roomFinishes: { Cocina: 'tile-metro' },          // Acabado por dentro, según la sala
+  walls: [
+    rect(0, 0, 20, 12),
+    { pts: [[12, 0], [12, 12]], t: 0.15 },
+    { pts: [[0, 12], [0, 18], [20, 18], [20, 12]], kind: 'brick-wall', h: 2.4 },
+  ],
+  rooms: [
+    { at: [6, 6], name: 'Salón', floor: 'parquet-oak' },
+    { at: [16, 6], name: 'Cocina', floor: 'tile-white' },
+    { at: [10, 15], name: 'Patio', kind: 'patio', floor: 'paving' },
+  ],
+  openings: [
+    { at: [12, 3], type: 'door', w: 1.1 },
+    { at: [12, 9], type: 'balcony', w: 1.6 },      // Hueco ancho, sin hoja
+    { at: [6, 0], type: 'window', w: 1.6 },
+  ],
+  items: [{ c: 'sofa', at: [6, 4], face: 'E' }],
+  lights: [{ at: [6, 6], lumens: 1800 }],
+};
+export const casa = () => buildPlan('house', planta, [{ name: 'Primera', floor: otra }], { wallHeight: 3 });
+```
+
+- **Muros:** se escriben por su línea central. Donde uno toca a otro se unen solos. `t` es el grosor y `h` la altura. Los tipos bajos (`parapet`, `railing`, `fence`, `stone-wall`…) están en `WALL_KINDS`, en `packages/core/src/schema.ts`.
+- **Salas:** cada recinto cerrado necesita una entrada en `rooms` con un punto que caiga dentro. Si falta o sobra alguna, `buildPlan` da un error que dice dónde.
+- **Huecos:** `at` tiene que estar justo sobre la línea del muro y caber entero en su tramo. Un muro que llega a otro lo parte en dos tramos.
+- **Objetos:** `c` es el identificador del catálogo (`packages/core/src/catalog.ts` y `objects.ts`). `w`, `d`, `h` y `color` lo cambian, `z` lo eleva, `wall: true` lo pega a la pared y `onPrev: true` lo pone sobre el anterior.
+- **Suelos y acabados:** `FLOOR_TYPES` y `WALL_FINISHES`, en `catalog.ts`. Para pintar las salas por su nombre está `paint(plano, { Salón: '#e3d6bf' })`.
+
+### Al aire libre
+
+- `kind: 'patio'` en la planta baja y `kind: 'terrace'` en las demás: sin techo.
+- `kind: 'void'` es un hueco en el suelo de una planta, para ver la de abajo.
+- Un hueco rodeado por una terraza queda abierto al cielo. Si lo rodean varias, como en el patio del castillo, hay que ponerle `hasCeiling: false` después de `buildPlan`. Mira el final de `castle.ts`.
+
+### Escaleras
+
+Una escalera (`c: 'stairs'`) sube a la planta siguiente y abre sola el hueco en el suelo de arriba.
+
+| `face` | Sube hacia |
+| --- | --- |
+| `S` (la habitual) | `y` mayor |
+| `N` | `y` menor |
+| `W` | `x` mayor |
+| `E` | `x` menor |
+
+- Fondo (`d`): alrededor de 1,4 veces la altura de la planta. Ancho (`w`): 1,6 como mínimo, y mejor 1,8 o 2.
+- Deja al menos **1 metro libre** delante del primer peldaño y detrás del último, en las dos plantas, contando con el grosor de los muros.
+- Pégala al muro (a 5 cm) o deja 90 cm entre los dos: por una rendija más estrecha no se cabe, pero se cae.
+- En la planta de arriba, no pongas nada sobre el hueco.
+- Pon dos o más por planta y lejos entre sí. Con una sola, quien la guarda gana.
+
+## Que se juegue bien
+
+- **Sin callejones:** dos salidas por sala, y puertas que no estén enfrentadas de una punta a otra del mapa.
+- **Pasos** de 1,1 m como mínimo.
+- **Coberturas** cada 5 u 8 metros en lo abierto, unas de un metro (se dispara por encima) y otras de dos.
+- **Tamaño** orientativo: hasta 400 m² para 14 personas, y a partir de 1200 m², sumando plantas, para 24.
+- **Luz:** cada sala sin luces recibe una en el centro. En las largas, pon una cada 6 u 8 metros.
+
+## Comprobarlo
+
+Estas pruebas recorren todos los mapas de `BUILTIN_MAPS`, así que el nuevo entra solo:
+
+```
+cd packages/maps && npx vitest run
+cd packages/sim && npx vitest run test/maps.test.ts test/stairs.test.ts test/floors.test.ts test/horde-maps.test.ts test/fences.test.ts
+cd packages/render && npx vitest run test/solid.test.ts
+```
+
+| Prueba | Qué asegura |
+| --- | --- |
+| `maps` | Se llega a todas las salas, nadie aparece mirando a una pared y los bots juegan dos minutos |
+| `stairs` | Cada escalera se sube y se baja por el centro y por los lados |
+| `floors` | Bots y no muertos van de cualquier planta a cualquier otra |
+| `horde-maps` | Los no muertos encuentran a la gente |
+| `solid` | Lo que se ve es lo que choca |
+
+Para añadir otro que se pueda probar solo: `npx vitest run test/maps.test.ts -t faro`.
+
+Después, juégalo en **Práctica**, sin que nadie dispare, y en **No muertos** con bots, que es donde antes se notan los atascos.
+
+## Errores frecuentes
+
+| Mensaje | Qué pasa |
+| --- | --- |
+| `room without a name around (x, y)` | Un recinto cerrado sin su entrada en `rooms`. A veces es una rendija entre dos muros que casi coinciden |
+| `no room found at (x, y)` | El punto no está en ningún recinto, o ya lo usa otra sala: falta cerrar un muro |
+| `no wall under the door at (x, y)` | El hueco no está sobre la línea central del muro |
+| `doesn't fit its wall` | El hueco es más ancho que su tramo o se sale por un extremo |
+| `pie: no cabe a 0.6 m` | Falta sitio delante de una escalera: sepárala del muro |
+| Muros blancos hacia un patio interior | El hueco de encima cuenta como sala: dale acabado en `roomFinishes` con su nombre |

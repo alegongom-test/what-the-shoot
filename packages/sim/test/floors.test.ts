@@ -24,7 +24,7 @@ describe.each(MAPS)('de una planta a otra en %s', (_id, map) => {
       const horde = m.brain as unknown as { bring(k: string, at: Vec3): (typeof m.players)[number]; field: { runs: number } };
       const from = spots(a, 3);
       const foes: { p: (typeof m.players)[number]; from: Vec3 }[] = [];
-      for (let t = 0; t < 75 && (foes.length < 3 || foes.some((f) => flat(f.p, to) > 2.5)); t += TICK) {
+      for (let t = 0; t < 75 && (foes.length < 3 || foes.some((f) => flat(f.p, to) > 2.5 || Math.abs(f.p.y - to.y) > 1)); t += TICK) {
         Object.assign(prey, { ...to, health: 100, down: 0, vx: 0, vz: 0 });
         m.brain!.state.left = 99;
         if (!foes.length && horde.field.runs > 1) for (const at of from) foes.push({ p: horde.bring('walker', at), from: at });

@@ -3,13 +3,13 @@ import type { BuiltinMap, Extras } from './builtin';
 import type { Lift } from './schema';
 
 /** The big maps: several floors, lifts and room for up to 24. */
-type Item = FloorSpec['items'][number];
-type P = [number, number];
+export type Item = FloorSpec['items'][number];
+export type P = [number, number];
 
 /** The same thing in several places. */
-const at = (points: P[], item: Omit<Item, 'at'>): Item[] => points.map((p) => ({ ...item, at: p }));
+export const at = (points: P[], item: Omit<Item, 'at'>): Item[] => points.map((p) => ({ ...item, at: p }));
 /** A table with its chairs. */
-const table = (x: number, y: number): Item[] => [
+export const table = (x: number, y: number): Item[] => [
   { c: 'round-table', at: [x, y] },
   { c: 'chair', at: [x - 0.85, y], face: 'E' },
   { c: 'chair', at: [x + 0.85, y], face: 'W' },

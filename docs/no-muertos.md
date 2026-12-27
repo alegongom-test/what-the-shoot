@@ -16,11 +16,21 @@ De 1 a 10 personas, en línea o sin conexión, con bots para completar el grupo.
 Es una variante del mismo modo (`bosses` en `modes.ts`). Todas las rondas son de jefes y no viene nadie más, salvo lo que salga de los huevos de La Matriarca.
 
 - Se empieza con 2000 puntos y 25 segundos para gastarlos.
-- Rondas 1 y 2, un jefe; 3 y 4, dos; así hasta seis. Se turnan los tres que hay.
+- Rondas 1 y 2, un jefe; 3 y 4, dos; así hasta seis. Se turnan los seis que hay, en un orden distinto en cada partida.
 - Cada ronda tienen más vida: un 15 % más que en la primera por cada ronda, además de lo que ya sube en el modo normal.
 - Cada baja cuenta para las recompensas, en lugar de una de cada cinco.
 
 Con bots difíciles, uno solo llega a la ronda 3 o 5 y cuatro pasan de la 5.
+
+## Jefes nuevos
+
+A los tres de siempre ([mejoras.md](mejoras.md)) se suman otros tres. En el modo normal también se turnan, en un orden que cambia en cada partida.
+
+| Jefe | Vida | Qué hace |
+| --- | --- | --- |
+| La Arpía | 750 | Vuela. Lanza plumas de 15 de daño y baja en picado sobre alguien. Al fallar un picado queda un momento en el suelo |
+| La Ponzoña | 950 | Lenta. Arroja frascos que dejan charcos de ácido de 2 m durante 8 segundos |
+| La Quimera | 700 | Salta. Al morir se divide en tres copias más pequeñas de 260: la de fuego quema, la de veneno envenena y la de trueno aturde |
 
 ## Arma inicial
 
@@ -69,11 +79,25 @@ Solo existen en este modo. No hacen daño a los compañeros.
 | Pulgarcito (pistola) | Los encoge 8 s: pegan un 60 % menos, reciben 2,2 veces más daño y se pueden pisar. Los jefes solo encogen un poco |
 | Tragaperras (escopeta) | Cada disparo es una tirada: normal (46 %), doble (30 %), triple con baile (17 %) o premio gordo (7 %), con 12 veces el daño y 300 puntos |
 | Ensartador (francotirador) | Aguja de 210 que atraviesa paredes y a todos los que pille en fila. Gana un 35 % de fuerza con cada uno |
-| Traca (lanzamisiles) | Cohete que suelta siete petardos de 62, y cada uno busca a un enemigo |
+| Traca (lanzamisiles) | Cohete que suelta siete petardos de 62, y cada uno busca a un enemigo. Cuesta **25.000** y no sale en el baúl |
 
 ### Baúl
 
 Desde la ronda 2, cada ronda tiene un 40 % de probabilidad de que aparezca un baúl en el mapa con un arma loca al azar por **1500**. Se ve cuál es antes de pagar. Desaparece al superar la ronda siguiente. Se compra de cerca con E, su botón en móvil o el de recargar en el mando.
+
+### Caja de refuerzos
+
+Desde la ronda 3, al acabar cada ronda hay un 35 % de probabilidad de que llegue una caja verde con antena. Cuesta **2000**, se ve qué trae antes de pagar y desaparece si nadie la compra antes del siguiente descanso.
+
+| Trae | Qué es |
+| --- | --- |
+| Dron de combate | 40 segundos, 150 de vida. Sube con saltar, baja con agacharse y lleva una ametralladora |
+| Minitanque | 45 segundos, 600 de vida. Cañón, ametralladora y atropella a los no muertos |
+| Refuerzos | Dos ayudantes que luchan hasta caer. Como mucho hay cuatro a la vez |
+
+- Mientras se conduce, el cuerpo queda a salvo dentro de la caja. El botón de acción sirve para volver antes.
+- Si rompen el vehículo, explota y se vuelve al cuerpo con la vida que se tenía.
+- Los ayudantes no reviven, no cuentan para la dificultad y no salen en la clasificación. Si solo quedan ellos, la partida termina.
 
 ### Accesorios locos
 
@@ -131,7 +155,7 @@ Duran hasta el final de la partida, aunque se caiga.
 
 - Como mucho hay 8 barricadas y 6 de las demás a la vez, entre todo el grupo. Los modificadores de la partida pueden cambiarlo.
 - Las torretas se desgastan al disparar, además de con los golpes.
-- **Quitar:** mirando una de cerca, con el mismo botón que el baúl. Quien la pagó recupera la mitad del precio, en proporción a la vida que le quede.
+- **Quitar:** mirando una de cerca, con el mismo botón que el baúl. Solo puede hacerlo quien la puso, y recupera la mitad del precio, en proporción a la vida que le quede. En la de otra persona, el botón le avisa de que se la quieres quitar.
 
 ## Potenciadores
 
@@ -169,8 +193,12 @@ Los cuatro primeros están también en los demás modos donde tienen sentido. En
 
 Compran armas, mejoras, defensas y lo que hay en el baúl, y van a por los potenciadores.
 
+## Probarlo todo
+
+En el modo **Práctica**, la tienda da gratis las armas locas, los accesorios, las mejoras, las defensas, las recompensas y los refuerzos, y permite llamar a cualquier no muerto o jefe, de uno en uno.
+
 ## Dónde está cada cosa
 
-En `packages/sim/src`: armas en `crazy.ts`, sus efectos en `havoc.ts`, mejoras y potenciadores en `powers.ts`, defensas en `turrets.ts`, precios en `shop.ts` y enemigos en `foes.ts`. El aspecto está en `locuras.ts` y `hordeView.ts`, en `packages/render/src`.
+En `packages/sim/src`: armas en `crazy.ts`, sus efectos en `havoc.ts`, mejoras y potenciadores en `powers.ts`, defensas en `turrets.ts`, vehículos y ayudantes en `rides.ts`, precios en `shop.ts` y enemigos en `foes.ts`. El aspecto está en `locuras.ts` y `hordeView.ts`, en `packages/render/src`.
 
 El orden de `POWERS` y `BUILDS` viaja por la red: lo nuevo se añade al final y se sube `PROTOCOL`.
