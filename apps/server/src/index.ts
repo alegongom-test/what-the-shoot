@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
@@ -61,6 +62,19 @@ const http = createServer(async (req, res) => {
   }
 });
 attachOnline(http, undefined, accountsFor(process.env, api?.fetch));
+// WTS_STATS=5: every 5 seconds, a line with the part of a core in use, the memory and how late things run.
+const every = Number(process.env.WTS_STATS);
+if (every > 0) {
+  const delay = monitorEventLoopDelay({ resolution: 5 });
+  delay.enable();
+  let [used, at] = [process.cpuUsage(), performance.now()];
+  setInterval(() => {
+    const [u, now] = [process.cpuUsage(), performance.now()];
+    console.log(JSON.stringify({ cpu: Math.round((u.user + u.system - used.user - used.system) / 10 / (now - at)), mb: Math.round(process.memoryUsage().rss / 1024 / 1024), lag: Math.round(delay.percentile(99) / 1e6) }));
+    [used, at] = [u, now];
+    delay.reset();
+  }, every * 1000).unref();
+}
 http.on('error', (e: NodeJS.ErrnoException) => {
   console.error(e.code === 'EADDRINUSE' ? `El puerto ${PORT} está ocupado. Elige otro con la variable PORT.` : e);
   process.exit(1);

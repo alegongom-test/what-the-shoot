@@ -32,6 +32,8 @@ export const POINTS = { start: 500, /** Enough for a good weapon: nothing small 
 /** How high its hands get, from its feet: hiding on a crate isn't enough. */
 const REACH_UP = 2.2;
 const EGGS = 6;
+/** Seconds between one map of distances to people and the next. */
+const FIELD_REST = 0.2;
 /** How fast one goes up a wall, m/s. */
 const UP = 2.1;
 
@@ -53,6 +55,7 @@ export class Horde {
   /** Still to come in this round, first one first. */
   private queue: FoeKind[] = [];
   private spawnIn = 0;
+  private fieldIn = 0;
   private nextId = 1;
 
   constructor(private m: Match) {
@@ -76,7 +79,11 @@ export class Horde {
   // ---------- rounds ----------
   tick(dt: number) {
     const { m, state } = this;
-    this.field.advance(() => this.prey);
+    // Nobody gets far in a fifth of a second, and it's the most expensive thing there is here.
+    if (this.field.busy || !this.field.runs || (this.fieldIn -= dt) <= 0) {
+      this.field.advance(() => this.prey);
+      this.fieldIn = FIELD_REST;
+    }
     this.mates(dt);
     if (m.over) return;
     this.extras(dt);

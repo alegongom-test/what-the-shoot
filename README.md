@@ -35,7 +35,7 @@ Para jugar con otras personas hay que iniciar sesión; sin cuenta se juega contr
 
 En la misma red basta con abrir la dirección de red que muestra la consola. `localhost` solo funciona en tu ordenador, y el cortafuegos de Windows puede pedir permiso para Node.
 
-Para jugar por Internet, ejecuta `npm run build` y `npm start` en un alojamiento que mantenga un proceso de Node y admita WebSocket, detrás de HTTPS. Un alojamiento de ficheros estáticos sirve el juego contra bots, pero no las partidas en línea. Si el servidor está en otra dirección, constrúyelo con `VITE_WTS_SERVER=https://servidor`.
+Qué máquina hace falta y cuántas partidas aguanta: [docs/servidor.md](docs/servidor.md). Para jugar por Internet, ejecuta `npm run build` y `npm start` en un alojamiento que mantenga un proceso de Node y admita WebSocket, detrás de HTTPS. Un alojamiento de ficheros estáticos sirve el juego contra bots, pero no las partidas en línea. Si el servidor está en otra dirección, constrúyelo con `VITE_WTS_SERVER=https://servidor`.
 
 ### Bloquear armas
 
