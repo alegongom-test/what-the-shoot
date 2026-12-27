@@ -16,7 +16,7 @@ export const ACTIONS = {
   grenade: 'Granada',
   knife: 'Cuchillo',
   power: 'Usar recompensa',
-  use: 'Usar el ascensor',
+  use: 'Usar (ascensor, baúl, quitar)',
   shop: 'Tienda (no muertos)',
   weapon1: 'Arma principal',
   weapon2: 'Arma secundaria',
@@ -24,6 +24,7 @@ export const ACTIONS = {
   next: 'Arma siguiente',
   prev: 'Arma anterior',
   scoreboard: 'Marcador',
+  chat: 'Mensajes rápidos',
 } as const;
 export type Action = keyof typeof ACTIONS;
 export type Bindings = Record<Action, [string, string]>;
@@ -50,6 +51,7 @@ export const DEFAULT_KEYS: Bindings = {
   next: ['KeyQ', 'WheelDown'],
   prev: ['WheelUp', ''],
   scoreboard: ['Tab', ''],
+  chat: ['KeyT', ''],
 };
 const actions = Object.keys(ACTIONS) as Action[];
 

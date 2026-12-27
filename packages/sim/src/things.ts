@@ -21,6 +21,8 @@ export interface Thing extends Vec3 {
   solid: boolean;
   /** Somebody can take its shape. */
   hides: boolean;
+  /** Holds the building up or leads somewhere: never breaks. */
+  structure?: boolean;
   /** Boxes that stop bullets, in local metres: x0, x1, y0, y1, z0, z1. */
   parts: Part[];
 }

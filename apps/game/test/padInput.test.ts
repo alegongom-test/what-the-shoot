@@ -44,6 +44,27 @@ describe('jugar con mando', () => {
     c.takeButtons();
     expect(c.takeButtons().fire).toBe(false);
   });
+  it('tocar el botón del marcador abre los mensajes; mantenerlo enseña el marcador', () => {
+    const { c, run } = setup();
+    for (let i = 0; i < 5; i++) run(pad([], [8]));
+    expect(c.scoreboard).toBe(false);
+    run(pad());
+    expect(c.talk).toBe(true);
+    c.talk = false;
+    for (let i = 0; i < 20; i++) run(pad([], [8]));
+    expect(c.scoreboard).toBe(true);
+    run(pad());
+    expect([c.scoreboard, c.talk]).toEqual([false, false]);
+  });
+  it('con los mensajes abiertos, la cruceta elige y saltar envía en vez de saltar', () => {
+    const { c, run } = setup();
+    const open = { ...CTX, talk: true };
+    run(pad([0, -1, 0, 0], [13]), open);
+    expect([c.talkMove, c.slot, c.forward]).toEqual([1, null, 1]);
+    run(pad([], [0]), open);
+    expect(c.talkPick).toBe(true);
+    expect(c.takeButtons().jump).toBe(false);
+  });
   it('el botón con el que se sigue la partida no hace nada en ella hasta volver a pulsarlo', () => {
     const { c, run } = setup();
     run(pad([], [0]), { ...CTX, live: false });

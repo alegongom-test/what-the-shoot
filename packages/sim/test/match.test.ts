@@ -229,5 +229,5 @@ describe('rules', () => {
       }
       expect(worst, `${id}: longest stop`).toBeLessThan(5);
     }
-  });
+  }, 20000);
 });

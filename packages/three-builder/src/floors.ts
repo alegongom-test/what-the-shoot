@@ -1,9 +1,10 @@
-import { isOutdoor, openAbove, ROOM_KINDS, segmentIndex, signedArea, subtractShape, type MultiPolygon, type PlanContent, type Ring, type Room, type Vec2 } from '@wts/core';
-import { DoubleSide, Mesh, MeshStandardMaterial, Path, Shape, ShapeGeometry, Vector2, type Material } from 'three';
+import { isOutdoor, openAbove, projectOnSegment, ROOM_KINDS, segmentIndex, signedArea, subtractShape, type MultiPolygon, type PlanContent, type Ring, type Room, type Vec2 } from '@wts/core';
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshStandardMaterial, Path, Shape, ShapeGeometry, Vector2, type Material } from 'three';
 import { finishMaterial, finishTile, isHighDetail, metricUVs } from './finish';
 import { buildCeilingShade } from './trim';
 
 export const FLOOR_COLOR = '#cdbfa9';
+export const SLAB_COLOR = '#c9c6c0';
 export const CEILING_COLOR = '#fafafa';
 /** The ceiling plane sits this far below the ceiling height (see buildCeilingMesh). */
 export const CEILING_DROP = 0.005;
@@ -33,11 +34,16 @@ function flatGeometry(outer: Ring, holes: Ring[] = []) {
   return g;
 }
 
+function cutShape(outer: Ring, holes: Ring[], cuts: Ring[]): MultiPolygon {
+  let mp: MultiPolygon = [[outer, ...holes]];
+  for (const c of cuts) mp = subtractShape(mp, c);
+  return mp;
+}
+
 /** Like flatGeometry, with openings (stairwells) cut out of the polygon. */
 function cutGeometry(outer: Ring, holes: Ring[], cuts: Ring[]) {
   if (!cuts.length) return flatGeometry(outer, holes);
-  let mp: MultiPolygon = [[outer, ...holes]];
-  for (const c of cuts) mp = subtractShape(mp, c);
+  const mp = cutShape(outer, holes, cuts);
   const g = new ShapeGeometry(mp.map((poly) => shapeFrom(poly[0]!, poly.slice(1))));
   g.rotateX(-Math.PI / 2);
   return g;
@@ -65,6 +71,49 @@ export function buildFloorMesh(input: Room, cuts: Ring[] = []): Mesh {
   m.name = `Suelo - ${room.name}`;
   m.receiveShadow = true;
   m.userData = { kind: 'floor', id: room.id, roomId: room.id };
+  return m;
+}
+
+/**
+ * The rest of the slab under a room of an upper floor: its underside and its edges. Where the floor
+ * below has a ceiling it stays hidden just above it; anywhere else (a walkway over a yard, the void
+ * of a gallery, over a room with a lower ceiling) one would see through the floor from below.
+ * `framed`: cuts whose edges are drawn by somebody else (stairwells).
+ */
+export function buildSlabMesh(room: Room, cuts: Ring[], framed: Ring[], thickness: number): Mesh {
+  const mp = cutShape(room.polygon, [], cuts);
+  const under = new ShapeGeometry(mp.map((poly) => shapeFrom(poly[0]!, poly.slice(1)))).toNonIndexed();
+  under.rotateX(-Math.PI / 2);
+  under.translate(0, -thickness, 0);
+  const at = under.getAttribute('position');
+  const pos: number[] = [];
+  // Facing down.
+  for (let i = 0; i < at.count; i += 3) for (const k of [0, 2, 1]) pos.push(at.getX(i + k), at.getY(i + k), at.getZ(i + k));
+  under.dispose();
+  const onRing = (p: Vec2, ring: Ring) => ring.some((a, i) => projectOnSegment(p, a, ring[(i + 1) % ring.length]!).d < 1e-3);
+  for (const poly of mp)
+    poly.forEach((ring, hole) => {
+      // Edges look out of the slab, whichever way the ring runs.
+      const turn = (signedArea(ring) > 0) === (hole === 0) ? 1 : -1;
+      ring.forEach((p, i) => {
+        const q = ring[(i + 1) % ring.length]!;
+        const mid: Vec2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        if (Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-6 || framed.some((r) => onRing(mid, r))) return;
+        const [a, b] = turn > 0 ? [p, q] : [q, p];
+        const v = (s: Vec2, y: number) => [s[0], y, -s[1]];
+        pos.push(...v(a, -thickness), ...v(b, -thickness), ...v(b, 0), ...v(a, -thickness), ...v(b, 0), ...v(a, 0));
+      });
+    });
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+  g.computeVertexNormals();
+  if (isHighDetail()) metricUVs(g, finishTile('plaster'));
+  const m = new Mesh(g, isHighDetail() ? finishMaterial('plaster', SLAB_COLOR) : new MeshStandardMaterial({ color: SLAB_COLOR, roughness: 0.95 }));
+  m.name = `Forjado - ${room.name}`;
+  m.castShadow = true;
+  m.receiveShadow = true;
+  m.userData = { kind: 'floor', roomId: room.id };
   return m;
 }
 

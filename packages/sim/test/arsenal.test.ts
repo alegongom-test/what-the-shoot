@@ -42,11 +42,11 @@ const kill = (m: Match, by: Player, v: Player, weapon = 'rifle') => {
 };
 
 describe('weapons', () => {
-  it('there are 22, as many of each kind as planned, and the ladder is still the same', () => {
+  it('there are 36, as many of each kind as planned, and the ladder is still the same', () => {
     const n = (k: string) => WEAPONS.filter((w) => w.class === k).length;
-    expect(WEAPONS).toHaveLength(22);
-    expect(new Set(WEAPONS.map((w) => w.id)).size).toBe(22);
-    expect([n('smg'), n('rifle'), n('pistol'), n('sniper'), n('shotgun')]).toEqual([4, 4, 4, 3, 3]);
+    expect(WEAPONS).toHaveLength(36);
+    expect(new Set(WEAPONS.map((w) => w.id)).size).toBe(36);
+    expect([n('smg'), n('rifle'), n('pistol'), n('sniper'), n('shotgun'), n('launcher'), n('lmg')]).toEqual([6, 6, 6, 5, 5, 5, 3]);
     expect(LADDER).toHaveLength(9);
   });
 
@@ -110,9 +110,10 @@ describe('attachments', () => {
     const b = weaponById('rifle');
     const change = (w: WeaponDef) => [
       b.adsSpread - w.adsSpread, w.zoom - b.zoom, w.range[1] - b.range[1], w.farDamage - b.farDamage, w.mag - b.mag, w.reserve - b.reserve, b.reload - w.reload,
-      b.recoil[0] - w.recoil[0], b.spread - w.spread, b.adsTime - w.adsTime, w.mobility - b.mobility, +!!w.silenced - +!!b.silenced, +!!b.laser - +!!w.laser,
+      b.recoil[0] - w.recoil[0], b.spread - w.spread, b.adsTime - w.adsTime, w.mobility - b.mobility, +!!w.silenced - +!!b.silenced, +!!b.laser - +!!w.laser, (b.steady ?? 1) - (w.steady ?? 1),
+      w.rate - b.rate, w.damage - b.damage, (w.projectile?.radius ?? 0) - (b.projectile?.radius ?? 0),
     ];
-    for (const m of MODS) {
+    for (const m of MODS.filter((x) => !x.crazy)) {
       const d = change(weaponWith('rifle', [m.id]));
       expect(d.some((v) => v > 1e-9), `${m.id} +`).toBe(true);
       expect(d.some((v) => v < -1e-9), `${m.id} -`).toBe(true);

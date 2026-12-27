@@ -31,7 +31,7 @@ Todo está desbloqueado. `server.config.json` lleva una lista de armas, accesori
 - El juego la recibe al entrar en la sala y muestra esas armas con un candado.
 - Sin conexión no hay servidor, así que todo queda disponible.
 
-### 12 armas nuevas (22 en total)
+### 12 armas nuevas (22 entonces)
 
 | Tipo | Arma | Carácter |
 | --- | --- | --- |
@@ -51,6 +51,18 @@ Todo está desbloqueado. `server.config.json` lleva una lista de armas, accesori
 - Cada una con su modelo y su sonido. El Bora estrena el modo de ráfaga.
 - La carrera de armas se queda con las 9 actuales, para que no se alargue.
 - Prueba de equilibrio: ningún arma debe ganar claramente a todas las de su tipo en tiempo hasta la baja.
+
+### 14 armas más (36 en total)
+
+| Tipo | Armas |
+| --- | --- |
+| Subfusil | Vencejo (ráfagas de dos), Zorzal (lento y fuerte) |
+| Fusil de asalto | Levante (un disparo cada vez, muy preciso), Siroco (60 balas, poco retroceso) |
+| Pistola | Urraca (ráfagas de tres), Perdigón (escopeta de bolsillo) |
+| Francotirador | Lechuza (silenciado), Faro (una sola bala enorme) |
+| Escopeta | Cerrojo (bala única), Postigo (recortada) |
+| Ametralladora | Fragua (100 balas muy rápidas), Martinete (lenta y fuerte) |
+| Lanzamisiles | Tirachinas (cuatro cohetes pequeños), Enjambre (cuatro misiles guiados de golpe) |
 
 ### Accesorios
 
@@ -123,9 +135,11 @@ Como referencia, la nave actual más grande mide 28 × 24 m y la casa, 11 × 9 m
 
 ## Fase 6. Cooperativo contra no muertos (hecha)
 
+Lo añadido después (armas locas, mejoras, torretas, potenciadores) y las cifras actuales están en [no-muertos.md](no-muertos.md).
+
 De 1 a 10 personas, en línea o sin conexión. Nadie ataca a los suyos.
 
-- **Rondas:** cada una trae más enemigos, más rápidos y resistentes. La cantidad depende de cuántas personas juegan. Entre rondas hay 15 segundos para reponerse. Desde la ronda 21 ya no ganan más vida, pero siguen llegando más.
+- **Rondas:** cada una trae más enemigos, más rápidos y resistentes. La cantidad depende de cuántas personas juegan. Entre rondas hay 15 segundos para reponerse. Desde la ronda 13 ganan vida y fuerza más deprisa.
 - **Caer:** quien cae puede ser reanimado durante 20 segundos. Si no, vuelve en la ronda siguiente. Si caen todos, se acaba.
 - **Puntos:** se ganan con daño, bajas y reanimaciones, y se gastan en armas, accesorios, munición, chaleco, granadas y barricadas. La tienda también abre durante la ronda, sin detener la partida.
 
@@ -133,6 +147,7 @@ De 1 a 10 personas, en línea o sin conexión. Nadie ataca a los suyos.
 | --- | --- | --- |
 | Errante | Ronda 1 | Lento, en grupo |
 | Corredor | Ronda 3 | Rápido y frágil |
+| Saltarín | Ronda 4 | Salta barricadas y sube a sitios altos |
 | Escupidor | Ronda 6 | Veneno a distancia |
 | Blindado | Ronda 8 | Solo es débil por la cabeza y la espalda |
 | Reventón | Ronda 11 | Explota al caer, también contra los suyos |

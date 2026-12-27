@@ -354,7 +354,8 @@ export function buildWallMesh(w: WallDescriptor): Mesh {
     .map((op) => ({
       s0: Math.max(0, op.offset - op.width / 2),
       s1: Math.min(len, op.offset + op.width / 2),
-      y0: Math.max(base, op.sillHeight),
+      // Upstairs the wall goes on under its doors: a hair lower than the floor, which covers it.
+      y0: Math.max(base, op.kind === 'door' && base < 0 && op.sillHeight < 1e-3 ? -0.004 : op.sillHeight),
       y1: Math.min(H, op.sillHeight + op.height),
     }))
     .filter((r) => r.s1 - r.s0 >= 1e-3 && r.y1 - r.y0 > EPS);
@@ -494,7 +495,9 @@ export function buildWallMesh(w: WallDescriptor): Mesh {
     const ow = s1 - s0;
     const ud = { kind: 'opening', id: op.id, roomIds: [undefined, undefined, undefined] };
     const label = op.kind === 'door' ? 'Puerta' : 'Ventana';
-    if (top > op.sillHeight) {
+    // A gap in a low wall is just that: nothing to frame, and no lintel to walk into.
+    const gap = op.kind === 'door' && H < 1.7;
+    if (top > op.sillHeight && !gap) {
       const frameMat = isHighDetail() ? finishMaterial('lacquer', FRAME_COLOR) : new MeshStandardMaterial({ color: FRAME_COLOR, roughness: 0.6 });
       const depth = w.edge.thickness + 0.02;
       const jamb = 0.05;

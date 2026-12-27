@@ -13,8 +13,9 @@ export const BUTTONS = {
   nade: { name: 'Granada', size: 54 },
   knife: { name: 'Cuchillo', size: 54 },
   power: { name: 'Usar recompensa', size: 54 },
-  use: { name: 'Usar el ascensor', size: 54 },
+  use: { name: 'Usar (ascensor, baúl, quitar)', size: 54 },
   shop: { name: 'Tienda (no muertos)', size: 42 },
+  chat: { name: 'Mensajes rápidos', size: 42 },
   pause: { name: 'Pausa', size: 42 },
 } as const;
 export type ButtonId = keyof typeof BUTTONS;
@@ -44,6 +45,7 @@ export const DEFAULT_LAYOUT: TouchLayout = {
   power: at('r', 'b', 255, 71),
   use: at('r', 'b', 247, 137),
   shop: at('r', 't', 85, 31),
+  chat: at('r', 't', 137, 31),
   pause: at('r', 't', 33, 31),
 };
 export const SIZE = { min: 0.6, max: 2 };

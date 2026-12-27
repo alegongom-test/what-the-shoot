@@ -13,23 +13,30 @@ npm run dev
 
 | Orden | Qué hace |
 | --- | --- |
-| `npm run dev` | Arranca el juego, el editor y las partidas en línea |
+| `npm run dev` | Arranca el juego, el editor, las cuentas y las partidas en línea |
+| `npm run dev:remote` | Arranca el juego y el editor de aquí con las cuentas y las partidas de lo publicado (`WTS_REMOTE` en `.env`) |
 | `npm run build` | Genera `dist/` (juego y editor) y `dist-server/` (servidor) |
+| `npm run build:vercel` | Genera `.vercel/output/`: el juego, el editor y las cuentas |
 | `npm start` | Sirve lo construido, con partidas en línea, en el puerto 4173 (otro con la variable `PORT`) |
 | `npm test` | Pruebas de todos los paquetes |
 | `npm run typecheck` | Comprobación de tipos |
 | `npx vite tools/gallery` | Galería de modelos para desarrollo |
 
+## Cuentas
+
+Para jugar con otras personas hay que iniciar sesión; sin cuenta se juega contra bots. Cada cuenta guarda tres personajes, estadísticas, partidas y medallas. Cómo funciona y cómo se publica: [docs/cuentas.md](docs/cuentas.md).
+
 ## Jugar en línea
 
 1. Elige modo, mapa y bots en el menú y pulsa **Jugar online** y **Crear partida**.
 2. Comparte el enlace o el código de 4 letras. Si la partida es **Pública**, también sale en la lista de partidas abiertas; si es **Privada**, solo se entra con el código o el enlace.
-3. Cada persona pulsa **Listo**. Con el mínimo de personas (2, se puede cambiar al crear la partida) y todas listas, empieza una cuenta atrás de 10 segundos. Si entra alguien, se corta y vuelve a 10 cuando confirme. Hasta entonces no se mueve nadie, tampoco los bots.
+3. Cada persona pulsa **Listo**. Con el mínimo de personas (2, se puede cambiar al crear la partida) y todas listas, empieza una cuenta atrás de 10 segundos. Si entra alguien, se corta y vuelve a 10 cuando confirme. Mientras tanto se puede **Pasear por el mapa**, con los bots: nadie dispara ni recibe daño, y al empezar todo vuelve a cero.
+   Si alguien no confirma, a los 90 segundos empieza con quien esté listo y el resto puede entrar después. Ese tiempo se cambia, o se quita, al crear la partida.
 4. Cada persona que entra ocupa el sitio de un bot, y al irse lo recupera un bot. Con la partida empezada se puede entrar directamente. Quien la creó elige la siguiente y puede sacar a alguien que no responda.
 
 En la misma red basta con abrir la dirección de red que muestra la consola. `localhost` solo funciona en tu ordenador, y el cortafuegos de Windows puede pedir permiso para Node.
 
-Para jugar por Internet, ejecuta `npm run build` y `npm start` en un alojamiento que mantenga un proceso de Node y admita WebSocket, detrás de HTTPS. Un alojamiento de ficheros estáticos sirve el juego contra bots, pero no las partidas en línea. Si el servidor está en otra dirección, constrúyelo con `VITE_WTS_SERVER=https://servidor`.
+Qué máquina hace falta y cuántas partidas aguanta: [docs/servidor.md](docs/servidor.md). Para jugar por Internet, ejecuta `npm run build` y `npm start` en un alojamiento que mantenga un proceso de Node y admita WebSocket, detrás de HTTPS. Un alojamiento de ficheros estáticos sirve el juego contra bots, pero no las partidas en línea. Si el servidor está en otra dirección, constrúyelo con `VITE_WTS_SERVER=https://servidor`.
 
 ### Bloquear armas
 
@@ -39,7 +46,7 @@ Todo está desbloqueado. Para quitar algo de las partidas en línea, escribe su 
 { "locked": ["rocket-launcher", "silencer", "storm"] }
 ```
 
-Sirve para armas, accesorios, granadas y recompensas. Los identificadores están en `weapons.ts`, `mods.ts` y `streaks.ts`, en `packages/sim/src`. Si uno no existe, la consola avisa y lo ignora. La variable `WTS_CONFIG` permite usar otro fichero. Contra bots, sin servidor, no se bloquea nada.
+Sirve para armas, accesorios, granadas y recompensas. También para las armas locas y las mejoras de No muertos. Los identificadores están en `weapons.ts`, `crazy.ts`, `mods.ts`, `streaks.ts` y `powers.ts`, en `packages/sim/src`. Si uno no existe, la consola avisa y lo ignora. La variable `WTS_CONFIG` permite usar otro fichero. Contra bots, sin servidor, no se bloquea nada.
 
 ## Objetos
 
@@ -49,9 +56,15 @@ Uno busca y el resto toma la forma de un objeto del mapa y se esconde. Si aguant
 
 El modo **No muertos** es para entre 1 y 10 personas, en línea o sin conexión, y los bots pueden completar el grupo. Las rondas son cada vez más duras y cada 5 viene un jefe.
 
+- **Solo jefes** es la variante sin relleno: una ronda de jefes tras otra, con 2000 puntos para empezar.
+- Antes de empezar se puede ver un anuncio y elegir una de tres armas normales al azar ([docs/anuncios.md](docs/anuncios.md)).
 - Se empieza con una pistola y 500 puntos. El daño, las bajas, las reanimaciones y las rondas superadas dan más.
-- Los puntos se gastan en la tienda (B, o su botón en móvil): armas, accesorios, munición, chaleco, granadas y barricadas. Se puede abrir en cualquier momento, pero la partida no se detiene.
+- Los puntos se gastan en la tienda (B, o su botón en móvil): armas, accesorios, munición, chaleco, granadas, mejoras para uno mismo, barricadas y torretas. Se puede abrir en cualquier momento, pero la partida no se detiene.
+- Solo aquí hay ocho **armas locas** (lanzallamas, agujero negro, gallinas que explotan…), con sus propios accesorios. Cuestan 5000 puntos, o 1500 en el baúl que aparece algunas rondas.
+- A veces un no muerto deja un potenciador para todo el grupo: baja instantánea, munición infinita, ver a través de las paredes…
 - Quien cae tiene 20 segundos para que alguien se quede a su lado y le levante. Si no llega nadie, vuelve en la ronda siguiente. Si caen todos, se acaba.
+
+Precios, números y reglas completas: [docs/no-muertos.md](docs/no-muertos.md).
 
 ## Jugar sin conexión
 
@@ -71,26 +84,36 @@ Todos se pueden cambiar en Ajustes: las teclas y botones del ratón en ordenador
 | Saltar, agacharse | Espacio, C | Botones |
 | Recargar, granada, cuchillo | R, G, V | Botones |
 | Activar una recompensa | F | Botón |
-| Llamar al ascensor o elegir planta | E | Botón, al acercarse |
+| Llamar al ascensor o elegir planta, comprar del baúl, quitar una torreta o barricada, reparar (mantener) | E | Botón, al acercarse |
 | Tienda, contra los no muertos | B | Botón |
 | Cambiar de arma | 1, 2, 3, Q o rueda | Botón |
+| Mensajes rápidos | T y un número | Botón |
 | Marcador, pausa | Tab, Esc | Botón de pausa |
 
 Con un mando de Xbox, PlayStation o compatible se juega y se manejan los menús sin tocar nada más: basta con pulsar un botón. Los botones, la sensibilidad y la ayuda de apuntado están en Ajustes > Mando, y los de serie en [docs/mando.md](docs/mando.md).
 
 Al caer se pueden cambiar las armas. A los 3 segundos se puede volver, con el botón o la tecla de saltar, y a los 10 se vuelve solo. Durante 1,5 segundos no se recibe daño, salvo que se ataque antes.
 
+## Mensajes rápidos
+
+Hay diez mensajes fijos, en todos los modos. Los de equipo solo los lee tu equipo; «¡Bien jugado!» y las dos burlas, todos. Si no hay equipos, todo lo leen todos. Los bots también los usan. En Objetos, a quien busca le llegan sin nombre los de quien se esconde. Se pueden quitar en Ajustes. La lista está en `packages/sim/src/chat.ts`.
+
 ## Equipo
 
-Hay 22 armas, con hasta tres accesorios cada una, y tres tipos de granada: normal, cegadora y pegajosa. Con 3, 5 y 8 bajas seguidas se gana la recompensa elegida en el menú para cada nivel, menos en carrera de armas.
+Hay 36 armas, con hasta tres accesorios cada una, y tres tipos de granada: normal, cegadora y pegajosa. Con 3, 5 y 8 bajas seguidas se gana la recompensa elegida en el menú para cada nivel, menos en carrera de armas.
 
 Si los fogonazos molestan, **Destello suave**, en Ajustes, hace que las cegadoras oscurezcan la pantalla en vez de dejarla en blanco.
+
+## Modificadores
+
+Al crear una partida se puede cambiar cuántos puntos hacen falta para ganar, la duración, la munición máxima, las granadas, la vida y las recompensas, y en No muertos también el arma y los puntos con los que se empieza, el descanso entre rondas, cuántas barricadas y torretas caben y si hay armas locas. **Destrucción** hace que se rompan los muebles y barandillas o todo el escenario, con huecos en paredes y suelos por los que se ve y se dispara. Se repara mirando de cerca lo roto y manteniendo el botón de acción 2 segundos: gratis, y por 50 puntos en No muertos. Quien entra ve un aviso con lo que ha cambiado: en la lista de salas, en la espera, al empezar y en la pausa. La lista está en `packages/sim/src/rules.ts`.
 
 ## Estructura
 
 ```
 apps/game        El juego: menú, partida, HUD, editor de personaje, controles
 apps/editor      El editor de mapas, una aplicación aparte
+apps/api         Las cuentas, las estadísticas y las clasificaciones
 apps/server      El servidor: ficheros del juego y partidas en línea
 packages/core            Plano: paredes, salas, plantas, catálogo de objetos
 packages/three-builder   Del plano a geometría 3D
@@ -111,4 +134,4 @@ packages/render          Gráficos: personajes, armas, mapa, luces, efectos
 - **Objeto nuevo**: ficha en `packages/core/src/objects.ts` y modelo en `packages/three-builder/src/objects.ts`. Después, `npm run gen:hitboxes` para que las balas choquen con su forma.
 - **Pieza o estampado del personaje**: `packages/render/src/skin.ts`, `body.ts` y `patterns.ts`.
 
-Decisiones: [docs/plan.md](docs/plan.md). Mejoras hechas y pendientes: [docs/mejoras.md](docs/mejoras.md) y [docs/mando.md](docs/mando.md). Modo Objetos: [docs/objetos.md](docs/objetos.md).
+Decisiones: [docs/plan.md](docs/plan.md). Mejoras hechas y pendientes: [docs/mejoras.md](docs/mejoras.md) y [docs/mando.md](docs/mando.md). Modo Objetos: [docs/objetos.md](docs/objetos.md). Escenario destructible: [docs/destruccion.md](docs/destruccion.md).

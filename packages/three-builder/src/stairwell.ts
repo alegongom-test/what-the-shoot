@@ -17,12 +17,14 @@ export function buildStairwell(f: FurnitureItem): Group {
   const hw = f.size.w / 2;
   const hd = f.size.d / 2;
   const t = 0.02;
-  const y0 = -SLAB_THICKNESS;
+  // A hair past the faces of the slab, which would flicker with these.
+  const y0 = -SLAB_THICKNESS - 0.003;
+  const y1 = -0.003;
   const rim: LBox[] = [
-    [-hw - t, -hw, y0, 0, -hd, hd],
-    [hw, hw + t, y0, 0, -hd, hd],
-    [-hw, hw, y0, 0, hd, hd + t],
-    [-hw, hw, y0, 0, -hd - t, -hd],
+    [-hw - t, -hw, y0, y1, -hd, hd],
+    [hw, hw + t, y0, y1, -hd, hd],
+    [-hw, hw, y0, y1, hd, hd + t],
+    [-hw, hw, y0, y1, -hd - t, -hd],
   ];
   const rail: LBox[] = [];
   const r = 0.02;

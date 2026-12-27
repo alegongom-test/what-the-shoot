@@ -3,8 +3,10 @@ import {
   catalogById,
   furnitureObb,
   isLow,
+  isOutdoor,
   isStraightStair,
   openAbove,
+  roomAt,
   levelStairs,
   levelVoids,
   listLevels,
@@ -15,6 +17,8 @@ import {
   wallKindInfo,
   wallLength,
   wallPieces,
+  wallPoint,
+  wallTangent,
   type FurnitureItem,
   type PlanContent,
   type Ring,
@@ -22,6 +26,7 @@ import {
 } from '@wts/core';
 import { liftRing, type BorderKind, type Lift as LiftSpec } from '@wts/maps';
 import { buildBorder, type Border } from './border';
+import { Breaks } from './breaks';
 import { CABIN, Lift } from './lifts';
 import hitboxes from './hitboxes.json';
 import { canHide, type Part, type Thing } from './things';
@@ -72,6 +77,14 @@ export interface BoxCollider {
   /** A whole piece of furniture for people; whoever is the size of an object bumps into its parts instead. */
   coarse?: boolean;
   gone?: boolean;
+  /** Part of a wall that may get holes: height of its floor, and whether it looks outside. */
+  wall?: { floor: number; outer: boolean };
+  /** Its grid in `Breaks.panels`. */
+  panel?: number;
+  /** Fence or railing: the wall of the plan it comes from, the stretch of it (metres along) and where the middle of the box falls. */
+  fence?: { edge: string; level: number; from: number; to: number; origin: number; top: number; wood: boolean };
+  /** Low enough to jump over, and leading nowhere one shouldn't get to (see `Nav.judge`). */
+  vault?: boolean;
 }
 
 export interface Slab {
@@ -81,6 +94,11 @@ export interface Slab {
   y1: number;
   /** Top ceiling: nobody is meant to walk on it. */
   roof: boolean;
+  /** Floor of the building it holds up, from 1, and whether it's that floor or the ceiling right under it. */
+  deck?: number;
+  floor?: boolean;
+  /** Its grid in `Breaks.panels`. */
+  panel?: number;
   minX: number;
   maxX: number;
   minZ: number;
@@ -104,10 +122,14 @@ export interface RayHit {
   n: Vec3;
   surface: Surface;
   box?: BoxCollider;
+  /** Grid of the wall or floor it hits, if it can get holes. */
+  panel?: number;
 }
 
 export const BODY_RADIUS = 0.28;
 export const STEP = 0.42;
+/** Highest fence one can jump over. */
+export const VAULT = 1.45;
 const CELL = 2;
 
 type Bounds = { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -125,6 +147,10 @@ function inRing(x: number, z: number, ring: Vec2[]): boolean {
   return inside;
 }
 
+/** Built with mitred corners; garden walls and fences just end. */
+const MITRED = new Set(['wall', 'parapet']);
+/** Kinds of low wall that break as pieces: garden walls of brick or stone and hedges don't. */
+const FRAIL = new Set(['railing', 'glass', 'fence', 'picket', 'mesh']);
 const METALLIC = new Set([
   'fridge', 'oven', 'dishwasher', 'washer', 'dryer', 'boiler', 'radiator', 'hood', 'metal-shelf', 'filing-cabinet', 'car', 'barrel', 'container',
   'dumpster', 'generator', 'pipes', 'locker', 'vending-machine', 'bbq', 'spiral-stairs', 'towel-radiator', 'air-conditioner', 'desktop-pc', 'bicycle',
@@ -137,6 +163,9 @@ export class World {
   readonly slabs: Slab[] = [];
   readonly ramps: Ramp[] = [];
   readonly lifts: Lift[];
+  /** Low railings, with the height they're drawn at (see `guard`). */
+  guarded = false;
+  readonly rails: { box: BoxCollider; top: number; floor: number }[] = [];
   /** Every piece of furniture, as a body. */
   readonly things: Thing[] = [];
   /** Playable rectangle (nobody leaves it). */
@@ -157,21 +186,21 @@ export class World {
     const stairsByLevel = allLevelViews(plan);
     const levels = listLevels(plan);
     stairsByLevel.forEach(({ info, content }, i) => {
-      this.addWalls(content, info.elevation, i > 0);
+      this.addWalls(content, info.elevation, i);
       const stairs = levelStairs(plan, info.id);
       const voids = levelVoids(plan, info.id);
       const leaving = new Set(stairs.leaving.map((f) => f.id));
       for (const f of content.furniture) this.addFurniture(f, info.elevation, leaving.has(f.id));
       const top = info.elevation + content.settings.wallHeight;
       // Floors above the ground, and ceilings.
-      if (i > 0) for (const r of content.rooms) if (r.kind !== 'void' || !voids.own.length) this.addSlab(r.polygon, [...stairs.arriving.map(stairRing), ...voids.own], info.elevation - SLAB_THICKNESS, info.elevation, false);
+      if (i > 0) for (const r of content.rooms) if (r.kind !== 'void' || !voids.own.length) this.addSlab(r.polygon, [...stairs.arriving.map(stairRing), ...voids.own], info.elevation - SLAB_THICKNESS, info.elevation, false, i, true);
       if (content.settings.ceiling)
         for (const r of content.rooms) {
           if (openAbove(content, r)) continue;
           const y = info.elevation + (r.ceilingHeight ?? content.settings.wallHeight);
-          // A lower ceiling is a roof one can stand on.
-          if (isLow(content, r)) this.addSlab(r.polygon, [], y, y + 0.12, true);
-          else this.addSlab(r.polygon, [...stairs.leaving.map(stairRing), ...voids.above], y, levels[i + 1] ? Math.max(y + 0.05, top + SLAB_THICKNESS) : y + 0.12, !levels[i + 1]);
+          // A lower ceiling is a roof one can stand on (as thin as it's drawn).
+          if (isLow(content, r)) this.addSlab(r.polygon, [], y, y + 0.01, true);
+          else this.addSlab(r.polygon, [...stairs.leaving.map(stairRing), ...voids.above], y, levels[i + 1] ? Math.max(y + 0.05, top + SLAB_THICKNESS) : y + 0.12, !levels[i + 1], levels[i + 1] ? i + 1 : undefined);
         }
       for (const f of stairs.arriving) this.addStairRails(f, info.elevation);
     });
@@ -200,8 +229,44 @@ export class World {
     this.box({ cx: (a[0] + b[0]) / 2, cz: -(a[1] + b[1]) / 2, hx: len / 2, hz: half, ux: dx / len, uz: dz / len, y0, y1, ...k });
   }
 
-  private addWalls(c: PlanContent, elev: number, upper: boolean) {
+  /**
+   * Raises the railings and low fences for bodies, so that nobody gets over them by jumping, or
+   * leaves them as they're drawn. Bullets and sight don't notice. Those that only save a detour stay low.
+   */
+  guard(on: boolean) {
+    this.guarded = on;
+    for (const { box, top } of this.rails) box.y1 = on && !box.vault ? Math.max(top, box.y0 + 3) : top;
+  }
+  /** Top of the low fence somebody at `p` would come across going that way (a unit vector), if it's one to jump over. */
+  vaultAhead(p: Vec3, ux: number, uz: number): number | null {
+    for (let d = 0.2; d < 1.3; d += 0.2) {
+      const [x, z] = [p.x + ux * d, p.z + uz * d];
+      for (const b of this.near(x, z)) {
+        if (!b.vault || b.y1 < p.y + 0.3 || b.y1 > p.y + VAULT + 0.05 || b.y0 > p.y + 1) continue;
+        const [dx, dz] = [x - b.cx, z - b.cz];
+        if (Math.abs(dx * b.ux + dz * b.uz) <= b.hx + BODY_RADIUS && Math.abs(-dx * b.uz + dz * b.ux) <= b.hz + 0.05) return b.y1;
+      }
+    }
+    return null;
+  }
+
+  private addWalls(c: PlanContent, elev: number, level: number) {
+    const upper = level > 0;
     const pos = nodeMap(c.walls);
+    const meet = new Map<string, { id: string; half: number; dir: Vec2; top: number }[]>();
+    for (const e of c.walls.edges) {
+      const [a, b] = [pos.get(e.a), pos.get(e.b)];
+      if (!a || !b || wallLength(a, b, e.sagitta) < 1e-4) continue;
+      const end = wallTangent(a, b, e.sagitta, wallLength(a, b, e.sagitta));
+      for (const [n, dir] of [[e.a, wallTangent(a, b, e.sagitta, 0)], [e.b, [-end[0], -end[1]] as Vec2]] as const) meet.set(n, [...(meet.get(n) ?? []), { id: e.id, half: e.thickness / 2, dir, top: MITRED.has(e.kind ?? 'wall') ? (e.height ?? wallKindInfo(e.kind).height ?? c.settings.wallHeight) : 0 }]);
+    }
+    /** How far a wall goes on past its end, to fill the (more or less square) corner it makes with others as tall. */
+    const corner = (node: string, id: string): number => {
+      if (c.walls.edges.find((x) => x.id === id)!.sagitta) return 0;
+      const all = meet.get(node)!;
+      const me = all.find((x) => x.id === id)!;
+      return Math.max(0, ...all.filter((x) => x !== me && me.top > 0 && Math.abs(x.top - me.top) < 0.01 && Math.abs(x.dir[0] * me.dir[0] + x.dir[1] * me.dir[1]) < 0.15).map((x) => x.half));
+    };
     for (const e of c.walls.edges) {
       const a = pos.get(e.a);
       const b = pos.get(e.b);
@@ -221,9 +286,23 @@ export class World {
         see: !open,
         surface: (kind === 'fence' ? 'wood' : 'wall') as Surface,
       };
+      const side = (s: number) => roomAt(c.rooms, wallPoint(a, b, e.sagitta, len / 2, s * (half + 0.05)));
+      const outer = [side(1), side(-1)].some((r) => !r || isOutdoor(r));
       const run = (t0: number, t1: number, y0: number, y1: number, kk: typeof k & { pane?: string } = k, h = half) => {
         if (t1 - t0 < 1e-4 || y1 - y0 < 1e-3) return;
-        for (const [p, q] of wallPieces(a, b, e.sagitta, t0, t1)) this.segment(p, q, h, y0, y1, kk);
+        const from = this.boxes.length;
+        const pieces = wallPieces(a, b, e.sagitta, t0, t1);
+        pieces.forEach(([p, q], i) => {
+          const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+          const u: Vec2 = [(q[0] - p[0]) / d, (q[1] - p[1]) / d];
+          const s = i === 0 && t0 < 1e-6 && !kk.pane ? corner(e.a, e.id) : 0;
+          const f = i === pieces.length - 1 && t1 > len - 1e-6 && !kk.pane ? corner(e.b, e.id) : 0;
+          this.segment([p[0] - u[0] * s, p[1] - u[1] * s], [q[0] + u[0] * f, q[1] + u[1] * f], h, y0, y1, kk);
+        });
+        if (!kk.pane && (kind === 'wall' || kind === 'parapet')) for (const box of this.boxes.slice(from)) box.wall = { floor: elev, outer };
+        // (Curved ones are many short pieces: they hold.)
+        if (!kk.pane && pieces.length === 1 && this.boxes.length > from && FRAIL.has(kind)) this.boxes[from]!.fence = { edge: e.id, level, from: t0, to: t1, origin: (t0 + t1) / 2, top: y1, wood: kind !== 'railing' && kind !== 'mesh' };
+        if (kind !== 'wall' && !kk.pane && y1 - elev > 0.3 && y1 - elev < 1.7) for (const box of this.boxes.slice(from)) this.rails.push({ box, top: y1, floor: elev });
       };
       let cursor = 0;
       const ops = c.openings.filter((o) => o.edgeId === e.id).sort((x, y) => x.offset - y.offset);
@@ -259,7 +338,7 @@ export class World {
     const whole = (k = 1): Part[] => [[(-w / 2) * k, (w / 2) * k, 0, h, (-d / 2) * k, (d / 2) * k]];
     const thing: Thing = {
       index: item, id: f.id, kind: f.catalogId, name: cat?.name ?? 'Objeto', x: at.cx, y: y0, z: at.cz, yaw: f.rotationY, w, d, h,
-      solid: !cat?.loose && !flat && frac > 0, hides: canHide(f), parts: whole(cat?.soft ? Math.max(0.5, frac) : 1),
+      solid: !cat?.loose && !flat && frac > 0, hides: canHide(f), structure: cat?.fullHeight || cat?.toNextFloor || f.catalogId === 'concrete-barrier', parts: whole(cat?.soft ? Math.max(0.5, frac) : 1),
     };
     this.things.push(thing);
     if (stairs && isStraightStair(f)) {
@@ -314,18 +393,21 @@ export class World {
     }
   }
 
-  private addSlab(ring: Ring, cuts: Ring[], y0: number, y1: number, roof: boolean) {
+  private addSlab(ring: Ring, cuts: Ring[], y0: number, y1: number, roof: boolean, deck?: number, floor = false) {
     const r = toXZ(ring);
     const xs = r.map((p) => p[0]);
     const zs = r.map((p) => p[1]);
-    this.slabs.push({ ring: r, cuts: cuts.map(toXZ), y0, y1, roof, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) });
+    this.slabs.push({ ring: r, cuts: cuts.map(toXZ), y0, y1, roof, deck, floor, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) });
   }
 
-  /** Railing around a stairwell, open where the flight arrives. */
+  /**
+   * Railing around a stairwell, open where the flight arrives. For bodies it goes from the underside
+   * of the slab, whose edge nobody gets into from the steps, to over their heads: nobody climbs it.
+   */
   private addStairRails(f: FurnitureItem, elev: number) {
     const [fl, fr, br, bl] = stairRing(f) as [Vec2, Vec2, Vec2, Vec2];
     const rail = { move: true, shot: false, see: false, surface: 'metal' as Surface };
-    const add = (a: Vec2, b: Vec2) => this.segment(a, b, 0.03, elev, elev + 0.95, rail);
+    const add = (a: Vec2, b: Vec2) => this.segment(a, b, 0.03, elev - SLAB_THICKNESS, elev + 2.4, rail);
     add(fl, fr);
     add(fr, br);
     add(bl, fl);
@@ -383,6 +465,11 @@ export class World {
     return (fine ? this.fine : this.grid).get(this.key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NONE;
   }
 
+  /** Pieces of furniture, solid for bodies, whose top is at (x, z). */
+  tops(x: number, z: number): BoxCollider[] {
+    return this.near(x, z).filter((b) => b.item !== undefined && Math.abs((x - b.cx) * b.ux + (z - b.cz) * b.uz) <= b.hx && Math.abs(-(x - b.cx) * b.uz + (z - b.cz) * b.ux) <= b.hz);
+  }
+
   /** Something put up during the match that stops bodies, but neither bullets nor sight. */
   putUp(b: Omit<BoxCollider, 'r'>): BoxCollider {
     const box = { ...b, r: Math.hypot(b.hx, b.hz) };
@@ -401,6 +488,41 @@ export class World {
     let hit = false;
     for (const b of this.boxes) if (b.pane === id && !b.gone) hit = b.gone = true;
     return hit;
+  }
+
+  // ---------- what breaks ----------
+  breaks: Breaks | null = null;
+  /** Lets the match break it: 1, furniture and fences; 2, walls and floors too. Always starts whole. */
+  allowBreaks(much: number) {
+    for (const b of this.boxes) delete b.panel;
+    for (const s of this.slabs) delete s.panel;
+    this.breaks = much > 0 ? new Breaks(this, much > 1) : null;
+    this.fences = this.boxes.filter((b) => b.fence);
+  }
+  private fences: BoxCollider[] = [];
+  inSlab(s: Slab, x: number, z: number): boolean {
+    return x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ && inRing(x, z, s.ring) && !s.cuts.some((c) => inRing(x, z, c));
+  }
+  /** Whether a wall, a rail or a lift, not furniture, is within `r` of (x, z) between those heights. */
+  structureNear(x: number, z: number, y0: number, y1: number, r: number, except?: BoxCollider): boolean {
+    return this.near(x, z).some((b) => {
+      if (b === except || b.item !== undefined || b.y0 >= y1 || b.y1 <= y0) return false;
+      const [dx, dz] = [x - b.cx, z - b.cz];
+      return Math.hypot(Math.max(0, Math.abs(dx * b.ux + dz * b.uz) - b.hx), Math.max(0, Math.abs(-dx * b.uz + dz * b.ux) - b.hz)) < r;
+    });
+  }
+  /** Fences a ray goes through on its way, those that don't stop bullets included, closest first. */
+  fencesAhead(o: Vec3, d: Vec3, max: number): { t: number; box: BoxCollider }[] {
+    const out: { t: number; box: BoxCollider }[] = [];
+    for (const box of this.fences) {
+      const oz = -(o.x - box.cx) * box.uz + (o.z - box.cz) * box.ux;
+      const dz = -d.x * box.uz + d.z * box.ux;
+      const t = -oz / dz;
+      if (!(t > 0 && t < max)) continue;
+      const [x, y, z] = [o.x + d.x * t, o.y + d.y * t, o.z + d.z * t];
+      if (y > box.y0 && y < box.fence!.top && Math.abs((x - box.cx) * box.ux + (z - box.cz) * box.uz) < box.hx) out.push({ t, box });
+    }
+    return out.sort((a, b) => a.t - b.t);
   }
 
   // ---------- movement ----------
@@ -521,9 +643,10 @@ export class World {
   // ---------- rays ----------
   /**
    * First thing a ray hits within `max`. `d` must be a unit vector. mode 'shot': bullets (loose
-   * objects and window panes included); 'throw': grenades; 'see': line of sight. `skip` filters boxes out.
+   * objects and window panes included); 'throw': grenades; 'see': line of sight. `skip` filters boxes out. `whole`: as if there were no holes.
    */
-  raycast(o: Vec3, d: Vec3, max: number, mode: 'shot' | 'see' | 'throw' = 'shot', skip?: (b: BoxCollider) => boolean): RayHit | null {
+  raycast(o: Vec3, d: Vec3, max: number, mode: 'shot' | 'see' | 'throw' = 'shot', skip?: (b: BoxCollider) => boolean, whole = mode === 'throw'): RayHit | null {
+    const breaks = whole ? null : this.breaks;
     let best = max;
     let hit: RayHit | null = null;
     const plane = (y: number, ny: number) => {
@@ -543,8 +666,9 @@ export class World {
           const x = o.x + d.x * t;
           const z = o.z + d.z * t;
           if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ || !inRing(x, z, s.ring) || s.cuts.some((c) => inRing(x, z, c))) continue;
+          if (breaks && s.panel !== undefined && breaks.crossesFloor(s.panel, o, d)) continue;
           best = t;
-          hit = { t, n: { x: 0, y: ny, z: 0 }, surface: 'wall' };
+          hit = { t, n: { x: 0, y: ny, z: 0 }, surface: 'wall', panel: s.panel };
         }
       }
     }
@@ -589,10 +713,10 @@ export class World {
         if (t0 > t1) miss = true;
       }
       if (miss || t0 <= 1e-6 || t0 >= best) continue;
-      if (skip?.(b)) continue;
+      if (skip?.(b) || (breaks && b.panel !== undefined && breaks.crossesWall(b.panel, o, d))) continue;
       best = t0;
       const n = axis === 1 ? { x: 0, y: sign, z: 0 } : axis === 0 ? { x: b.ux * sign, y: 0, z: b.uz * sign } : { x: -b.uz * sign, y: 0, z: b.ux * sign };
-      hit = { t: t0, n, surface: b.surface, box: b };
+      hit = { t: t0, n, surface: b.surface, box: b, panel: axis === 2 ? b.panel : undefined };
     }
     return hit;
   }

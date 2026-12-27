@@ -1,5 +1,5 @@
 import { DEFAULT_SKIN, isTouch, parseSkin, type CharacterSkin, type QualityId } from '@wts/render';
-import { cleanMods, DEFAULT_STREAKS, isWeapon, STREAK_LEVELS, streakById, throwableById, weaponById, type BotLevel, type Loadout, type ModeId } from '@wts/sim';
+import { cleanMods, cleanRules, DEFAULT_STREAKS, isWeapon, STREAK_LEVELS, streakById, throwableById, weaponById, type BotLevel, type Loadout, type ModeId, type RuleChanges } from '@wts/sim';
 import { reactive, watch } from 'vue';
 import { DEFAULT_KEYS, parseBindings, type Bindings } from './engine/bindings';
 import { DEFAULT_PAD, parsePad, type PadSettings } from './engine/gamepad';
@@ -27,6 +27,8 @@ export interface Settings {
   volume: number;
   quality: QualityId | 'auto';
   showFps: boolean;
+  /** Quick messages: reads them and may send them. */
+  chat: boolean;
   primary: string;
   secondary: string;
   /** Attachments of each weapon. */
@@ -47,6 +49,10 @@ export interface Settings {
   open: boolean;
   /** Online: people needed to start. */
   min: number;
+  /** Online: seconds until it starts without those who aren't ready; 0 to wait for them. */
+  wait: number;
+  /** What's different from usual in the matches one starts. */
+  rules: RuleChanges;
   keys: Bindings;
   pad: PadSettings;
   touchLayout: TouchLayout;
@@ -71,6 +77,7 @@ const DEFAULTS: Settings = {
   volume: 0.7,
   quality: 'auto',
   showFps: false,
+  chat: true,
   primary: 'rifle',
   secondary: 'pistol',
   mods: {},
@@ -85,6 +92,8 @@ const DEFAULTS: Settings = {
   coop: false,
   open: true,
   min: 2,
+  wait: 90,
+  rules: {},
   keys: DEFAULT_KEYS,
   pad: DEFAULT_PAD,
   touchLayout: DEFAULT_LAYOUT,
@@ -92,7 +101,7 @@ const DEFAULTS: Settings = {
   level: 'normal',
   role: 'any',
 };
-export const LIMITS = { fov: [70, 120], sensitivity: [0.1, 5], aimSensitivity: [0.2, 2], touchSensitivity: [0.2, 3], headBob: [0, 1], volume: [0, 1], bots: [0, 23], allies: [0, 11], enemies: [1, 12], min: [1, 8], touchOpacity: [0.25, 1] } as const;
+export const LIMITS = { fov: [70, 120], sensitivity: [0.1, 5], aimSensitivity: [0.2, 2], touchSensitivity: [0.2, 3], headBob: [0, 1], volume: [0, 1], bots: [0, 23], allies: [0, 11], enemies: [1, 12], min: [1, 8], wait: [0, 600], touchOpacity: [0.25, 1] } as const;
 
 const KEY = 'wts:settings';
 const SKIN_KEY = 'wts:character';
@@ -125,6 +134,7 @@ function load(): Settings {
   const mods = (saved.mods && typeof saved.mods === 'object' ? saved.mods : {}) as Record<string, unknown>;
   out.mods = Object.fromEntries(Object.entries(mods).filter(([k, v]) => isWeapon(k) && Array.isArray(v)).map(([k, v]) => [k, [...cleanMods(k, v as unknown[])]]));
   if (!['any', 'hunter', 'prop'].includes(out.role)) out.role = DEFAULTS.role;
+  out.rules = cleanRules(saved.rules);
   if (!throwableById(out.throwable)) out.throwable = DEFAULTS.throwable;
   const streaks = Array.isArray(saved.streaks) ? saved.streaks : [];
   out.streaks = STREAK_LEVELS.map((l, i) => streaks.find((s) => streakById(s)?.level === l) ?? DEFAULT_STREAKS[i]!);

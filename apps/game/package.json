@@ -8,6 +8,7 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
+    "@wts/account": "*",
     "@wts/core": "*",
     "@wts/maps": "*",
     "@wts/net": "*",

@@ -1,8 +1,13 @@
-import { ACTS, BURST, FOES, foeById, ROCK, roundPlan, SLAM, SPIT, type FoeAct, type FoeKind, type FoeState } from './foes';
+import { ACTS, bossRound, BURST, FOES, foeById, ROCK, roundPlan, SLAM, SPIT, type FoeAct, type FoeKind, type FoeState } from './foes';
 import { FlowField } from './flow';
 import { chestAt, eyeAt, idleInput, type Match, type Player } from './match';
-import { modsForSale, priceOf, weaponsForSale } from './shop';
-import type { ProjectileSpec } from './weapons';
+import { burstAt, flame, toss, SHRUNK } from './havoc';
+import { CRAZY } from './crazy';
+import { boostById, BOOSTS, CRATE, DROP, noBoosts, POWER, POWERS, type BoostKind, type Boosts, type Crate, type Drop } from './powers';
+import { carryOf, modsForSale, priceOf, weaponsForSale } from './shop';
+import { buildById, BUILDS } from './turrets';
+import type { Wall } from './walls';
+import { weaponById, type ProjectileSpec } from './weapons';
 import type { Vec3 } from './world';
 
 /** What everybody knows about how the match against the undead is going. */
@@ -13,16 +18,24 @@ export interface HordeState {
   left: number;
   /** Undead still to be beaten in this round. */
   foes: number;
+  /** Seconds left of what somebody picked up, for everybody; what's lying around; and the crate, on the rounds it comes. */
+  boosts: Boosts;
+  drops: Drop[];
+  crate: Crate | null;
 }
 
 /** Seconds before the first round, and between rounds. */
-export const BREAKS = { first: 12, next: 15 };
-/** Seconds one lasts on the ground, those a mate needs to help, from how close, and the health one gets up with. */
-export const DOWN = { time: 20, help: 3.5, reach: 1.8, health: 50, alone: 3 };
-export const POINTS = { start: 500, late: 300, damage: 0.5, head: 30, revive: 150, round: 100, perRound: 25 };
+export const BREAKS = { first: 12, bosses: 25, next: 15 };
+/** Seconds one lasts on the ground, those a mate needs to help, from how close, and the part of its health one gets up with. */
+export const DOWN = { time: 20, help: 3.5, reach: 1.8, health: 0.5, alone: 3 };
+export const POINTS = { start: 500, /** Enough for a good weapon: nothing small comes to earn them with. */ bosses: 2000, late: 300, damage: 0.5, head: 30, revive: 150, round: 100, perRound: 25 };
 /** How high its hands get, from its feet: hiding on a crate isn't enough. */
 const REACH_UP = 2.2;
 const EGGS = 6;
+/** Seconds between one map of distances to people and the next. */
+const FIELD_REST = 0.2;
+/** How fast one goes up a wall, m/s. */
+const UP = 2.1;
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -33,16 +46,23 @@ const yawTo = (a: Vec3, b: Vec3) => Math.atan2(-(b.x - a.x), -(b.z - a.z));
  * and moves them. It only runs where the match is decided: a client's copy gets the result.
  */
 export class Horde {
-  readonly state: HordeState = { round: 0, phase: 'break', left: BREAKS.first, foes: 0 };
+  readonly state: HordeState = { round: 0, phase: 'break', left: BREAKS.first, foes: 0, boosts: noBoosts(), drops: [], crate: null };
+  /** Until something may fall again, and until bots look at what there is around. */
+  private dropIn = 20;
+  private errands = 3;
   readonly field: FlowField;
   private plan = roundPlan(1, 1);
   /** Still to come in this round, first one first. */
   private queue: FoeKind[] = [];
   private spawnIn = 0;
+  private fieldIn = 0;
   private nextId = 1;
 
   constructor(private m: Match) {
     this.field = new FlowField(m.prepared.nav);
+    if (m.mode.bosses) this.state.left = BREAKS.bosses;
+    // Looked for now, and not in the middle of a round.
+    void m.prepared.nav.ledges;
   }
 
   private get rnd() {
@@ -59,9 +79,14 @@ export class Horde {
   // ---------- rounds ----------
   tick(dt: number) {
     const { m, state } = this;
-    this.field.advance(() => this.prey);
+    // Nobody gets far in a fifth of a second, and it's the most expensive thing there is here.
+    if (this.field.busy || !this.field.runs || (this.fieldIn -= dt) <= 0) {
+      this.field.advance(() => this.prey);
+      this.fieldIn = FIELD_REST;
+    }
     this.mates(dt);
     if (m.over) return;
+    this.extras(dt);
     if (state.phase === 'break') {
       state.left = Math.max(0, state.left - dt);
       if (state.left <= 0) this.begin(state.round + 1);
@@ -81,22 +106,30 @@ export class Horde {
   /** Starts a round. */
   begin(round: number) {
     const { m, state } = this;
-    const plan = (this.plan = roundPlan(round, m.people.length));
-    this.queue = Array.from({ length: plan.count }, () => this.pick(round));
-    if (plan.boss) this.queue.unshift(plan.boss);
+    if (m.mode.bosses) {
+      const plan = (this.plan = bossRound(round, m.people.length));
+      this.queue = [...plan.bosses];
+      if (round === 1) for (const p of m.people) if (p.bot) this.shopping(p);
+    } else {
+      this.plan = roundPlan(round, m.people.length);
+      this.queue = Array.from({ length: this.plan.count }, () => this.pick(round));
+      if (this.plan.boss) this.queue.unshift(this.plan.boss);
+    }
+    const { plan } = this;
     Object.assign(state, { round, phase: 'fight', left: 0, foes: this.queue.length });
     this.spawnIn = 0.5;
     m.events.push({ type: 'round', round, boss: plan.boss });
   }
   private pick(round: number): FoeKind {
-    const list = FOES.filter((f) => f.weight && round >= f.from).map((f) => ({ id: f.id, w: f.weight * (f.from > 1 ? 1 + 0.08 * (round - f.from) : 1) }));
+    const list = FOES.filter((f) => f.weight && round >= f.from && (!f.climbs || this.m.prepared.nav.ledges.length)).map((f) => ({ id: f.id, w: f.weight * (f.from > 1 ? 1 + 0.08 * (round - f.from) : 1) }));
     let r = this.rnd * list.reduce((n, f) => n + f.w, 0);
     return (list.find((f) => (r -= f.w) <= 0) ?? list[0]!).id;
   }
   private cleared() {
     const { m, state } = this;
-    Object.assign(state, { phase: 'break', left: BREAKS.next, foes: 0 });
+    Object.assign(state, { phase: 'break', left: m.rules.rest, foes: 0, crate: null });
     m.events.push({ type: 'cleared', round: state.round });
+    if (state.round + 1 >= CRATE.from && this.rnd < CRATE.chance) this.crate();
     for (const p of m.people) {
       this.earn(p, POINTS.round + POINTS.perRound * state.round);
       if (!p.alive) m.spawn(p);
@@ -106,6 +139,7 @@ export class Horde {
   }
 
   earn(p: Player, points: number) {
+    if (this.state.boosts.gold > 0) points *= 2;
     p.points += Math.round(points);
     p.score += Math.round(points);
   }
@@ -136,22 +170,206 @@ export class Horde {
   fall(p: Player, by: Player | null) {
     Object.assign(p, { health: 1, down: DOWN.time, helped: 0, burn: 0, poison: 0, slow: 0, reloading: 0, throwing: 0, knife: 0, ads: 0, streak: 0 });
     this.m.events.push({ type: 'down', player: p.id, by: by?.foe?.kind ?? null });
+    if (p.powers.includes('laugh')) burstAt(this.m, p, 'laugh', { x: p.x, y: p.y + 0.8, z: p.z }, POWER.laugh.radius, POWER.laugh.damage);
   }
   private getUp(p: Player, by: Player | null) {
-    Object.assign(p, { health: DOWN.health, down: 0, helped: 0, protectedFor: 1.5, sinceHurt: 0 });
+    Object.assign(p, { health: p.base * DOWN.health, down: 0, helped: 0, protectedFor: 1.5, sinceHurt: 0 });
     this.m.events.push({ type: 'up', player: p.id, by: by?.id ?? null });
   }
 
   /** What a bot does with its points between rounds. */
   private shopping(p: Player) {
     const { m } = this;
-    const best = Math.max(...p.weapons.map((w) => priceOf(`w:${w.id}`) ?? 0));
+    const worth = (id: string) => priceOf(`w:${id}`) ?? 0;
+    const best = Math.max(...p.weapons.map((w) => worth(w.id)));
+    const spot = () => (p.weapons.length < carryOf(p) ? '' : `@${p.weapons.reduce((k, w, i) => (worth(w.id) < worth(p.weapons[k]!.id) ? i : k), 0)}`);
+    // Saved up enough for a crazy one: whatever comes.
+    const mad = CRAZY.filter((w) => !m.locked.has(w.id) && !p.weapons.some((x) => x.id === w.id));
+    if (mad.length && !p.weapons.some((w) => weaponById(w.id).crazy)) m.buy(p, `w:${mad[Math.floor(this.rnd * mad.length)]!.id}${spot()}`);
     const better = weaponsForSale(m.locked).filter((w) => w.class !== 'launcher' && w.class !== 'sniper' && priceOf(`w:${w.id}`)! > best && priceOf(`w:${w.id}`)! <= p.points);
-    if (better.length) m.buy(p, `w:${better[better.length - 1 - Math.floor(this.rnd * Math.min(3, better.length))]!.id}`);
+    if (better.length) m.buy(p, `w:${better[better.length - 1 - Math.floor(this.rnd * Math.min(3, better.length))]!.id}${spot()}`);
     m.buy(p, 'ammo');
     if (p.armor < 50) m.buy(p, 'armor');
     const mods = modsForSale(m.weapon(p).state.id, m.locked);
     if (mods.length && p.points > 1200) m.buy(p, `m:${mods[Math.floor(this.rnd * mods.length)]!.id}`);
+    // What keeps one alive goes first; the rest, as it comes.
+    if (this.rnd < 0.6) {
+      const powers = POWERS.filter((x) => !p.powers.includes(x.id) && !m.locked.has(x.id));
+      const next = powers.find((x) => ['tough', 'hide', 'deft'].includes(x.id)) ?? powers[Math.floor(this.rnd * powers.length)];
+      if (next && p.points > next.price + 400) m.buy(p, next.id);
+    }
+  }
+
+  // ---------- what falls, the crate and errands ----------
+  private extras(dt: number) {
+    const { m, state } = this;
+    const { boosts } = state;
+    for (const b of BOOSTS) boosts[b.id] = Math.max(0, boosts[b.id] - dt);
+    this.dropIn -= dt;
+    state.drops = state.drops.filter((d) => {
+      if ((d.left -= dt) <= 0) return false;
+      const by = m.people.find((p) => p.alive && p.down <= 0 && flat(p, d) < DROP.reach && Math.abs(p.y - d.y) < 1.3);
+      if (!by) return true;
+      boosts[d.kind] = boostById(d.kind).time;
+      m.events.push({ type: 'boost', kind: d.kind, player: by.id });
+      return false;
+    });
+    for (const p of m.people) {
+      if (!p.alive || p.down > 0) continue;
+      if (p.sprinting && p.grounded && p.powers.includes('trail')) flame(m, p, 'trail', p, 3);
+      for (const w of p.weapons) {
+        if (!w.mods?.includes('bottomless')) continue;
+        // The whole reserve in a minute and a half.
+        const max = m.reserveOf(p, w);
+        const rate = max / 90;
+        if (w.reserve < max && Math.floor(m.time * rate) !== Math.floor((m.time - dt) * rate)) w.reserve++;
+      }
+    }
+    if ((this.errands -= dt) > 0) return;
+    this.errands = 1;
+    for (const p of m.people) if (p.bot && p.alive && p.down <= 0) this.errand(p);
+  }
+  /** Bots buy from the crate next to them, and spend what they have left on a turret when there's a quiet moment. */
+  private errand(p: Player) {
+    const { m, state } = this;
+    if (state.crate && this.tempted(p) && flat(p, state.crate) < CRATE.reach) {
+      const k = p.weapons.findIndex((w) => !weaponById(w.id).crazy);
+      if (p.weapons.length >= carryOf(p) && k !== p.current && k >= 0) p.current = k;
+      m.buy(p, 'x:crate');
+    }
+    const turrets = m.walls.filter((w) => w.kind && w.kind !== 'wall');
+    if (state.phase !== 'break' || p.points < 3000 || turrets.length >= m.rules.turrets || turrets.some((w) => w.owner === p.id) || this.rnd > 0.3) return;
+    const kinds = BUILDS.filter((b) => b.id !== 'wall' && b.price + 1000 < p.points);
+    if (kinds.length) m.buy(p, kinds[Math.floor(this.rnd * kinds.length)]!.id);
+  }
+  private tempted(p: Player) {
+    const { crate } = this.state;
+    return !!crate && p.points >= priceOf('x:crate', p)! && !p.weapons.some((w) => weaponById(w.id).crazy) && !this.m.locked.has(crate.weapon);
+  }
+  /** Something worth walking to, for a bot. */
+  lure(p: Player): Vec3 | null {
+    const { crate, drops, phase } = this.state;
+    const drop = drops.find((d) => flat(d, p) < 18 && Math.abs(d.y - p.y) < 2);
+    if (drop) return { x: drop.x, y: drop.y, z: drop.z };
+    return crate && phase === 'break' && this.tempted(p) ? { x: crate.x, y: crate.y, z: crate.z } : null;
+  }
+  /** Leaves the crate somewhere one can walk to. */
+  crate(weapon?: string, at?: Vec3) {
+    const { m, state, field } = this;
+    const { nav } = m.prepared;
+    const list = CRAZY.filter((w) => !m.locked.has(w.id));
+    if (!list.length) return;
+    let best = at ?? null;
+    let score = Infinity;
+    for (let i = 0; i < 30 && !at; i++) {
+      const n = nav.mainNodes[Math.floor(this.rnd * nav.mainNodes.length)]!;
+      const s = Math.abs(field.from(n) - 16);
+      if (best && !(s < score)) continue;
+      best = nav.nodes[n]!;
+      score = s;
+    }
+    if (!best) return;
+    state.crate = { x: best.x, y: best.y, z: best.z, weapon: weapon ?? list[Math.floor(this.rnd * list.length)]!.id };
+    m.events.push({ type: 'crate', at: { x: best.x, y: best.y, z: best.z } });
+  }
+  drop(kind: BoostKind, at: Vec3) {
+    const y = this.m.world.groundHeight(at.x, at.z, at.y + 0.3);
+    if (y === -Infinity) return;
+    this.state.drops.push({ id: this.m.newId(), kind, x: at.x, y, z: at.z, left: DROP.wait });
+    this.dropIn = DROP.every;
+    this.m.events.push({ type: 'drop', kind, at: { x: at.x, y, z: at.z } });
+  }
+
+  // ---------- through the air ----------
+  /** One comes to the ground: from high enough, it hurts, and more to those who weigh more. */
+  landed(p: Player, speed: number) {
+    const f = p.foe!;
+    const d = foeById(f.kind);
+    const by = this.m.player(f.tossedBy) ?? null;
+    const own = d.jumps && !f.tossedBy;
+    f.toss = 0;
+    f.tossedBy = null;
+    if (speed > 7 && !own) this.m.damage(by, p, (speed - 7) * 0.15 * f.max * (d.boss ? 0.15 : 1), 'fall', false, chestAt(p), { x: 0, y: -1, z: 0 }, true);
+  }
+  /** One that flies stops short: against something solid. */
+  crash(p: Player, moved: number) {
+    const f = p.foe!;
+    const wanted = Math.hypot(p.vx, p.vz);
+    if (wanted < 5 || moved > wanted * 0.35) return;
+    f.toss = 0;
+    const dir = { x: p.vx / wanted, y: 0, z: p.vz / wanted };
+    p.vx *= -0.2;
+    p.vz *= -0.2;
+    this.m.events.push({ type: 'crash', at: chestAt(p) });
+    this.m.damage(this.m.player(f.tossedBy) ?? null, p, wanted * 5, 'crash', false, chestAt(p), dir, true);
+  }
+  stomp(p: Player) {
+    const { damage, radius } = POWER.stomp;
+    this.m.events.push({ type: 'stomp', at: { x: p.x, y: p.y, z: p.z } });
+    for (const q of this.foes) {
+      const l = flat(p, q);
+      if (l > radius || Math.abs(q.y - p.y) > 1.2) continue;
+      const dir = { x: (q.x - p.x) / (l || 1), y: 0, z: (q.z - p.z) / (l || 1) };
+      toss(q, dir, 5, 3, p, 0.5);
+      this.m.damage(p, q, damage, 'stomp', false, chestAt(q), dir, true);
+    }
+  }
+  punch(p: Player, q: Player, dir: Vec3) {
+    const l = Math.hypot(dir.x, dir.z) || 1;
+    toss(q, { x: dir.x / l, y: 0, z: dir.z / l }, 10, 3.5, p, 0.9);
+  }
+  /** The puppet, when they finish it off. */
+  boom(w: Wall) {
+    burstAt(this.m, this.m.player(w.owner) ?? null, 'bait', { x: w.x, y: w.y + 0.9, z: w.z }, 4.2, buildById('bait').damage);
+  }
+  /** Somebody walks over one of the small ones, and that's that. */
+  private underfoot(p: Player): boolean {
+    const q = this.m.people.find((o) => {
+      const l = flat(o, p);
+      return o.alive && o.down <= 0 && l < 0.8 && Math.abs(o.y - p.y) < 0.9 && (o.vx * (p.x - o.x) + o.vz * (p.z - o.z)) / (l || 1) > 1.5;
+    });
+    if (!q) return false;
+    this.m.events.push({ type: 'squash', at: { x: p.x, y: p.y, z: p.z } });
+    this.m.damage(q, p, 1e4, 'squash', false, chestAt(p), { x: 0, y: -1, z: 0 });
+    return !p.alive;
+  }
+  /** Frozen, dancing or in the air: it can't do anything about it. */
+  private helpless(p: Player, f: FoeState, dt: number): boolean {
+    const boss = !!foeById(f.kind).boss;
+    if (this.state.boosts.party > 0 && !boss) f.dance = Math.max(f.dance, 0.2);
+    const [frozen, dance, float, tossed] = [f.frozen > 0, f.dance > 0, f.float > 0, f.toss > 0 && !p.grounded];
+    f.chill = Math.max(0, f.chill - 0.25 * dt);
+    for (const k of ['frozen', 'cold', 'dance', 'float', 'toss', 'shrunk'] as const) f[k] = Math.max(0, f[k] - dt);
+    if (!frozen && !dance && !float && !tossed) return false;
+    if (f.act !== 'walk') this.act(f, 'walk');
+    p.input.forward = p.input.right = 0;
+    f.speed = 0;
+    if (float) {
+      // Up, a while there, and down all at once.
+      p.grounded = false;
+      p.vy = f.float > 0 ? Math.max(0, f.float - 0.7) * 2.6 + this.m.gravity * dt : -10;
+    }
+    if (dance && !frozen) p.input.yaw = wrap(p.yaw + dt * 5 * (p.id.charCodeAt(p.id.length - 1) % 2 ? 1 : -1));
+    return true;
+  }
+  /** Where a jump would take a leaper right now: over a barricade, onto whoever is close, or up to where they are. */
+  private jumpTo(p: Player, f: FoeState, t: Player | null): Vec3 | null {
+    const { m } = this;
+    if (!p.grounded || f.special > 0) return null;
+    const wall = m.walls.find((w) => w.gap(p) < 1.1 && Math.cos(yawTo(p, w) - p.yaw) > 0.3);
+    if (wall) {
+      // To the other side, straight across.
+      const n = { x: Math.sin(wall.yaw), z: Math.cos(wall.yaw) };
+      const side = (p.x - wall.x) * n.x + (p.z - wall.z) * n.z;
+      const go = -Math.sign(side || 1) * (Math.abs(side) + wall.deep + 0.9);
+      const to = { x: p.x + n.x * go, y: p.y, z: p.z + n.z * go };
+      const g = m.world.groundHeight(to.x, to.z, p.y + 0.5);
+      if (Math.abs(g - p.y) < 1) return { ...to, y: g };
+    }
+    if (!t || !t.grounded) return null;
+    const l = flat(p, t);
+    if (l < 2.5 || l > 7.5 || t.y - p.y > 2.6 || t.y - p.y < -4 || !this.clear(p, t)) return null;
+    return { x: t.x - ((t.x - p.x) / l) * 0.8, y: t.y, z: t.z - ((t.z - p.z) / l) * 0.8 };
   }
 
   // ---------- coming in ----------
@@ -189,7 +407,7 @@ export class Horde {
     const near = this.prey[0];
     if (near) p.yaw = yawTo(p, near);
     p.input = { ...idleInput(), yaw: p.yaw };
-    Object.assign(p.foe!, { max, pace: (d.boss ? 1 + (plan.pace - 1) * 0.5 : plan.pace) * (0.88 + this.rnd * 0.24), force: plan.force, wait: 0.6, special: 4 + this.rnd * 2, think: this.rnd * 0.1, hatch: 12 });
+    Object.assign(p.foe!, { max, pace: (d.boss ? 1 + (plan.pace - 1) * 0.5 : plan.pace) * (0.88 + this.rnd * 0.24), force: plan.force, wait: 0.6, special: d.jumps || d.climbs ? 0.4 + this.rnd : 4 + this.rnd * 2, think: this.rnd * 0.1, hatch: 12 });
     return p;
   }
 
@@ -207,6 +425,9 @@ export class Horde {
       if ((f.hatch -= dt) <= 0) this.hatch(p);
       return;
     }
+    p.size = d.size * (f.shrunk > 0 ? SHRUNK[d.boss ? 'boss' : 'size'] : 1);
+    if (f.shrunk > 0 && !d.boss && this.underfoot(p)) return;
+    if (this.helpless(p, f, dt)) return;
     // Dazzled: they don't know where to go.
     if (p.blind > 0.4 && !d.boss) {
       this.act(f, 'walk');
@@ -229,16 +450,25 @@ export class Horde {
       f.wall = null;
       return this.act(f, 'hit');
     }
+    if (d.jumps) {
+      const to = this.jumpTo(p, f, target);
+      if (to) {
+        f.to = to;
+        f.special = 2.2 + this.rnd * 1.5;
+        return this.act(f, 'leap');
+      }
+    }
     const wall = this.m.walls.find((w) => w.gap(p) < 0.5 && Math.cos(yawTo(p, w) - p.yaw) > 0.3);
     if (wall && f.wait <= 0) {
       f.wall = wall.id;
       return this.act(f, 'hit');
     }
+    if (f.climb && !f.climb.path.length && flat(p, this.m.prepared.nav.nodes[f.climb.ledge.foot]!) < 0.3) return this.act(f, 'climb');
     if (!f.to) return;
     const l = flat(p, f.to);
     if (l > 0.05) this.turn(p, yawTo(p, f.to), dt, 7);
-    const hold = f.kind === 'spitter' && near < 7 && near > d.reach ? 0 : 1;
-    f.speed = d.speed * f.pace * (near < d.reach * 0.6 ? 0 : hold);
+    const hold = f.kind === 'spitter' && near < 7 && near > d.reach && this.clear(p, target!) ? 0 : 1;
+    f.speed = d.speed * f.pace * (near < d.reach * 0.6 ? 0 : hold) * (f.shrunk > 0 ? SHRUNK.speed : 1);
     if (l > 0.12 && f.speed > 0) {
       // Straight to the point, whatever way it's still facing.
       const off = wrap(yawTo(p, f.to) - p.yaw);
@@ -274,6 +504,14 @@ export class Horde {
     const way = field.ahead(p);
     if (q && best < 6 && Math.abs(q.y - p.y) < 0.6 && m.prepared.nav.straight(p, q)) f.to = { x: q.x, y: q.y, z: q.z };
     else f.to = way?.to ?? (q && best < 10 ? { x: q.x, y: q.y, z: q.z } : f.to);
+    if (foeById(f.kind).climbs) this.upTheWall(p, f, q ?? null, way?.left ?? Infinity);
+    // A dancing puppet is worth going out of one's way.
+    const bait = m.walls.find((w) => w.kind === 'bait' && w.gap(p) < buildById('bait').range && best > 2 && m.prepared.nav.straight(p, w));
+    if (bait && !foeById(f.kind).boss) {
+      f.to = { x: bait.x, y: bait.y, z: bait.z };
+      f.target = null;
+      f.climb = null;
+    }
     // Not getting anywhere: it comes in by another place.
     const left = way ? Math.min(way.left, 999) : best;
     if (Math.abs(left - f.best) > 0.5) {
@@ -289,6 +527,38 @@ export class Horde {
     Object.assign(p, { x: at.x, y: at.y, z: at.z, vx: 0, vz: 0 });
     Object.assign(f, { idle: 0, to: null });
     return true;
+  }
+
+  /** Whether to go up some wall, and to where it starts. */
+  private upTheWall(p: Player, f: FoeState, q: Player | null, left: number) {
+    const { nav } = this.m.prepared;
+    if (!q || q.y - p.y < 1.5) return void (f.climb = null);
+    if (f.climb) {
+      const { path, ledge } = f.climb;
+      while (path[0] && flat(p, path[0]) < 0.3) path.shift();
+      f.idle = 0;
+      f.to = path[0] ?? nav.nodes[ledge.foot]!;
+      if ((f.climb.left -= 0.1) <= 0) f.climb = null;
+      return;
+    }
+    if (f.special > 0) return;
+    f.special = 1.5;
+    /** Metres of the whole way, being up already or going straight to the foot. */
+    const list = nav.ledges
+      .map((ledge) => {
+        const foot = nav.nodes[ledge.foot]!;
+        return { ledge, rest: (ledge.y - foot.y) * 1.2 + this.field.from(ledge.to), near: Math.abs(foot.y - p.y) < 1.5 ? flat(p, foot) : Infinity };
+      })
+      .filter((x) => x.near + x.rest < left - 3)
+      .sort((a, b) => a.near + a.rest - b.near - b.rest);
+    for (const { ledge, rest } of list.slice(0, 3)) {
+      const path = nav.path(p, nav.nodes[ledge.foot]!);
+      if (!path) continue;
+      const long = path.reduce((n, w, i) => n + flat(path[i - 1] ?? p, w), 0);
+      if (long + rest > left - 3) continue;
+      f.climb = { ledge, path, left: 4 + long };
+      return;
+    }
   }
 
   /** Whatever each kind does that the others don't. True: it has started. */
@@ -327,7 +597,7 @@ export class Horde {
     const i = p.input;
     i.right = 0;
     const once = (at: number) => !f.done && f.t >= at && (f.done = true);
-    if (f.act !== 'charge' && f.act !== 'stunned' && t && f.wall === null) this.turn(p, yawTo(p, t), dt, f.act === 'windup' && f.t > 0.55 ? 0.6 : 5);
+    if (f.act !== 'charge' && f.act !== 'stunned' && t && f.wall === null && f.act !== 'leap' && f.act !== 'climb') this.turn(p, yawTo(p, t), dt, f.act === 'windup' && f.t > 0.55 ? 0.6 : 5);
     f.speed = 0;
     switch (f.act) {
       case 'hit': {
@@ -346,6 +616,34 @@ export class Horde {
         this.strike(p, t, d.damage * f.force, 'claw', d.boss ? 5 : 1.5);
         return;
       }
+      case 'leap': {
+        const to = f.to;
+        if (!to) return this.act(f, 'walk');
+        if (f.t < 0.35) return this.turn(p, yawTo(p, to), dt, 12);
+        const l = flat(p, to);
+        if (!f.done) {
+          f.done = true;
+          const up = Math.max(0, to.y - p.y) + 1.15;
+          p.vy = Math.sqrt(2 * m.gravity * up);
+          p.grounded = false;
+          const time = (p.vy + Math.sqrt(Math.max(0, p.vy * p.vy - 2 * m.gravity * (to.y - p.y)))) / m.gravity;
+          i.yaw = yawTo(p, to);
+          f.from = { x: l / time, z: 0 };
+          p.vx = (-Math.sin(i.yaw) * l) / time;
+          p.vz = (-Math.cos(i.yaw) * l) / time;
+          m.events.push({ type: 'jump', player: p.id, at: { x: p.x, y: p.y, z: p.z } });
+        } else if (p.grounded) {
+          // Straight into the blow.
+          f.wait = Math.min(f.wait, 0.15);
+          f.to = null;
+          return this.act(f, 'walk');
+        }
+        f.speed = f.from.x;
+        i.forward = 1;
+        return;
+      }
+      case 'climb':
+        return this.climbing(p, f, dt);
       case 'spit':
         if (!once(0.45)) return;
         f.wait = d.every;
@@ -372,6 +670,7 @@ export class Horde {
         // Head first into something: that's the moment.
         if (f.t > 0.3 && gone < 2.5 * dt) {
           m.events.push({ type: 'slam', at: { x: p.x, y: p.y, z: p.z }, radius: 1 });
+          m.shatter({ x: p.x, y: p.y + 1.2, z: p.z }, 2.4, 130);
           this.act(f, 'stunned');
         }
         return;
@@ -385,6 +684,7 @@ export class Horde {
       case 'slam':
         if (!once(0.8)) return;
         m.events.push({ type: 'slam', at: { x: p.x, y: p.y, z: p.z }, radius: SLAM.radius });
+        m.shatter({ x: p.x, y: p.y + 0.3, z: p.z }, SLAM.radius, 70);
         for (const q of this.prey) {
           const l = flat(p, q);
           // Whoever is in the air doesn't feel it.
@@ -396,12 +696,56 @@ export class Horde {
     }
   }
 
+  /** Up, and then across. Its body goes by where a walking one couldn't: nothing else moves it meanwhile. */
+  private climbing(p: Player, f: FoeState, dt: number) {
+    const { m } = this;
+    const { nodes } = m.prepared.nav;
+    if (!f.climb) return this.act(f, 'walk');
+    const { ledge } = f.climb;
+    const [foot, to] = [nodes[ledge.foot]!, nodes[ledge.to]!];
+    p.vx = p.vy = p.vz = 0;
+    p.grounded = false;
+    p.yaw = p.input.yaw = yawTo(foot, to);
+    if (p.y < ledge.y && !f.done) {
+      const pull = Math.min(1, dt * 6);
+      p.x += (foot.x - p.x) * pull;
+      p.z += (foot.z - p.z) * pull;
+      p.y = Math.min(ledge.y, p.y + UP * f.pace * (f.shrunk > 0 ? SHRUNK.speed : 1) * dt);
+      return;
+    }
+    if (!f.done) {
+      f.done = true;
+      if (ledge.pane && m.world.breakPane(ledge.pane)) m.events.push({ type: 'glass', id: ledge.pane, at: { x: (foot.x + to.x) / 2, y: ledge.y + 0.5, z: (foot.z + to.z) / 2 }, dir: { x: -Math.sin(p.yaw), y: 0, z: -Math.cos(p.yaw) } });
+    }
+    const l = flat(p, to);
+    const step = Math.min(l, 1.9 * dt);
+    if (l > 0.02) {
+      p.x += ((to.x - p.x) / l) * step;
+      p.z += ((to.z - p.z) / l) * step;
+      return;
+    }
+    // From the sill it drops to the floor by itself.
+    Object.assign(f, { climb: null, to: null, special: 1.5 });
+    this.act(f, 'walk');
+  }
+  /** A good blow, and it lets go. */
+  private shaken(f: FoeState, amount: number, blast: boolean) {
+    if (f.act !== 'climb' || (!blast && amount < 45)) return;
+    f.climb = null;
+    this.act(f, 'walk');
+  }
+
   private strike(p: Player, t: Player, damage: number, weapon: string, push: number) {
     const l = flat(p, t) || 1;
     const dir = { x: (t.x - p.x) / l, y: 0, z: (t.z - p.z) / l };
     t.vx += dir.x * push;
     t.vz += dir.z * push;
-    this.m.damage(p, t, damage, weapon, false, chestAt(t), dir);
+    this.m.damage(p, t, damage * (p.foe!.shrunk > 0 ? SHRUNK.force : 1), weapon, false, chestAt(t), dir);
+    if (t.powers.includes('thorns') && !t.decoyOf) {
+      this.m.events.push({ type: 'arc', from: chestAt(t), to: [chestAt(p)] });
+      toss(p, { x: -dir.x, y: 0, z: -dir.z }, 9, 3.5, t, 0.8);
+      this.m.damage(t, p, POWER.thorns, 'thorns', false, chestAt(p), { x: -dir.x, y: 0, z: -dir.z }, true);
+    }
   }
   /** Throws something to where somebody is going to be. */
   private hurl(p: Player, t: Player, weapon: string, spec: ProjectileSpec, lead: number) {
@@ -438,7 +782,11 @@ export class Horde {
   /** What's left of a blow after armour and weak spots. */
   soften(p: Player, amount: number, weapon: string, head: boolean, dir: Vec3, blast: boolean): number {
     const f = p.foe!;
+    this.shaken(f, amount, blast);
+    // Ice breaks easily, unless it's more ice.
+    if (f.frozen > 0 && weapon !== 'ventisca') return amount * 2.2;
     if (f.act === 'stunned') return amount * 1.6;
+    if (f.shrunk > 0) return amount * (foeById(f.kind).boss ? 1.3 : SHRUNK.frail);
     if (f.kind !== 'armored' || head || weapon === 'burn' || weapon === 'poison') return amount;
     if (blast) return amount * 0.7;
     // Plates only in front.
@@ -453,6 +801,7 @@ export class Horde {
     p.lasts = 2.6;
     if (by && !by.foe) this.earn(by, d.bounty + (head ? POINTS.head : 0));
     if (d.boss) for (const q of this.m.people) if (q !== by) this.earn(q, d.bounty);
+    if (f.kind !== 'egg' && this.dropIn <= 0 && !this.state.drops.length && this.rnd < DROP.chance) this.drop(BOOSTS[Math.floor(this.rnd * BOOSTS.length)]!.id, p);
     if (f.kind !== 'bloater') return;
     f.killer = by?.id ?? null;
     this.act(f, 'fuse');

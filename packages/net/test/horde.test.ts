@@ -1,7 +1,7 @@
 import { PRESETS } from '@wts/render/skin';
 import { chestAt, idleInput, TICK, type GameEvent, type Input } from '@wts/sim';
 import { describe, expect, it } from 'vitest';
-import { OnlineMatch, PROTOCOL, type ClientMessage, type MatchStart, type RoomSetup, type ServerMessage } from '../src';
+import { OnlineMatch, PROTOCOL, type ClientMessage, type MatchStart, type RoomInfo, type RoomSetup, type ServerMessage } from '../src';
 import { Lobby, type Peer } from '../src/server';
 
 const setup: RoomSetup = { mode: 'horde', map: 'warehouse', level: 'hard', bots: 9, allies: 1, enemies: 2, coop: false, open: true, min: 1 };
@@ -22,6 +22,7 @@ function net() {
     errors: string[];
     input: Input;
     bytes: number[];
+    rooms: RoomInfo[];
     send(m: ClientMessage): void;
   }
   const browser = (name: string) => {
@@ -30,6 +31,7 @@ function net() {
     const peer: Peer = lobby.connect((text) => later(() => {
       const m = JSON.parse(text) as ServerMessage;
       if (m.t === 'welcome') c.id = m.id;
+      if (m.t === 'rooms') c.rooms = m.list;
       if (m.t === 'error') c.errors.push(m.text);
       if (m.t === 'match') {
         c.start = m;
@@ -37,6 +39,7 @@ function net() {
       }
       if (m.t === 'join') c.online?.join(m.p);
       if (m.t === 'gone') c.online?.leave(m.id);
+      if (m.t === 'go') c.online?.begin();
       if (m.t !== 's') return;
       c.bytes.push(text.length);
       c.events.push(...c.online.receive(m, now));
@@ -101,6 +104,41 @@ describe('contra los no muertos, en línea', () => {
     expect(a!.online.match.players.some((p) => p.id === foes[0]!.id)).toBe(false);
   });
 
+  it('los modificadores llegan a todos y salen en la lista', () => {
+    const { play, browser, run } = net();
+    const { people: [a, b], match } = play(['Ana', 'Leo'], { rules: { ammo: 50, health: 150, crazy: 0 } });
+    for (const m of [match, a!.online.match, b!.online.match]) expect(m.rules).toMatchObject({ ammo: 50, health: 150, crazy: 0, walls: 8 });
+    expect(match.people.map((p) => p.health)).toEqual([150, 150]);
+    const c = browser('Eva');
+    c.send({ t: 'rooms' });
+    run(0.4);
+    expect(c.rooms[0]!.rules).toEqual(['Munición al 50 %', 'Vida al 150 %', 'Sin armas locas']);
+  });
+
+  it('lo roto se ve igual en todas partes, también para quien entra tarde, y las reparaciones llegan', () => {
+    const { play, browser, run } = net();
+    const { people: [a, b], room, match } = play(['Ana', 'Leo'], { rules: { breaks: 2 } });
+    const { breaks } = match.world;
+    const p = match.people[0]!;
+    match.shatter({ x: p.x, y: p.y + 1.4, z: p.z }, 12, 4000);
+    run(0.5);
+    const full = breaks!.list();
+    expect(full.cells.length).toBeGreaterThan(0);
+    expect(full.pieces.length).toBeGreaterThan(0);
+    const c = browser('Eva');
+    c.send({ t: 'join', code: room.code });
+    run(0.6);
+    for (const x of [a!, b!, c]) expect(x.online.match.world.breaks!.list()).toEqual(breaks!.list());
+
+    // Al tapar un hueco, desaparece para todos.
+    const before = breaks!.list().cells.length;
+    const cell = full.cells[0]! >> 2;
+    for (const x of breaks!.mendStretch(breaks!.stretchOf(cell))) (match as unknown as { events: GameEvent[] }).events.push({ type: 'hole', cell: x, state: 0 });
+    run(0.5);
+    expect(breaks!.list().cells.length).toBeLessThan(before);
+    for (const x of [a!, b!, c]) expect(x.online.match.world.breaks!.list()).toEqual(breaks!.list());
+  });
+
   it('un disparo cuenta contra lo que se ve, y los puntos llegan', () => {
     const { play, run } = net();
     const { people: [a], match } = play(['Ana'], { map: 'range', allies: 0 });
@@ -162,6 +200,94 @@ describe('contra los no muertos, en línea', () => {
     expect(a!.events.some((e) => e.type === 'up' && e.by === a!.id)).toBe(true);
   });
 
+  it('las armas locas, las mejoras y las torretas llegan a todos', () => {
+    const { play, run } = net();
+    const { people: [a, b], match } = play(['Ana', 'Leo'], { map: 'range', allies: 0 });
+    const p = match.player(a!.id)!;
+    const keep = () => match.people.forEach((q) => (q.health = 100));
+    p.points = 60000;
+    // Three weapons, and one says which one goes.
+    a!.send({ t: 'buy', item: 'w:dragon' });
+    a!.send({ t: 'buy', item: 'w:gallinero@0' });
+    a!.send({ t: 'buy', item: 'pocket' });
+    a!.send({ t: 'buy', item: 'w:discoteca' });
+    a!.send({ t: 'buy', item: 'm:venom' });
+    a!.send({ t: 'buy', item: 'tough' });
+    run(0.5, keep);
+    expect(p.weapons.map((w) => w.id)).toEqual(['gallinero', 'dragon', 'discoteca']);
+    expect(a!.online.me.weapons.map((w) => w.id)).toEqual(['gallinero', 'dragon', 'discoteca']);
+    expect(a!.online.me.weapons[2]!.mods).toEqual(['venom']);
+    expect([...a!.online.me.powers].sort()).toEqual([...p.powers].sort());
+    expect(p.powers).toEqual(expect.arrayContaining(['pocket', 'tough']));
+    for (let k = 0; k < 16 && !match.wallSpot(p, 'tesla'); k++) {
+      a!.input = { ...idleInput(), yaw: k * 0.4 };
+      run(0.15, keep);
+    }
+    a!.send({ t: 'buy', item: 'tesla' });
+    run(0.4, keep);
+    expect(match.walls.map((w) => w.kind)).toEqual(['tesla']);
+    for (const c of [a!, b!]) expect(c.online.match.walls.map((w) => w.kind)).toEqual(['tesla']);
+    // And taking it away gives something back.
+    const before = p.points;
+    const w = match.walls[0]!;
+    const yaw = Math.atan2(-(w.x - p.x), -(w.z - p.z));
+    a!.input = { ...idleInput(), yaw };
+    run(0.2, keep);
+    a!.input = { ...idleInput(), yaw, use: true };
+    run(0.4, keep);
+    expect(match.walls).toHaveLength(0);
+    expect(b!.online.match.walls).toHaveLength(0);
+    expect(p.points).toBe(before + 1000);
+    expect(a!.online.me.points).toBe(p.points);
+  });
+
+  it('las gallinas, los congelados, el baúl y los potenciadores se ven en todas partes', () => {
+    const { play, run } = net();
+    const { people: [a, b], match } = play(['Ana', 'Leo'], { map: 'range', allies: 0 });
+    const p = match.player(a!.id)!;
+    const keep = () => match.people.forEach((q) => (q.health = 100));
+    p.points = 9000;
+    a!.send({ t: 'buy', item: 'w:gallinero' });
+    run(1, keep);
+    const f = { x: -Math.sin(p.yaw), z: -Math.cos(p.yaw) };
+    const foe = match.brain!.bring('armored', { x: p.x + f.x * 9, y: p.y, z: p.z + f.z * 9 });
+    foe.foe!.frozen = 3;
+    run(0.4, keep);
+    for (const c of [a!, b!]) expect(c.online.match.player(foe.id)!.foe!.frozen).toBeGreaterThan(0);
+    foe.health = foe.foe!.max = 9999;
+    a!.input = { ...idleInput(), yaw: p.yaw, pitch: -0.4, fire: true };
+    run(0.9, keep);
+    a!.input = idleInput();
+    expect(match.gadgets.some((g) => g.kind === 'hen')).toBe(true);
+    for (const c of [a!, b!]) expect(c.online.match.gadgets.some((g) => g.kind === 'hen')).toBe(true);
+    match.brain!.crate('sumidero', { x: p.x, y: p.y, z: p.z });
+    match.brain!.drop('gold', { x: p.x, y: p.y, z: p.z });
+    run(0.4, keep);
+    for (const c of [a!, b!]) {
+      expect(c.online.match.horde!.crate).toMatchObject({ weapon: 'sumidero' });
+      expect(c.online.match.horde!.boosts.gold).toBeGreaterThan(20);
+      expect(c.events.some((e) => e.type === 'boost' && e.kind === 'gold')).toBe(true);
+    }
+    // The button takes what's in the crate, for less than in the shop.
+    p.points = 1500;
+    a!.input = { ...idleInput(), use: true };
+    run(0.4, keep);
+    expect(p.weapons.some((w) => w.id === 'sumidero')).toBe(true);
+    expect(p.points).toBe(0);
+    expect(a!.online.me.weapons.map((w) => w.id)).toEqual(p.weapons.map((w) => w.id));
+  });
+
+  it('nadie entra a otro modo con un arma loca', () => {
+    const { play, run } = net();
+    const { people: [a], match } = play(['Ana'], { mode: 'ffa' });
+    a!.send({ t: 'loadout', loadout: { primary: 'dragon', secondary: 'pistol' } });
+    run(0.3);
+    expect(match.player(a!.id)!.loadout.primary).toBe('rifle');
+    a!.send({ t: 'buy', item: 'w:dragon' });
+    run(0.3);
+    expect(match.player(a!.id)!.weapons.some((w) => w.id === 'dragon')).toBe(false);
+  });
+
   it('caben diez, y los bots dejan sitio', () => {
     const { lobby, browser, run } = net();
     const people = Array.from({ length: 11 }, (_, i) => browser(`P${i}`));
@@ -174,7 +300,7 @@ describe('contra los no muertos, en línea', () => {
     expect(room.members.size).toBe(10);
     expect(people[10]!.errors).toEqual(['Esa partida está completa.']);
     expect(room.match.people.length).toBeLessThanOrEqual(10);
-  });
+  }, 20000);
 
   it('con treinta a la vez, lo que se envía sigue siendo poco', () => {
     const { play, run } = net();

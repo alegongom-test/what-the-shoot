@@ -64,7 +64,7 @@ function tower(): PlanContent {
     ],
     items: [
       { c: 'stairs', at: [1.12, 8], w: 2, d: 5 },
-      { c: 'stairs', at: [32.88, 16], w: 2, d: 5, face: 'N' },
+      { c: 'stairs', at: [32.88, 15.2], w: 2, d: 5, face: 'N' },
       ...columns,
       // Reception, under the void.
       { c: 'kitchen-island', at: [17, 13.4], w: 4.2, d: 0.9, h: 1.1, color: '#3c4650' },
@@ -246,9 +246,9 @@ function freighter(): PlanContent {
     ],
     items: [
       // Ways up: two gangways on the dock, one in the engine room and one in the bow.
-      { c: 'stairs', at: [18, 2.7], w: 1.8, d: 4.2 },
-      { c: 'stairs', at: [42, 2.7], w: 1.8, d: 4.2 },
-      { c: 'stairs', at: [10.4, 16.6], w: 1.8, d: 4.6, face: 'E' },
+      { c: 'stairs', at: [18, 3.3], w: 2, d: 4.2 },
+      { c: 'stairs', at: [42, 3.3], w: 2, d: 4.2 },
+      { c: 'stairs', at: [10.4, 16.9], w: 1.9, d: 4.4, face: 'W' },
       { c: 'stairs', at: [50.4, 12], w: 1.8, d: 4.6, face: 'W' },
       // Dock
       { c: 'container', at: [28.6, 1.6], face: 'E', color: '#b5482f' },
@@ -304,7 +304,7 @@ function freighter(): PlanContent {
       { pts: [[14, 6], [50, 6], [60, 12], [50, 18], [14, 18]], kind: 'parapet' },
       hatch(22, 26),
       hatch(34, 39),
-      ...[18, 42].map((x) => ({ pts: [[x - 2, 6], [x - 2, 0], [x + 2, 0], [x + 2, 6]] as P[], kind: 'railing' as const })),
+      ...[18, 42].map((x) => ({ pts: [[x - 1.3, 6], [x - 1.3, 1], [x + 1.3, 1], [x + 1.3, 6]] as P[], kind: 'railing' as const })),
     ],
     rooms: [
       { at: [11, 12], name: 'Puente de mando', floor: 'tile-grey' },
@@ -312,12 +312,12 @@ function freighter(): PlanContent {
       { at: [30, 12], name: 'Cubierta', kind: 'terrace', floor: 'deck' },
       { at: [24, 12], name: 'Escotilla de popa', kind: 'void' },
       { at: [36, 12], name: 'Escotilla de proa', kind: 'void' },
-      { at: [16.4, 3], name: 'Pasarela de popa', kind: 'terrace', floor: 'deck' },
-      { at: [40.4, 3], name: 'Pasarela de proa', kind: 'terrace', floor: 'deck' },
+      { at: [16.85, 3], name: 'Pasarela de popa', kind: 'terrace', floor: 'deck' },
+      { at: [40.85, 3], name: 'Pasarela de proa', kind: 'terrace', floor: 'deck' },
     ],
     openings: [
-      { at: [18, 6], type: 'balcony', w: 2.6 },
-      { at: [42, 6], type: 'balcony', w: 2.6 },
+      { at: [18, 6], type: 'balcony', w: 2.4 },
+      { at: [42, 6], type: 'balcony', w: 2.4 },
       { at: [14, 8], type: 'balcony', w: 1.6 },
       { at: [14, 16], type: 'balcony', w: 1.6 },
       { at: [14, 12], type: 'window', w: 4, h: 1.7 },

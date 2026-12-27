@@ -1,6 +1,6 @@
 import { MAX_PLAYERS, type GameMap, type Team } from '@wts/maps';
 import { CharacterSkin } from '@wts/render/skin';
-import { ACT_LIST, ACTS, bitsToMods, BOT_LEVELS, foeById, FOES, idleInput, isWeapon, MODES, modsToBits, weaponById, WEAPONS, weaponWith, type Ammo, type Gadget, type GameEvent, type HordeState, type HuntState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type WallRow, type Weather, type ZoneState } from '@wts/sim';
+import { ACT_LIST, ACTS, ALL_WEAPONS, bitsToMods, bitsToPowers, BOT_LEVELS, cleanRules, foeById, FOES, GADGETS, idleInput, isUsual, MODES, modsToBits, powersToBits, weaponById, weaponWith, isWeapon, PHRASES, SHRUNK, WEAPONS, type Ammo, type Gadget, type GameEvent, type HordeState, type HuntState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type WallRow, type Weather, type ZoneState, type PhraseId } from '@wts/sim';
 import { z } from 'zod';
 
 /**
@@ -8,7 +8,7 @@ import { z } from 'zod';
  * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
  * through the schemas below, inputs through `readInput`.
  */
-export const PROTOCOL = 7;
+export const PROTOCOL = 12;
 /** Steps of the simulation between snapshots: 30 per second. */
 export const SNAPSHOT_EVERY = 2;
 /** Path of the WebSocket on the server. */
@@ -30,10 +30,14 @@ export const RoomSetup = z.object({
   open: z.boolean(),
   /** People needed for a match to start. */
   min: z.number().int().min(1).max(8),
+  /** Seconds until it starts with whoever is ready, once there are enough people. 0 or nothing: it waits for all of them. */
+  wait: z.number().int().min(0).max(600).optional(),
+  /** What's different from usual (see RULES). */
+  rules: z.record(z.string().max(12), z.unknown()).transform((o) => cleanRules(o)).optional(),
 });
 export type RoomSetup = z.infer<typeof RoomSetup>;
 
-const weapon = (slot: 'primary' | 'secondary') => z.string().refine((id) => isWeapon(id) && weaponById(id).slot === slot);
+const weapon = (slot: 'primary' | 'secondary') => z.string().refine((id) => isUsual(id) && weaponById(id).slot === slot);
 const Id = z.string().max(24);
 /** Only the shape is checked here: the match ignores what doesn't fit or is locked. */
 export const LoadoutMsg = z.object({
@@ -46,12 +50,19 @@ export const LoadoutMsg = z.object({
 const Name = z.string().transform((s) => s.replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 16) || 'Jugador');
 
 export const ClientMessage = z.discriminatedUnion('t', [
-  z.object({ t: z.literal('hello'), v: z.number(), name: Name, skin: CharacterSkin }),
+  z.object({ t: z.literal('hello'), v: z.number(), name: Name, skin: CharacterSkin, /** Says who it is, from the accounts service. */ ticket: z.string().max(800).optional() }),
   z.object({ t: z.literal('rooms') }),
   z.object({ t: z.literal('create'), setup: RoomSetup, map: z.unknown().optional() }),
   z.object({ t: z.literal('join'), code: z.string().max(12) }),
   z.object({ t: z.literal('ready'), loadout: LoadoutMsg }),
   z.object({ t: z.literal('unready') }),
+  /** Against the undead, before playing: asks for three weapons, and chooses one of them to start with (null: only the pistol). */
+  z.object({ t: z.literal('gifts') }),
+  z.object({ t: z.literal('first'), weapon: z.string().max(24).nullable() }),
+  /** Before the match: appears on the map to walk around it. */
+  z.object({ t: z.literal('stroll') }),
+  /** One of the quick messages. */
+  z.object({ t: z.literal('say'), phrase: z.enum(PHRASES.map((p) => p.id) as [PhraseId, ...PhraseId[]]) }),
   /** The host takes somebody out: one person who isn't there would keep the rest waiting. */
   z.object({ t: z.literal('kick'), id: z.string().max(20) }),
   z.object({ t: z.literal('loadout'), loadout: LoadoutMsg }),
@@ -79,6 +90,8 @@ export interface RoomInfo {
   people: number;
   /** Not started yet. */
   waiting: boolean;
+  /** What's different from usual, in words. */
+  rules?: string[];
 }
 /** Somebody in a room whose match hasn't started. */
 export interface Waiter {
@@ -92,12 +105,16 @@ export interface MatchStart {
   code: string;
   host: string;
   setup: RoomSetup;
+  /** Not started yet: until then one walks around the map. */
+  waiting: boolean;
   /** With its spawns, pickups and zones already filled in. */
   map: GameMap;
   seed: number;
   players: RosterEntry[];
   /** Windows already broken. */
   panes: string[];
+  /** What's cracked, open or broken (see Breaks.list). */
+  broken: { cells: number[]; pieces: number[] };
   /** Weapons, attachments, grenades and rewards this server doesn't allow. */
   locked: string[];
 }
@@ -134,7 +151,11 @@ export type ServerMessage =
   | { t: 'gone'; id: string; name: string; human: boolean }
   | { t: 'host'; id: string }
   /** Before the match: who's here, and the seconds left once everybody is ready. */
-  | { t: 'wait'; people: Waiter[]; left: number | null }
+  | { t: 'wait'; people: Waiter[]; left: number | null; /** Seconds until it starts without those who aren't ready. */ due: number | null }
+  /** The weapons one may start with, and the chosen one. */
+  | { t: 'gifts'; list: string[]; first: string | null }
+  /** Somebody says a quick message. Without a name: one of those who hide, and nobody is told which. */
+  | { t: 'say'; from: string | null; phrase: string }
   /** It starts. */
   | { t: 'go' }
   /** Taken out of the room. */
@@ -165,7 +186,7 @@ export function readInput(a: readonly (number | null)[]): Input | null {
 
 // ---------- the receiver's own player ----------
 const NUMBERS = [
-  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'crouch', 'health', 'armor', 'current', 'ads', 'cooldown', 'reloading', 'swapping', 'throwing', 'knife', 'bloom', 'grenades', 'respawnIn', 'protectedFor', 'stride', 'shots', 'streak', 'burst', 'blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse', 'run', 'points', 'down', 'helped',
+  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'crouch', 'health', 'armor', 'current', 'ads', 'cooldown', 'reloading', 'swapping', 'throwing', 'knife', 'bloom', 'grenades', 'respawnIn', 'protectedFor', 'stride', 'shots', 'streak', 'burst', 'blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse', 'run', 'points', 'down', 'helped', 'mending',
 ] as const;
 const FLAGS = ['alive', 'grounded', 'sprinting', 'prevFire', 'prevJump', 'prevGrenade', 'prevPower', 'prevUse', 'spare'] as const;
 export interface OwnState {
@@ -176,10 +197,12 @@ export interface OwnState {
   /** Rewards kept, what the grenade button throws, and the special ammunition. */
   b: string[];
   k: [throwable: string, ammo: string | null];
+  /** Against the undead: what it has bought to change itself, as bits. */
+  q?: number;
   /** Hide and seek: its side and shape, and changes, noises and buttons. */
   o?: [...ShapeRow, swaps: number, whistle: number, hush: number, pressed: number];
 }
-const weaponIndex = (id: string) => WEAPONS.findIndex((w) => w.id === id);
+const weaponIndex = (id: string) => ALL_WEAPONS.findIndex((w) => w.id === id);
 
 /** Side (0: none, 1: seeks, 2: hides), object it looks like (-1: none), way it's turned (mrad), and whether it's settled. */
 type ShapeRow = [side: number, thing: number, yaw: number, fixed: number];
@@ -197,17 +220,19 @@ export const packOwn = (p: Player, hiding = false): OwnState => ({
   l: p.lock,
   b: p.bank,
   k: [p.throwable, p.ammo],
+  ...(p.powers.length ? { q: powersToBits(p.powers) } : {}),
   ...(hiding ? { o: [...packShape(p), p.swaps, round(p.whistle, 100), round(p.hush, 1000), +p.prevCrouch | (+p.prevReload << 1)] } : {}),
 });
 export function applyOwn(m: Match, p: Player, s: OwnState) {
   NUMBERS.forEach((k, i) => (p[k] = s.n[i]!));
   FLAGS.forEach((k, i) => (p[k] = !!(s.f & (1 << i))));
   p.weapons = [];
-  s.w.forEach(([w, mag, reserve, mods], i) => WEAPONS[w] && (p.weapons[i] = { id: WEAPONS[w].id, mag, reserve, mods: bitsToMods(mods) }));
+  s.w.forEach(([w, mag, reserve, mods], i) => ALL_WEAPONS[w] && (p.weapons[i] = { id: ALL_WEAPONS[w].id, mag, reserve, mods: bitsToMods(mods) }));
   p.lock = s.l;
   p.bank = [...s.b];
   p.throwable = s.k[0];
   p.ammo = s.k[1] as Ammo | null;
+  p.powers = bitsToPowers(s.q ?? 0);
   if (!s.o) return;
   applyShape(m, p, s.o);
   [p.swaps, p.whistle, p.hush] = [s.o[4], s.o[5], s.o[6]];
@@ -261,7 +286,7 @@ export function applyPlayer(m: Match, p: Player, a: PlayerRow, b: PlayerRow, k: 
   p.cooldown = flags & 8 ? 0.1 : 0;
   p.protectedFor = flags & 16 ? 0.1 : 0;
   const near = k < 0.5 ? a : b;
-  const { id } = WEAPONS[near[9] as number] ?? WEAPONS[0]!;
+  const { id } = ALL_WEAPONS[near[9] as number] ?? ALL_WEAPONS[0]!;
   const bits = near[16] as number;
   if (p.weapons.length !== 1 || p.weapons[0]!.id !== id || modsToBits(p.weapons[0]!.mods) !== bits) p.weapons = [{ id, mag: 1, reserve: 0, mods: bitsToMods(bits) }];
   const def = weaponWith(id, p.weapons[0]!.mods);
@@ -277,14 +302,14 @@ export function applyPlayer(m: Match, p: Player, a: PlayerRow, b: PlayerRow, k: 
   if (p.form && a[21] === b[21]) p.form.yaw = turn((a[22] as number) / 1e4, (b[22] as number) / 1e4, k);
 }
 
-/** id, kind, x, y, z (cm), yaw (mrad), what it's doing, how far into it (%), health (%), alive and effects */
+/** id, kind, x, y, z (cm), yaw (mrad), what it's doing, how far into it (%), health (%), alive, effects and what the crazy weapons do to it */
 export type FoeRow = [string, number, number, number, number, number, number, number, number, number];
 export function packFoe(p: Player): FoeRow {
   const f = p.foe!;
   const pct = (v: number) => Math.round(v * 100);
   return [
     p.id, FOES.findIndex((d) => d.id === f.kind), pct(p.x), pct(p.y), pct(p.z), Math.round(p.yaw * 1000), ACT_LIST.indexOf(f.act), f.act === 'walk' ? 0 : pct(Math.min(1, f.t / ACTS[f.act])),
-    Math.ceil((p.health / f.max) * 100), (p.alive ? 16 : 0) | EFFECTS.reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0),
+    Math.ceil((p.health / f.max) * 100), (p.alive ? 16 : 0) | (f.frozen > 0 ? 32 : 0) | (f.cold > 0 ? 64 : 0) | (f.dance > 0 ? 128 : 0) | (f.float > 0 || f.toss > 0 ? 256 : 0) | (f.shrunk > 0 ? 512 : 0) | EFFECTS.reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0),
   ];
 }
 export const foeKind = (r: FoeRow) => FOES[r[1]]?.id ?? 'walker';
@@ -305,6 +330,9 @@ export function applyFoe(p: Player, a: FoeRow, b: FoeRow, k: number, span: numbe
   f.max = foeById(f.kind).health;
   p.health = (near[8] / 100) * f.max;
   p.alive = !!(near[9] & 16);
+  (['frozen', 'cold', 'dance', 'float', 'shrunk'] as const).forEach((e, i) => (f[e] = near[9] & (32 << i) ? 0.1 : 0));
+  const { size, boss } = foeById(f.kind);
+  p.size = size * (f.shrunk > 0 ? SHRUNK[boss ? 'boss' : 'size'] : 1);
   EFFECTS.forEach((e, i) => (p[e] = near[9] & (1 << i) ? 0.1 : 0));
 }
 
@@ -312,9 +340,9 @@ export function applyFoe(p: Player, a: FoeRow, b: FoeRow, k: number, span: numbe
 export type ProjectileRow = [number, string, string, number, number, number, number, number, number];
 export const packProjectile = (p: Projectile): ProjectileRow => [p.id, p.owner, p.weapon, round(p.x, 100), round(p.y, 100), round(p.z, 100), round(p.vx, 10), round(p.vy, 10), round(p.vz, 10)];
 
-/** id, owner, x, y, z, yaw */
-export type GadgetRow = [number, string, number, number, number, number];
-export const packGadget = (g: Gadget): GadgetRow => [g.id, g.owner, round(g.x, 100), round(g.y, 100), round(g.z, 100), round(g.yaw, 100)];
+/** id, owner, x, y, z, yaw, kind, radius */
+export type GadgetRow = [number, string, number, number, number, number, number, number];
+export const packGadget = (g: Gadget): GadgetRow => [g.id, g.owner, round(g.x, 100), round(g.y, 100), round(g.z, 100), round(g.yaw, 100), GADGETS.indexOf(g.kind), round(g.spec?.radius ?? 0, 10)];
 
 /** Short numbers: millimetres are enough for effects. */
 export const tidy = (v: unknown) => JSON.stringify(v, (_k, x: unknown) => (typeof x === 'number' ? round(x, 1000) : x));

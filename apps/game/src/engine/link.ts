@@ -1,6 +1,8 @@
 import { BUILTIN_MAPS, loadMap } from '@wts/maps';
 import { PROTOCOL, SOCKET_PATH, type ClientMessage, type MatchStart, type RoomInfo, type RoomSetup, type RosterEntry, type ServerMessage, type Snapshot, type Waiter } from '@wts/net';
+import { cleanRules, modeById } from '@wts/sim';
 import { reactive } from 'vue';
+import { ticket } from '../account';
 import { character, settings } from '../settings';
 
 /** What a match on screen does with what arrives. */
@@ -8,6 +10,9 @@ export interface Listener {
   snapshot(s: Snapshot): void;
   join(p: RosterEntry): void;
   gone(id: string): void;
+  /** The wait is over and the match starts. */
+  go(): void;
+  say(from: string | null, phrase: string): void;
 }
 
 /** Address of the server: the one the page came from, unless the build says another. */
@@ -32,7 +37,9 @@ export class Link {
     /** When the next match starts (performance.now), once this one is over. */
     nextAt: 0,
     /** Before the match: who's ready, and when it starts (performance.now) once everybody is. */
-    wait: null as null | { people: Waiter[]; startAt: number },
+    wait: null as null | { people: Waiter[]; startAt: number; /** When it starts without those who aren't ready. */ dueAt: number },
+    /** Weapons to choose the first one from. */
+    gifts: null as null | { list: string[]; first: string | null },
     min: 2,
     open: true,
     ping: 0,
@@ -55,7 +62,11 @@ export class Link {
       s.error = '';
       const ws = (this.ws = new WebSocket(address()));
       const slow = setTimeout(() => ws.close(), 8000);
-      ws.onopen = () => this.send({ t: 'hello', v: PROTOCOL, name: settings.playerName, skin: JSON.parse(JSON.stringify(character.skin)) });
+      ws.onopen = () =>
+        this.introduce().catch((e: Error) => {
+          s.error = e.message;
+          ws.close();
+        });
       ws.onmessage = (e) => {
         const m = JSON.parse(e.data as string) as ServerMessage;
         if (m.t === 'welcome') {
@@ -101,12 +112,18 @@ export class Link {
     switch (m.t) {
       case 's':
         if (this.listener) this.listener.snapshot(m);
-        else if (this.start) for (const e of m.e) if (e.type === 'glass') this.start.panes.push(e.id);
+        else if (this.start)
+          for (const e of m.e) {
+            if (e.type === 'glass') this.start.panes.push(e.id);
+            // The last one of each is what counts.
+            else if (e.type === 'hole') this.start.broken.cells.push(e.cell * 4 + e.state);
+            else if (e.type === 'piece') this.start.broken.pieces.push(e.piece * 4 + e.state);
+          }
         break;
       case 'match':
         this.start = m;
         this.listener = null;
-        Object.assign(s, { code: m.code, host: m.host, nextAt: 0, wait: null, error: '', coop: m.setup.coop, min: m.setup.min, open: m.setup.open });
+        Object.assign(s, { code: m.code, host: m.host, nextAt: 0, wait: null, gifts: null, error: '', coop: m.setup.coop, min: m.setup.min, open: m.setup.open });
         this.count();
         this.onStart(m);
         break;
@@ -126,11 +143,19 @@ export class Link {
         this.listener?.gone(m.id);
         break;
       case 'wait':
-        s.wait = { people: m.people, startAt: m.left === null ? 0 : performance.now() + m.left * 1000 };
+        s.wait = { people: m.people, startAt: m.left === null ? 0 : performance.now() + m.left * 1000, dueAt: m.due === null ? 0 : performance.now() + m.due * 1000 };
         s.people = m.people.map(({ id, name, team }) => ({ id, name, team }));
+        break;
+      case 'gifts':
+        s.gifts = { list: m.list, first: m.first };
+        break;
+      case 'say':
+        this.listener?.say(m.from, m.phrase);
         break;
       case 'go':
         s.wait = null;
+        if (this.start) this.start.waiting = false;
+        this.listener?.go();
         this.count();
         break;
       case 'out':
@@ -162,23 +187,35 @@ export class Link {
   private forget() {
     this.start = null;
     this.listener = null;
-    Object.assign(this.state, { code: '', host: '', people: [], nextAt: 0, wait: null });
+    Object.assign(this.state, { code: '', host: '', people: [], nextAt: 0, wait: null, gifts: null });
   }
 
-  /** Name and clothes may have changed since the last time. */
-  private introduce() {
-    this.send({ t: 'hello', v: PROTOCOL, name: settings.playerName, skin: JSON.parse(JSON.stringify(character.skin)) });
+  /** Who one is. Name and clothes may have changed since the last time. */
+  private async introduce() {
+    const pass = await ticket();
+    this.send({ t: 'hello', v: PROTOCOL, name: settings.playerName.trim() || 'Yo', skin: JSON.parse(JSON.stringify(character.skin)), ...(pass ? { ticket: pass } : {}) });
+  }
+  private async meet() {
+    try {
+      await this.introduce();
+    } catch (e) {
+      this.state.error = (e as Error).message;
+      throw e;
+    }
+  }
+  close() {
+    this.ws?.close();
   }
   async create() {
     await this.connect();
     this.state.error = '';
-    this.introduce();
+    await this.meet();
     this.send({ t: 'create', ...chosen() });
   }
   async join(code: string) {
     await this.connect();
     this.state.error = '';
-    this.introduce();
+    await this.meet();
     this.send({ t: 'join', code });
   }
   /** Another match for the same people. */
@@ -194,9 +231,10 @@ export class Link {
 
 /** What's chosen in the menu, for the server. Maps made in the editor travel whole. */
 function chosen(): { setup: RoomSetup; map?: unknown } {
-  const { mode, map, level, bots, allies, enemies, coop, open, min } = settings;
+  const { mode, map, level, bots, allies, enemies, coop, open, min, wait } = settings;
+  const rules = cleanRules(settings.rules, modeById(mode));
   const builtin = BUILTIN_MAPS.some((m) => m.id === map);
-  return { setup: { mode, map: builtin ? map : '', level, bots, allies, enemies, coop, open, min }, ...(builtin ? {} : { map: loadMap(map) }) };
+  return { setup: { mode, map: builtin ? map : '', level, bots, allies, enemies, coop, open, min, wait, rules }, ...(builtin ? {} : { map: loadMap(map) }) };
 }
 
 export const link = new Link();

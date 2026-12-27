@@ -1,6 +1,6 @@
 import { BUILTIN_MAPS, GameMap, type Team } from '@wts/maps';
 import type { CharacterSkin } from '@wts/render/skin';
-import { checkMap, hidersFit, isHunter, Match, modeById, packLift, prepareMap, TICK, type Loadout } from '@wts/sim';
+import { checkMap, describeRules, heard, hidersFit, isHunter, Match, modeById, packLift, gifts, prepareMap, Tally, TICK, type GameEvent, type Loadout, type MatchResult, type PreparedMap } from '@wts/sim';
 import { botProfiles } from './profiles';
 import {
   ClientMessage, packFoe, packGadget, packOwn, packPlayer, packProjectile, PROTOCOL, readInput, secretRow, SNAPSHOT_EVERY, tidy, type MatchStart, type RoomSetup, type RosterEntry, type ServerMessage,
@@ -16,15 +16,32 @@ const WAIT = 20;
 /** Biggest side of a map sent by a player, and how much it may contain. */
 const LIMITS = { side: 120, items: 1500 };
 
+/** How a match went for somebody with an account. The id is of that match and person: sent twice, it's the same one. */
+export interface Outcome {
+  user: string;
+  name: string;
+  report: { id: string; at: number; result: MatchResult };
+}
+/** Matches shorter than this don't count, seconds. */
+const LEAST = 20;
+
 interface Member {
   id: string;
   name: string;
+  /** Its account, if it has one. */
+  user: string | null;
   skin: CharacterSkin;
   joined: boolean;
+  /** Before the match: walking around the map. */
+  strolls: boolean;
   /** Before the match: only waiting for the others. */
   ready: boolean;
   team: Team | null;
   loadout: Loadout;
+  /** Weapons drawn to start with, the chosen one and when they were drawn. */
+  gifts?: string[];
+  first?: string;
+  drawnAt?: number;
   send: (text: string) => void;
   /** Takes this browser out of the room. */
   expel: (why: string) => void;
@@ -35,6 +52,8 @@ export class Room {
   readonly members = new Map<string, Member>();
   host = '';
   match!: Match;
+  /** While waiting, where people stroll: the same map, and nothing in it counts. */
+  private hall: Match | null = null;
   private seed = 0;
   private bots = new Map<string, RosterEntry>();
   private nextBot = 1;
@@ -42,15 +61,21 @@ export class Room {
   private ticks = 0;
   private panes = new Set<string>();
   private restartIn = 0;
-  /** The match is set up but still: nobody plays, bots included, until enough people are ready. */
+  /** The match is set up but still until enough people are ready; meanwhile they stroll. */
   waiting = true;
   /** Seconds to the start, while it's counting. */
   left: number | null = null;
+  /** Seconds until it starts without those who aren't ready. */
+  private due: number | null = null;
   /** Seconds with nobody in. */
   empty = 0;
   private map!: GameMap;
   /** Hide and seek: who has already been the first to seek. It starts over once everybody has. */
   private been = new Set<string>();
+  private tally!: Tally;
+  /** Accounts whose result of this match has already been given. */
+  private told = new Set<string>();
+  private serial = '';
 
   /** The most who may play at once, bots included: as many as the map holds. */
   get max() {
@@ -67,6 +92,7 @@ export class Room {
     public setup: RoomSetup,
     private source: GameMap,
     private locked: readonly string[] = [],
+    private onOutcomes: (list: Outcome[]) => void = () => {},
   ) {
     this.begin();
   }
@@ -78,15 +104,20 @@ export class Room {
     const prepared = prepareMap(this.source);
     this.map = prepared.map;
     this.seed = Math.floor(Math.random() * 2 ** 31);
-    this.match = new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, been: this.been });
+    this.match = new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, rules: this.setup.rules, been: this.been });
+    this.tally = new Tally(this.match, { id: this.setup.map || 'custom', name: this.map.name.slice(0, 60) });
+    this.told.clear();
+    this.serial = `${Date.now().toString(36)}-${this.code}-${this.seed.toString(36)}`;
+    this.hall = this.walkable(prepared);
     this.bots.clear();
     this.panes.clear();
     this.profile = botProfiles();
     this.restartIn = 0;
     this.waiting = true;
-    this.left = null;
+    this.left = this.due = null;
     for (const m of this.members.values()) {
-      m.joined = m.ready = false;
+      m.joined = m.ready = m.strolls = false;
+      m.gifts = m.first = undefined;
       this.assign(m);
     }
     this.fill(false);
@@ -96,6 +127,18 @@ export class Room {
   }
 
   // ---------- before the match ----------
+  private walkable = (prepared: PreparedMap) => new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, rules: this.setup.rules, calm: true });
+  /** Where people are now. */
+  private get live() {
+    return this.hall ?? this.match;
+  }
+  /** Somebody appears on the map to look around. */
+  stroll(m: Member) {
+    if (!this.hall || m.strolls) return;
+    m.strolls = true;
+    this.hall.add({ id: m.id, name: m.name, team: m.team ?? undefined, loadout: Room.bag(m) }).queue = [];
+    this.tell({ t: 'join', p: this.entry(m) });
+  }
   /** The team of somebody new: the one with fewer people. Who has one already keeps it. */
   private assign(m: Member) {
     if (!this.match.mode.teams) m.team = null;
@@ -106,16 +149,53 @@ export class Room {
   private gather() {
     if (!this.waiting) return;
     const all = [...this.members.values()];
-    const can = all.length >= this.setup.min && all.every((m) => m.ready);
+    const enough = all.length >= this.setup.min;
+    const can = enough && all.every((m) => m.ready);
+    this.due = enough && this.setup.wait ? (this.due ?? this.setup.wait) : null;
     this.left = can ? (this.left ?? COUNTDOWN) : null;
-    this.tell({ t: 'wait', people: all.map(({ id, name, team, ready }) => ({ id, name, team, ready })), left: this.left });
+    this.tell({ t: 'wait', people: all.map(({ id, name, team, ready }) => ({ id, name, team, ready })), left: this.left, due: this.due });
   }
   private start() {
     this.waiting = false;
-    this.left = null;
+    this.left = this.due = null;
+    this.hall = null;
+    for (const l of this.match.world.lifts) l.reset();
     this.tell({ t: 'go' });
-    for (const m of this.members.values()) this.play(m);
+    // Whoever wasn't ready comes in when they say so.
+    for (const m of this.members.values()) {
+      if (m.ready) this.play(m);
+      // Until then the rest don't see it standing around, as they did while waiting.
+      else if (m.strolls) this.tell({ t: 'gone', id: m.id, name: m.name, human: false });
+    }
     this.fill();
+  }
+  /** What somebody brings, with the first weapon out of those the server drew. */
+  private static bag = (m: Member): Loadout => ({ ...m.loadout, first: m.first });
+  /** Three weapons to start with one of them. With an advert before, there may be others; the browser is trusted about having shown it. */
+  gifts(m: Member) {
+    const { gift } = this.match.rules;
+    if (!this.match.mode.coop || !gift || m.joined) return;
+    const now = Date.now();
+    if (!m.gifts || (gift === 1 && now - (m.drawnAt ?? 0) > 5000)) {
+      m.gifts = gifts(this.match.locked);
+      m.drawnAt = now;
+      m.first = undefined;
+      this.rearm(m);
+    }
+    m.send(JSON.stringify({ t: 'gifts', list: m.gifts, first: m.first ?? null } satisfies ServerMessage));
+  }
+  first(m: Member, weapon: string | null) {
+    if (m.joined || !m.gifts || (weapon && !m.gifts.includes(weapon))) return;
+    m.first = weapon ?? undefined;
+    this.rearm(m);
+    m.send(JSON.stringify({ t: 'gifts', list: m.gifts, first: weapon } satisfies ServerMessage));
+  }
+  /** While waiting one already carries what one will start with. */
+  private rearm(m: Member) {
+    const p = this.hall?.player(m.id);
+    if (!p) return;
+    p.loadout = Room.bag(m);
+    if (this.match.mode.loadout === 'shop') this.hall!.outfit(p);
   }
   unready(m: Member) {
     m.ready = false;
@@ -130,13 +210,13 @@ export class Room {
   }
 
   private roster(): RosterEntry[] {
-    return this.match.people.map((p) => this.bots.get(p.id) ?? this.entry(this.members.get(p.id)!));
+    return this.live.people.map((p) => this.bots.get(p.id) ?? this.entry(this.members.get(p.id)!));
   }
   private entry(m: Member): RosterEntry {
-    return { id: m.id, name: m.name, team: this.match.mode.teams ? (this.match.player(m.id)?.team ?? null) : null, human: true, skin: m.skin };
+    return { id: m.id, name: m.name, team: this.match.mode.teams ? (this.live.player(m.id)?.team ?? null) : null, human: true, skin: m.skin };
   }
   private sendStart(m: Member) {
-    const msg: MatchStart = { t: 'match', code: this.code, host: this.host, setup: this.setup, map: this.map, seed: this.seed, players: this.roster(), panes: [...this.panes], locked: [...this.locked] };
+    const msg: MatchStart = { t: 'match', code: this.code, host: this.host, setup: this.setup, waiting: this.waiting, map: this.map, seed: this.seed, players: this.roster(), panes: [...this.panes], broken: this.match.world.breaks?.list() ?? { cells: [], pieces: [] }, locked: [...this.locked] };
     m.send(JSON.stringify(msg));
   }
   private tell(msg: ServerMessage) {
@@ -147,7 +227,8 @@ export class Room {
   // ---------- people ----------
   enter(m: Member) {
     this.members.set(m.id, m);
-    m.joined = m.ready = false;
+    m.joined = m.ready = m.strolls = false;
+    m.gifts = m.first = undefined;
     m.team = null;
     if (!this.host) this.host = m.id;
     if (this.waiting) {
@@ -160,8 +241,9 @@ export class Room {
   exit(id: string) {
     const m = this.members.get(id);
     if (!m) return;
+    if (m.joined && !this.match.over) this.report([m], true);
     this.members.delete(id);
-    if (m.joined) this.drop(id, m.name, true);
+    if (m.joined || m.strolls) this.drop(id, m.name, true);
     if (this.host === id) {
       this.host = this.members.keys().next().value ?? '';
       if (this.host) this.tell({ t: 'host', id: this.host });
@@ -178,6 +260,7 @@ export class Room {
     m.loadout = loadout;
     if (this.waiting) {
       m.ready = true;
+      this.stroll(m);
       return this.gather();
     }
     if (m.joined || this.match.over) return;
@@ -192,13 +275,29 @@ export class Room {
       if (b) this.drop(b, '', false);
     }
     m.joined = true;
-    const p = this.match.add({ id: m.id, name: m.name, team: m.team ?? undefined, loadout: m.loadout });
+    const p = this.match.add({ id: m.id, name: m.name, team: m.team ?? undefined, loadout: Room.bag(m) });
     p.queue = [];
+    this.tally.enter(m.id);
     this.tell({ t: 'join', p: this.entry(m) });
+  }
+  /** Gives the results of these people. Two windows of the same account count as one. */
+  private report(list: Member[], left = false) {
+    const people = [...this.members.values()].filter((m) => m.joined).length;
+    const out: Outcome[] = [];
+    for (const m of list) {
+      const result = m.user && !this.told.has(m.user) ? this.tally.result(m.id, people, left) : null;
+      if (!m.user || !result || result.seconds < LEAST) continue;
+      this.told.add(m.user);
+      out.push({ user: m.user, name: m.name, report: { id: `${this.serial}-${m.id}`, at: Date.now(), result } });
+    }
+    if (out.length) this.onOutcomes(out);
   }
   switchTeam(m: Member) {
     if (this.waiting && m.team && !this.setup.coop) {
       m.team = m.team === 'a' ? 'b' : 'a';
+      const p = this.hall!.player(m.id);
+      if (p) p.team = m.team;
+      if (p) this.tell({ t: 'join', p: this.entry(m) });
       this.fill();
       return this.gather();
     }
@@ -212,7 +311,7 @@ export class Room {
     this.fill();
   }
   input(m: Member, list: readonly (readonly (number | null)[])[]) {
-    const p = this.match.player(m.id);
+    const p = this.live.player(m.id);
     if (!p?.queue) return;
     for (const raw of list) {
       const i = readInput(raw);
@@ -224,14 +323,33 @@ export class Room {
     const p = this.match.player(m.id);
     if (p && !this.waiting) this.match.buy(p, item);
   }
+  /** A quick message. The match decides whether it's too soon; each one gets it as they may hear it. */
+  say(m: Member, phrase: string) {
+    const { live } = this;
+    const p = live.player(m.id);
+    // Once it's over nothing else would send it.
+    if (p && live.chat.say(p, phrase) && live.over) this.pass(live.drain());
+  }
+  private pass(events: GameEvent[]) {
+    for (const e of events) {
+      const by = e.type === 'say' && this.live.player(e.player);
+      if (!by) continue;
+      for (const m of this.members.values()) {
+        const how = heard(this.live, by, this.live.player(m.id), e.phrase);
+        if (how) m.send(JSON.stringify({ t: 'say', from: how === 'named' ? by.id : null, phrase: e.phrase } satisfies ServerMessage));
+      }
+    }
+  }
   setLoadout(m: Member, l: Loadout) {
     m.loadout = l;
     const p = this.match.player(m.id);
-    if (p) p.loadout = l;
+    if (p) p.loadout = Room.bag(m);
+    this.rearm(m);
   }
 
   private drop(id: string, name: string, human: boolean) {
     this.match.remove(id);
+    this.hall?.remove(id);
     this.bots.delete(id);
     this.tell({ t: 'gone', id, name, human });
   }
@@ -253,7 +371,7 @@ export class Room {
         const { name, skin, loadout } = this.profile(dummy);
         const e: RosterEntry = { id: `b${this.nextBot++}`, name, team, human: false, skin };
         this.bots.set(e.id, e);
-        match.add({ id: e.id, name, bot: dummy ? 'dummy' : setup.level, team: team ?? undefined, loadout });
+        for (const x of [match, this.hall]) x?.add({ id: e.id, name, bot: dummy ? 'dummy' : setup.level, team: team ?? undefined, loadout });
         if (tell) this.tell({ t: 'join', p: e });
       }
     }
@@ -269,7 +387,10 @@ export class Room {
     }
     this.empty = 0;
     if (this.waiting) {
-      if (this.left !== null && (this.left -= TICK) <= 0) this.start();
+      if (this.left !== null && (this.left -= TICK) <= 0) return this.start();
+      if (this.due !== null && (this.due = Math.max(0, this.due - TICK)) <= 0 && this.left === null && [...this.members.values()].some((m) => m.ready)) return this.start();
+      this.hall!.step();
+      if (++this.ticks % SNAPSHOT_EVERY === 0) this.snapshot();
       return;
     }
     if (match.over) {
@@ -280,13 +401,17 @@ export class Room {
     if (++this.ticks % SNAPSHOT_EVERY === 0 || match.over) this.snapshot();
     if (match.over) {
       this.restartIn = BREAK;
+      this.report([...this.members.values()].filter((m) => m.joined));
       this.tell({ t: 'over', next: BREAK });
     }
   }
 
   private snapshot() {
-    const { match } = this;
-    const events = match.drain();
+    const match = this.live;
+    const all = match.drain();
+    if (!this.waiting) this.tally.feed(all);
+    this.pass(all);
+    const events = all.filter((e) => e.type !== 'say');
     for (const e of events) if (e.type === 'glass') this.panes.add(e.id);
     if (!this.members.size) return;
     const off: number[] = [];
@@ -299,10 +424,10 @@ export class Room {
     const common =
       `"n":${match.time.toFixed(4)},"u":${JSON.stringify(off)},` +
       `"r":${JSON.stringify(match.projectiles.map(packProjectile))},"s":[${match.teamScore.a},${match.teamScore.b}],"z":${tidy(match.zone)},"g":${JSON.stringify(match.gadgets.map(packGadget))},"w":${tidy(match.weather)},"l":${JSON.stringify(match.world.lifts.map(packLift))}` +
-      (match.horde ? `,"h":${tidy(match.horde)},"f":${JSON.stringify(match.players.filter((p) => p.foe).map(packFoe))},"b":${tidy(match.walls.map(({ id, x, y, z, yaw, half, health }) => ({ id, x, y, z, yaw, half, health })))}` : '') +
+      (match.horde ? `,"h":${tidy(match.horde)},"f":${JSON.stringify(match.players.filter((p) => p.foe).map(packFoe))},"b":${tidy(match.walls.map(({ id, x, y, z, yaw, half, health, kind, aim }) => ({ id, x, y, z, yaw, half, health, kind: kind === 'wall' ? undefined : kind, aim })))}` : '') +
       (match.hunt ? `,"o":${tidy(match.hunt)}` : '');
     for (const m of this.members.values()) {
-      const p = m.joined ? match.player(m.id) : undefined;
+      const p = m.joined || m.strolls ? match.player(m.id) : undefined;
       // (Nor whoever is still at the door: it could be somebody's second window.)
       const who = secret && !(p && !isHunter(p)) ? blind(m.id) : people;
       m.send(`{"t":"s",${who},${common},"a":${p?.ack ?? 0},"me":${p ? JSON.stringify(packOwn(p, !!match.hunt)) : 'null'}}`);
@@ -323,7 +448,16 @@ export class Lobby {
   readonly rooms = new Map<string, Room>();
   private nextId = 1;
 
-  constructor(private opts: { locked?: readonly string[] } = {}) {}
+  constructor(
+    private opts: {
+      locked?: readonly string[];
+      /** Reads a pass of the accounts service. */
+      who?: (ticket: string) => { user: string; name: string } | null;
+      /** Nobody plays without an account. */
+      members?: boolean;
+      onOutcomes?: (list: Outcome[]) => void;
+    } = {},
+  ) {}
 
   private code(): string {
     for (;;) {
@@ -377,14 +511,18 @@ export class Lobby {
     const handle = (m: ReturnType<typeof ClientMessage.parse>) => {
       if (m.t === 'hello') {
         if (m.v !== PROTOCOL) return error('El juego y el servidor son de versiones distintas: recarga la página.', true);
-        if (me) Object.assign(me, { name: m.name, skin: m.skin });
-        else me = { id, name: m.name, skin: m.skin, joined: false, ready: false, team: null, loadout: { primary: 'rifle', secondary: 'pistol' }, send: sendText, expel };
+        const who = (m.ticket && this.opts.who?.(m.ticket)) || null;
+        if (this.opts.members && !who && !me?.user) return error('Para jugar en línea tienes que iniciar sesión.', true);
+        // With an account, its name: nobody passes for somebody else.
+        const name = who?.name ?? (me?.user ? me.name : m.name);
+        if (me) Object.assign(me, { name, skin: m.skin, user: who?.user ?? me.user });
+        else me = { id, name, user: who?.user ?? null, skin: m.skin, joined: false, ready: false, strolls: false, team: null, loadout: { primary: 'rifle', secondary: 'pistol' }, send: sendText, expel };
         return send({ t: 'welcome', id });
       }
       if (m.t === 'ping') return send({ t: 'pong', c: m.c });
       if (m.t === 'rooms') {
         const list = [...this.rooms.values()].filter((r) => r.setup.open && r.members.size > 0 && r.members.size < r.max);
-        return send({ t: 'rooms', list: list.slice(0, 30).map((r) => ({ code: r.code, map: r.match.prepared.map.name, mode: r.setup.mode, people: r.members.size, waiting: r.waiting })) });
+        return send({ t: 'rooms', list: list.slice(0, 30).map((r) => ({ code: r.code, map: r.match.prepared.map.name, mode: r.setup.mode, people: r.members.size, waiting: r.waiting, rules: describeRules(r.setup.rules, r.match.mode) })) });
       }
       if (!me) return error('Falta presentarse.');
       switch (m.t) {
@@ -402,7 +540,7 @@ export class Lobby {
           if (m.t === 'next' && room!.members.size > fits) return error(`Ahí caben ${fits} personas y sois ${room!.members.size}.`);
           if (m.t === 'next') return room!.restart(m.setup, map);
           leave();
-          room = new Room(this.code(), m.setup, map, this.opts.locked);
+          room = new Room(this.code(), m.setup, map, this.opts.locked, this.opts.onOutcomes);
           this.rooms.set(room.code, room);
           return room.enter(me);
         }
@@ -417,8 +555,16 @@ export class Lobby {
         }
         case 'ready':
           return room?.ready(me, m.loadout);
+        case 'stroll':
+          return room?.stroll(me);
+        case 'say':
+          return room?.say(me, m.phrase);
         case 'unready':
           return room?.unready(me);
+        case 'gifts':
+          return room?.gifts(me);
+        case 'first':
+          return room?.first(me, m.weapon);
         case 'kick':
           if (room?.host === id && m.id !== id) room.members.get(m.id)?.expel('Quien creó la partida te ha sacado de ella.');
           return;

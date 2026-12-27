@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { drawPlan, isTouch } from '@wts/render';
+import { isTouch } from '@wts/render';
 import { listMaps, loadMap, type MapInfo } from '@wts/maps';
-import { modeById, MODES } from '@wts/sim';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, type Directive } from 'vue';
+import { modeById, MODES, rulesFor } from '@wts/sim';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { account, ACCOUNTS, mayPlayOnline } from '../account';
 import { character, settings } from '../settings';
+import AccountPanel from './AccountPanel.vue';
 import Arsenal from './Arsenal.vue';
 import BotsPicker from './BotsPicker.vue';
 import CharacterPreview from './CharacterPreview.vue';
+import MapPicker from './MapPicker.vue';
 import OnlinePanel from './OnlinePanel.vue';
+import RulesPicker from './RulesPicker.vue';
 import SettingsPanel from './SettingsPanel.vue';
 
 defineProps<{ error?: string }>();
@@ -16,24 +20,21 @@ defineEmits<{ play: []; character: [] }>();
 const maps = shallowRef<MapInfo[]>([]);
 const showSettings = ref(false);
 const showOnline = ref(false);
+const showAccount = ref(false);
 const wide = ref(innerWidth > 1080);
 const mode = computed(() => modeById(settings.mode));
+/** Ways of playing the same thing go under one button. */
+const family = computed(() => mode.value.of ?? mode.value.id);
+const variants = computed(() => MODES.filter((m) => m.id === family.value || m.of === family.value));
 const map = computed(() => maps.value.find((m) => m.id === settings.map) ?? maps.value[0]);
 
 function refresh() {
   maps.value = listMaps();
   if (!maps.value.some((m) => m.id === settings.map)) settings.map = maps.value[0]!.id;
 }
-/** Draws the plan of a map on its canvas (the key changes when the map does). */
-const vPlan: Directive<HTMLCanvasElement, string> = {
-  mounted(el, { value }) {
-    const m = loadMap(value);
-    if (m) drawPlan(el, m.plan, m.lifts);
-  },
-};
-function pickMap(m: MapInfo) {
-  settings.map = m.id;
-  const n = loadMap(m.id)?.bots;
+function pickMap(id: string) {
+  settings.map = id;
+  const n = loadMap(id)?.bots;
   if (n === undefined) return;
   settings.bots = isTouch() ? Math.min(n, 5) : n;
   // Even teams, with the player in the first one.
@@ -58,6 +59,8 @@ onBeforeUnmount(() => {
     <header>
       <h1>What the Shoot</h1>
       <nav>
+        <button v-if="account.status === 'in'" @click="showAccount = true">Cuenta</button>
+        <button v-else-if="ACCOUNTS" @click="account.guest = false">Iniciar sesión</button>
         <button @click="$emit('character')">Personaje</button>
         <a class="button" href="editor/" target="wts-editor">Editor de mapas</a>
         <button @click="showSettings = true">Ajustes</button>
@@ -70,28 +73,27 @@ onBeforeUnmount(() => {
         <section>
           <h2>Modo</h2>
           <div class="modes">
-            <button v-for="m in MODES" :key="m.id" :class="{ on: settings.mode === m.id }" @click="settings.mode = m.id">{{ m.name }}</button>
+            <button v-for="m in MODES.filter((x) => !x.of)" :key="m.id" :class="{ on: family === m.id }" :aria-pressed="family === m.id" @click="family === m.id || (settings.mode = m.id)">{{ m.name }}</button>
           </div>
+          <span v-if="variants.length > 1" class="seg variants" role="group" aria-label="Variante">
+            <button v-for="m in variants" :key="m.id" :class="{ on: settings.mode === m.id }" :aria-pressed="settings.mode === m.id" @click="settings.mode = m.id">{{ m.short }}</button>
+          </span>
           <p class="about">{{ mode.description }}</p>
         </section>
 
         <section>
           <h2>Mapa</h2>
-          <div class="maps">
-            <button v-for="m in maps" :key="m.id" class="map" :class="{ on: settings.map === m.id }" @click="pickMap(m)">
-              <canvas :key="m.id + m.updatedAt" v-plan="m.id" width="300" height="190" />
-              <span>{{ m.name }}</span>
-              <small v-if="!m.builtin">Tuyo</small>
-              <small v-else-if="m.max > 16">Hasta {{ m.max }}</small>
-            </button>
-            <a class="button map new" href="editor/" target="wts-editor"><b>+</b><span>Crear un mapa</span></a>
-          </div>
-          <p class="about">{{ map?.description || 'Mapa creado en el editor.' }}</p>
+          <MapPicker :model-value="settings.map" :maps="maps" @update:model-value="pickMap" />
         </section>
 
         <section>
           <h2>{{ mode.teams ? 'Equipos' : settings.mode === 'practice' ? 'Maniquíes' : mode.coop ? 'Compañía' : mode.hide ? 'Jugadores' : 'Rivales' }}</h2>
           <BotsPicker alone />
+        </section>
+
+        <section v-if="rulesFor(mode).length">
+          <h2>Modificadores</h2>
+          <RulesPicker />
         </section>
 
         <section v-if="mode.loadout !== 'ladder'">
@@ -102,14 +104,15 @@ onBeforeUnmount(() => {
 
       <aside v-if="wide">
         <CharacterPreview :skin="character.skin" :weapon="settings.primary" :mods="settings.mods[settings.primary]" />
-        <input v-model="settings.playerName" maxlength="16" aria-label="Tu nombre" placeholder="Tu nombre" />
+        <b v-if="account.status === 'in'" class="who">{{ account.profile!.name }}</b>
+        <input v-else v-model="settings.playerName" maxlength="16" aria-label="Tu nombre" placeholder="Tu nombre" />
       </aside>
     </main>
 
     <footer>
-      <p><b>{{ mode.name }}</b> en {{ map?.name }}</p>
+      <p><b>{{ mode.name }}</b> en {{ map?.name }}<small v-if="!mayPlayOnline()">Sin iniciar sesión solo puedes jugar contra bots.</small></p>
       <div class="go">
-        <button class="net" @click="showOnline = true">Jugar online</button>
+        <button v-if="mayPlayOnline()" class="net" @click="showOnline = true">Jugar online</button>
         <button class="primary play" @click="$emit('play')">Jugar</button>
       </div>
     </footer>
@@ -118,6 +121,12 @@ onBeforeUnmount(() => {
       <div class="sheet" data-pad-scope role="dialog" aria-label="Ajustes">
         <div class="top"><h2>Ajustes</h2><button data-pad-back @click="showSettings = false">Cerrar</button></div>
         <SettingsPanel />
+      </div>
+    </div>
+    <div v-if="showAccount && account.status === 'in'" class="veil" @click.self="showAccount = false" @keydown.esc="showAccount = false">
+      <div class="sheet big" data-pad-scope role="dialog" aria-label="Cuenta">
+        <div class="top"><h2>{{ account.profile!.name }}</h2><button data-pad-back @click="showAccount = false">Cerrar</button></div>
+        <AccountPanel @out="showAccount = false" />
       </div>
     </div>
     <div v-if="showOnline" class="veil" @click.self="showOnline = false" @keydown.esc="showOnline = false">
@@ -172,6 +181,9 @@ section > h2 {
   font-size: 18px;
   margin-bottom: 10px;
 }
+.variants {
+  margin-top: 10px;
+}
 .about {
   color: var(--dim);
   margin-top: 8px;
@@ -186,52 +198,12 @@ section > h2 {
   padding: 10px 16px;
   font-weight: 600;
 }
-.maps {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
-}
-.map {
-  position: relative;
-  padding: 0 0 8px;
-  display: grid;
-  gap: 6px;
-  overflow: hidden;
-  background: var(--panel);
-  text-align: center;
-}
-.map canvas {
-  width: 100%;
-  display: block;
-  background: #1f272f;
-}
-.map small {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-radius: 5px;
-  padding: 1px 7px;
-  font-weight: 700;
-}
-.map.new {
-  align-content: center;
-  border-style: dashed;
-  color: var(--dim);
-  min-height: 120px;
-  padding: 0;
-}
-.map.new b {
-  font-size: 30px;
-  line-height: 1;
-  font-weight: 400;
-}
 aside {
   width: min(34vw, 520px);
   position: relative;
 }
-aside input {
+aside input,
+.who {
   position: absolute;
   bottom: 16px;
   left: 50%;
@@ -281,6 +253,13 @@ footer {
   border-radius: 14px;
   padding: 20px 24px 26px;
 }
+.sheet.big {
+  width: min(780px, 94vw);
+}
+footer small {
+  display: block;
+  color: var(--dim);
+}
 .top {
   display: flex;
   justify-content: space-between;
@@ -300,9 +279,6 @@ footer {
   }
   .setup {
     padding: 6px 16px 20px;
-  }
-  .maps {
-    grid-template-columns: 1fr 1fr;
   }
   .play {
     padding: 11px 26px;

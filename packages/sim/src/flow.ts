@@ -18,7 +18,8 @@ export class FlowField {
   private buckets: number[][] = Array.from({ length: BUCKETS }, () => []);
   private at = 0;
   private left = 0;
-  private busy = false;
+  /** In the middle of working it out. */
+  busy = false;
   /** Times it has been completed. */
   runs = 0;
   /** Extra cost of some nodes, in metres: what a barricade delays. */

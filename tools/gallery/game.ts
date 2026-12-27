@@ -1,10 +1,11 @@
 /**
  * Previews of what the game draws, without playing:
  *   ?set=personajes | poses | armas | manos (&w=rifle,smg&mods=x3,grip) | mapa&map=house&at=x,y,z,yaw,pitch&q=high
+ *   Con &rotos=0.5, el escenario con esa parte de las cosas rotas alrededor de la cámara; con &medir, lo que tarda cada imagen.
  */
 import { BUILTIN_MAPS } from '@wts/maps';
 import { autoQuality, buildWeapon, Character, Lighting, MapView, patternPixels, PATTERNS, PRESETS, QUALITY, ViewModel, type Pose, type PatternId, type QualityId } from '@wts/render';
-import { prepareMap, WEAPONS } from '@wts/sim';
+import { ALL_WEAPONS, chance, prepareMap, WEAPONS } from '@wts/sim';
 import * as T from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -60,7 +61,7 @@ export async function showGame(set: string, r: T.WebGLRenderer) {
     camera.fov = set === 'poses' ? 27 : 24;
     camera.lookAt(0, set === 'poses' ? 1.15 : 0.95, set === 'poses' ? -1 : 0);
   } else if (set === 'armas') {
-    const ids = q.get('w')?.split(',') ?? [...WEAPONS.map((w) => w.id), 'grenade', 'flash', 'sticky', 'rocket', 'ember', 'drone'];
+    const ids = q.get('w')?.split(',') ?? [...ALL_WEAPONS.map((w) => w.id), 'grenade', 'flash', 'sticky', 'rocket', 'ember', 'drone'];
     const cols = +(q.get('cols') ?? 6);
     const rows = Math.ceil(ids.length / cols);
     ids.forEach((id, i) => {
@@ -77,7 +78,7 @@ export async function showGame(set: string, r: T.WebGLRenderer) {
     camera.position.set(0, 0, (rows * 0.74) / 2 / Math.tan((camera.fov * Math.PI) / 360) + 0.4);
   } else {
     // First person, one weapon per tile.
-    const list = q.get('w')?.split(',') ?? WEAPONS.map((w) => w.id);
+    const list = q.get('w')?.split(',') ?? ALL_WEAPONS.map((w) => w.id);
     const state = { yaw: 0, pitch: 0, speed: 0, grounded: true, sprinting: q.has('sprint'), ads: +(q.get('ads') ?? 0), scoped: false, reload: q.has('reload') ? +q.get('reload')! : null, throwing: q.has('throw') ? +q.get('throw')! : null };
     const cols = Math.ceil(Math.sqrt(list.length));
     const rows = Math.ceil(list.length / cols);
@@ -108,7 +109,8 @@ async function map(r: T.WebGLRenderer, scene: T.Scene) {
   const quality = QUALITY[(q.get('q') as QualityId) ?? autoQuality()];
   const prepared = prepareMap(BUILTIN_MAPS.find((m) => m.id === (q.get('map') ?? 'house'))!.build());
   const t0 = performance.now();
-  const view = new MapView(prepared.map, quality);
+  if (q.has('rotos')) prepared.world.allowBreaks(2);
+  const view = new MapView(prepared.map, quality, false, prepared.world);
   const t1 = performance.now();
   scene.add(view.root);
   await view.ready;
@@ -123,7 +125,36 @@ async function map(r: T.WebGLRenderer, scene: T.Scene) {
     camera.position.set((b.minX + b.maxX) / 2, Math.max(b.maxX - b.minX, b.maxZ - b.minZ) * 0.75, b.maxZ + 6);
     camera.lookAt((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
   }
+  const { breaks } = prepared.world;
+  if (breaks) {
+    const much = +q.get('rotos')!;
+    const near = (p: { x: number; y: number; z: number }) => camera.position.distanceTo(new T.Vector3(p.x, p.y, p.z)) < 8;
+    for (let c = 0; c < breaks.state.length; c++) {
+      const s = chance(c, 5);
+      if (breaks.canBreak(c) && near(breaks.place(c).at) && s < much) breaks.setCell(c, s < much * 0.5 ? 2 : 1);
+    }
+    for (const p of breaks.pieces) if (near(p.at) && chance(p.index, 9) < much * 2) breaks.setPiece(p.index, chance(p.index, 8) < 0.6 ? 2 : 1);
+    const { cells, pieces } = breaks.list();
+    const t = performance.now();
+    view.showBreaks(cells.map((n) => n >> 2), pieces.map((n) => n >> 2));
+    console.log(`daños: ${cells.length} celdas y ${pieces.length} piezas en ${Math.round(performance.now() - t)} ms`);
+  }
   for (let i = 0; i < 40; i++) light.update(1 / 30, camera.position);
+  if (q.has('medir')) {
+    // With the shadows of every frame, as when playing, and waiting for the card to finish.
+    const gl = r.getContext();
+    const px = new Uint8Array(4);
+    const times: number[] = [];
+    for (let i = 0; i < 260; i++) {
+      r.shadowMap.needsUpdate = true;
+      const t = performance.now();
+      r.render(scene, camera);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (i >= 60) times.push(performance.now() - t);
+    }
+    times.sort((x, y) => x - y);
+    console.log(`medida: ${times[100]!.toFixed(2)} ms por imagen, ${times[190]!.toFixed(2)} las peores`);
+  }
   r.info.autoReset = false;
   r.info.reset();
   r.render(scene, camera);

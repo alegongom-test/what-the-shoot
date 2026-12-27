@@ -1,3 +1,5 @@
+import { CRAZY, type CrazyDef } from './crazy';
+
 /** Weapon data. Fictional models; everything the simulation needs to know, no graphics. */
 export type WeaponClass = 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'lmg' | 'sniper' | 'launcher';
 
@@ -18,6 +20,10 @@ export interface ProjectileSpec {
   sticks?: number;
   /** Blinds instead of hurting. */
   flash?: boolean;
+  /** Where it lands, something begins instead (see havoc.ts). */
+  land?: 'hole' | 'hen' | 'disco' | 'swarm';
+  /** Doesn't hurt whoever fired it. */
+  safe?: boolean;
 }
 
 export interface WeaponDef {
@@ -62,6 +68,10 @@ export interface WeaponDef {
   laser?: boolean;
   /** Attachments it takes, when they aren't those of its class. */
   mods?: string[];
+  /** Less spread and recoil while crouching: what's left of them. */
+  steady?: number;
+  /** One of the crazy ones, and what it does. */
+  crazy?: CrazyDef;
   /** Position in the gun game ladder (absent: not in it). */
   ladder?: number;
 }
@@ -77,7 +87,7 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: 'revolver', name: 'Trueno .44', class: 'pistol', slot: 'secondary', description: 'Revólver de seis tiros. Lento, pero contundente.',
     auto: false, rate: 2.4, damage: 58, farDamage: 38, range: [15, 35], headshot: 2, pellets: 1, mag: 6, reserve: 30, reload: 2.3,
-    spread: 1.6 * D, adsSpread: 0.25 * D, bloom: 1.6 * D, recoil: [3.4 * D, 0.8 * D], zoom: 1.25, adsTime: 0.18, mobility: 1.03, ladder: 7, mods: ['reddot', 'long', 'quick', 'laser'],
+    spread: 1.6 * D, adsSpread: 0.25 * D, bloom: 1.6 * D, recoil: [3.4 * D, 0.8 * D], zoom: 1.25, adsTime: 0.18, mobility: 1.03, ladder: 7, mods: ['reddot', 'long', 'brake', 'quick', 'laser'],
   },
   {
     id: 'smg', name: 'Avispa', class: 'smg', slot: 'primary', description: 'Subfusil muy rápido, ideal para pasillos y habitaciones.',
@@ -130,7 +140,7 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: 'mochuelo', name: 'Mochuelo', class: 'smg', slot: 'primary', description: 'Con silenciador de serie: los bots no lo oyen.',
     auto: true, rate: 11, damage: 22, farDamage: 14, range: [11, 26], headshot: 1.6, pellets: 1, mag: 28, reserve: 112, reload: 1.9,
-    spread: 1.8 * D, adsSpread: 0.6 * D, bloom: 0.26 * D, recoil: [0.42 * D, 0.24 * D], zoom: 1.3, adsTime: 0.18, mobility: 1.01, silenced: true, mods: ['reddot', 'holo', 'extended', 'quick', 'grip', 'laser'],
+    spread: 1.8 * D, adsSpread: 0.6 * D, bloom: 0.26 * D, recoil: [0.42 * D, 0.24 * D], zoom: 1.3, adsTime: 0.18, mobility: 1.01, silenced: true, mods: ['reddot', 'holo', 'extended', 'quick', 'grip', 'laser', 'padded', 'skeleton'],
   },
   {
     id: 'erizo', name: 'Erizo', class: 'smg', slot: 'primary', description: 'Cargador de 50 balas. Más lento, pero aguanta.',
@@ -170,7 +180,7 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: 'vigia', name: 'Vigía', class: 'sniper', slot: 'primary', description: 'De palanca y sin mira telescópica: apunta enseguida.',
     auto: false, rate: 1.35, damage: 80, farDamage: 66, range: [40, 90], headshot: 2.1, pellets: 1, mag: 7, reserve: 35, reload: 0.5,
-    spread: 2.6 * D, adsSpread: 0.12 * D, bloom: 0 * D, recoil: [2.8 * D, 0.6 * D], zoom: 1.7, adsTime: 0.17, mobility: 0.97, shellByShell: true, mods: ['reddot', 'x3', 'short', 'long', 'silencer'],
+    spread: 2.6 * D, adsSpread: 0.12 * D, bloom: 0 * D, recoil: [2.8 * D, 0.6 * D], zoom: 1.7, adsTime: 0.17, mobility: 0.97, shellByShell: true, mods: ['reddot', 'x3', 'short', 'long', 'silencer', 'padded'],
   },
   {
     id: 'bisagra', name: 'Bisagra', class: 'shotgun', slot: 'primary', description: 'Dos cañones, dos disparos casi seguidos.',
@@ -180,17 +190,93 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: 'aldaba', name: 'Aldaba', class: 'shotgun', slot: 'primary', description: 'Escopeta automática, con menos daño por disparo.',
     auto: true, rate: 2.8, damage: 8, farDamage: 2, range: [5, 14], headshot: 1.3, pellets: 8, mag: 8, reserve: 40, reload: 2.5,
-    spread: 4 * D, adsSpread: 3.1 * D, bloom: 0.5 * D, recoil: [2.4 * D, 0.9 * D], zoom: 1.15, adsTime: 0.24, mobility: 0.94, mods: ['reddot', 'short', 'long', 'extended', 'quick', 'grip', 'laser'],
+    spread: 4 * D, adsSpread: 3.1 * D, bloom: 0.5 * D, recoil: [2.4 * D, 0.9 * D], zoom: 1.15, adsTime: 0.24, mobility: 0.94, mods: ['reddot', 'short', 'long', 'brake', 'extended', 'quick', 'grip', 'laser', 'padded'],
+  },
+  {
+    id: 'vencejo', name: 'Vencejo', class: 'smg', slot: 'primary', description: 'Ráfagas de dos, muy juntas: el subfusil que más lejos llega.',
+    auto: false, rate: 16, damage: 26, farDamage: 18, range: [14, 32], headshot: 1.6, pellets: 1, mag: 30, reserve: 120, reload: 1.8,
+    spread: 1.6 * D, adsSpread: 0.38 * D, bloom: 0.22 * D, recoil: [0.42 * D, 0.2 * D], zoom: 1.4, adsTime: 0.18, mobility: 1.01, burst: { shots: 2, pause: 0.17 },
+  },
+  {
+    id: 'zorzal', name: 'Zorzal', class: 'smg', slot: 'primary', description: 'Lento para ser un subfusil, pero cada bala pesa.',
+    auto: true, rate: 8, damage: 31, farDamage: 18, range: [10, 24], headshot: 1.5, pellets: 1, mag: 24, reserve: 96, reload: 2.1,
+    spread: 2.2 * D, adsSpread: 0.75 * D, bloom: 0.36 * D, recoil: [0.85 * D, 0.4 * D], zoom: 1.25, adsTime: 0.2, mobility: 0.99,
+  },
+  {
+    id: 'urraca', name: 'Urraca', class: 'pistol', slot: 'secondary', description: 'Tres balas cada vez que aprietas.',
+    auto: false, rate: 18, damage: 20, farDamage: 12, range: [9, 22], headshot: 1.6, pellets: 1, mag: 18, reserve: 72, reload: 1.6,
+    spread: 1.7 * D, adsSpread: 0.6 * D, bloom: 0.34 * D, recoil: [0.7 * D, 0.35 * D], zoom: 1.2, adsTime: 0.15, mobility: 1.04, burst: { shots: 3, pause: 0.32 },
+  },
+  {
+    id: 'perdigon', name: 'Perdigón', class: 'pistol', slot: 'secondary', description: 'Una escopeta que cabe en el bolsillo. Dos disparos, y de muy cerca.',
+    auto: false, rate: 3, damage: 13, farDamage: 2, range: [3.5, 9], headshot: 1.3, pellets: 6, mag: 2, reserve: 20, reload: 1.7,
+    spread: 4.6 * D, adsSpread: 3.6 * D, bloom: 0, recoil: [3.8 * D, 0.9 * D], zoom: 1.1, adsTime: 0.15, mobility: 1.04, mods: ['reddot', 'quick', 'laser'],
+  },
+  {
+    id: 'tirachinas', name: 'Tirachinas', class: 'launcher', slot: 'primary', description: 'Cuatro cohetes pequeños y muy rápidos. Hay que apuntar bien.',
+    auto: false, rate: 1.9, damage: 0, farDamage: 0, range: [0, 0], headshot: 1, pellets: 1, mag: 4, reserve: 12, reload: 2.7,
+    spread: 1.2 * D, adsSpread: 0.25 * D, bloom: 0, recoil: [2 * D, 0.5 * D], zoom: 1.4, adsTime: 0.24, mobility: 0.94,
+    projectile: { speed: 40, gravity: 2, radius: 2.4, damage: 68, life: 4 },
+  },
+  {
+    id: 'enjambre', name: 'Enjambre', class: 'launcher', slot: 'primary', description: 'Suelta cuatro misiles pequeños de golpe: apunta a un rival visible y lo persiguen.',
+    auto: false, rate: 8, damage: 0, farDamage: 0, range: [0, 0], headshot: 1, pellets: 1, mag: 4, reserve: 8, reload: 3.2,
+    spread: 5 * D, adsSpread: 3.4 * D, bloom: 0, recoil: [1.1 * D, 0.6 * D], zoom: 1.5, adsTime: 0.34, mobility: 0.85, burst: { shots: 4, pause: 0.8 },
+    projectile: { speed: 15, gravity: 0, radius: 2.1, damage: 42, life: 6, homing: 3 },
+  },
+  {
+    id: 'cerrojo', name: 'Cerrojo', class: 'shotgun', slot: 'primary', description: 'Escopeta de bala única: una sola, enorme y con puntería.',
+    auto: false, rate: 1.2, damage: 84, farDamage: 46, range: [14, 34], headshot: 1.6, pellets: 1, mag: 5, reserve: 25, reload: 0.55, shellByShell: true,
+    spread: 2.6 * D, adsSpread: 0.35 * D, bloom: 0, recoil: [3.8 * D, 0.7 * D], zoom: 1.4, adsTime: 0.23, mobility: 0.95,
+  },
+  {
+    id: 'postigo', name: 'Postigo', class: 'shotgun', slot: 'primary', description: 'Recortada: abarca una puerta entera y no pesa nada.',
+    auto: false, rate: 2, damage: 11, farDamage: 1, range: [3.5, 10], headshot: 1.3, pellets: 11, mag: 4, reserve: 28, reload: 0.5, shellByShell: true,
+    spread: 6.2 * D, adsSpread: 5 * D, bloom: 0, recoil: [3.6 * D, 1 * D], zoom: 1.08, adsTime: 0.14, mobility: 1.05,
+  },
+  {
+    id: 'levante', name: 'Levante', class: 'rifle', slot: 'primary', description: 'Un disparo cada vez, muy preciso: para quien no tiene prisa.',
+    auto: false, rate: 5, damage: 49, farDamage: 41, range: [35, 75], headshot: 2, pellets: 1, mag: 14, reserve: 56, reload: 2.2,
+    spread: 2.4 * D, adsSpread: 0.1 * D, bloom: 0.8 * D, recoil: [1.5 * D, 0.35 * D], zoom: 1.9, adsTime: 0.24, mobility: 0.94,
+  },
+  {
+    id: 'siroco', name: 'Siroco', class: 'rifle', slot: 'primary', description: 'Sesenta balas y casi nada de retroceso, a cambio de menos daño.',
+    auto: true, rate: 10, damage: 22, farDamage: 15, range: [20, 46], headshot: 1.7, pellets: 1, mag: 60, reserve: 120, reload: 3,
+    spread: 2 * D, adsSpread: 0.32 * D, bloom: 0.14 * D, recoil: [0.36 * D, 0.18 * D], zoom: 1.45, adsTime: 0.25, mobility: 0.92,
+  },
+  {
+    id: 'lechuza', name: 'Lechuza', class: 'sniper', slot: 'primary', description: 'Francotirador silenciado: los bots no saben de dónde viene.',
+    auto: false, rate: 1.05, damage: 84, farDamage: 72, range: [60, 130], headshot: 2.3, pellets: 1, mag: 5, reserve: 25, reload: 2.5,
+    spread: 4.8 * D, adsSpread: 0.03 * D, bloom: 0, recoil: [2.6 * D, 0.5 * D], zoom: 3.4, adsTime: 0.28, mobility: 0.93, scope: true, silenced: true, mods: ['extended', 'quick', 'padded', 'skeleton'],
+  },
+  {
+    id: 'faro', name: 'Faro', class: 'sniper', slot: 'primary', description: 'Una bala enorme, y a recargar. Donde da, no se levanta nadie.',
+    auto: false, rate: 0.7, damage: 145, farDamage: 145, range: [120, 220], headshot: 2, pellets: 1, mag: 1, reserve: 14, reload: 2.4,
+    spread: 6 * D, adsSpread: 0.01 * D, bloom: 0, recoil: [6 * D, 0.9 * D], zoom: 5, adsTime: 0.42, mobility: 0.82, scope: true, mods: ['long', 'brake', 'quick', 'padded'],
+  },
+  {
+    id: 'fragua', name: 'Fragua', class: 'lmg', slot: 'primary', description: 'Cien balas en un suspiro. A lo lejos, solo hace ruido.',
+    auto: true, rate: 16, damage: 19, farDamage: 11, range: [16, 38], headshot: 1.5, pellets: 1, mag: 100, reserve: 200, reload: 4.4,
+    spread: 3.4 * D, adsSpread: 0.95 * D, bloom: 0.1 * D, recoil: [0.5 * D, 0.5 * D], zoom: 1.25, adsTime: 0.34, mobility: 0.83,
+  },
+  {
+    id: 'martinete', name: 'Martinete', class: 'lmg', slot: 'primary', description: 'Lenta como un martillo, y pega igual.',
+    auto: true, rate: 5.6, damage: 45, farDamage: 35, range: [28, 60], headshot: 1.6, pellets: 1, mag: 45, reserve: 90, reload: 4.2,
+    spread: 3.2 * D, adsSpread: 0.45 * D, bloom: 0.4 * D, recoil: [1.3 * D, 0.5 * D], zoom: 1.45, adsTime: 0.36, mobility: 0.82,
   },
 ];
 
-const BY_ID = new Map(WEAPONS.map((w) => [w.id, w]));
+/** The usual ones and the crazy ones. The order matters: the network sends positions in this list. */
+export const ALL_WEAPONS: WeaponDef[] = [...WEAPONS, ...CRAZY];
+const BY_ID = new Map(ALL_WEAPONS.map((w) => [w.id, w]));
 export const weaponById = (id: string): WeaponDef => {
   const w = BY_ID.get(id);
   if (!w) throw new Error(`Arma desconocida: ${id}`);
   return w;
 };
 export const isWeapon = (id: string | undefined): id is string => !!id && BY_ID.has(id);
+/** One of those anybody may choose, find or put on a map. */
+export const isUsual = (id: string | undefined): id is string => isWeapon(id) && !weaponById(id).crazy;
 
 /** Gun game order: a kill with each one wins. */
 export const LADDER = WEAPONS.filter((w) => w.ladder !== undefined)
@@ -218,7 +304,7 @@ export const KNIFE = 'knife';
 export const KNIFE_SPEC = { damage: 50, reach: 1.8, every: 1 / 0.6, strike: 0.12, busy: 0.45 };
 
 /** Display name of whatever killed somebody. */
-const OTHERS: Record<string, string> = { [KNIFE]: 'Cuchillo', burn: 'Fuego', poison: 'Veneno', drone: 'Dron', storm: 'Lluvia de fuego', chaos: 'Desconcierto', claw: 'Zarpazo', charge: 'Embestida', spit: 'Ácido', rock: 'Pedrada', slam: 'Temblor', burst: 'Reventón', bled: 'Sin ayuda a tiempo', toll: 'Disparar a lo loco', blow: 'Golpe' };
+const OTHERS: Record<string, string> = { [KNIFE]: 'Cuchillo', burn: 'Fuego', poison: 'Veneno', drone: 'Dron', storm: 'Lluvia de fuego', chaos: 'Desconcierto', claw: 'Zarpazo', charge: 'Embestida', spit: 'Ácido', rock: 'Pedrada', slam: 'Temblor', burst: 'Reventón', bled: 'Sin ayuda a tiempo', toll: 'Disparar a lo loco', blow: 'Golpe', fall: 'Caída', crash: 'Contra la pared', petardo: 'Traca', squash: 'Aplastamiento', thorns: 'Piel de erizo', stomp: 'Pisotón', bait: 'Muñeco', laugh: 'Última risa', trail: 'Pies de fuego', confetti: 'Piñata', 'turret-gun': 'Ametralladora', 'turret-rocket': 'Lanzamisiles', 'turret-tesla': 'Bobina' };
 export const weaponName = (id: string) => OTHERS[id] ?? throwableById(id)?.name ?? BY_ID.get(id)?.name ?? id;
 
 export function damageAt(w: WeaponDef, dist: number): number {

@@ -442,15 +442,15 @@ export const MODELS: Record<string, (b: Builder, c: string) => void> = {
     for (const x of [-0.12, 0.02, 0.14]) b.box([x - 0.05, x + 0.05, 0.06, 0.12, -0.1, 0.1], '#5a3a22');
   },
   stairs: (b, c) => {
-    // Straight flight rising from the front (+z) at floor level to the back (-z) at the top.
+    // Straight flight rising from the front (+z) at floor level to the back (-z) at the top: a solid
+    // block, so that there's no gap under it to get caught in.
     const n = 14;
     for (let i = 0; i < n; i++) {
       const y1 = (i + 1) / n;
       const z1 = 0.5 - i / n;
-      b.box([-0.46, 0.46, y1 - 0.025, y1, z1 - 1 / n, z1], c, 0.6);
-      b.box([-0.46, 0.46, y1 - 1 / n, y1 - 0.025, z1 - 0.012, z1], shade(c, -0.12), 0.7);
+      b.box([-0.5, 0.5, y1 - 0.025, y1, z1 - 1 / n, z1], c, 0.6);
+      b.box([-0.48, 0.48, 0, y1 - 0.025, Math.max(-0.5, z1 - 1 / n - 0.012), z1 - 0.012], shade(c, -0.12), 0.7);
     }
-    for (const x of [-0.48, 0.48]) b.beam([x, 0.03, 0.44], [x, 0.93, -0.46], 0.04, 0.05, shade(c, -0.25));
     // Handrail on the +x side (stops below the top so it never pokes through the upper slab).
     const rail = (z: number) => 0.5 - z + 0.36;
     b.rod([0.48, rail(0.45), 0.45], [0.48, rail(-0.1), -0.1], 0.012, METAL);

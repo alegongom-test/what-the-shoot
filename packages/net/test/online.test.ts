@@ -2,7 +2,7 @@ import { BUILTIN_MAPS } from '@wts/maps';
 import { tower } from '../../sim/test/tower';
 import { PRESETS } from '@wts/render/skin';
 import { idleInput, TICK, type GameEvent, type Input } from '@wts/sim';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OnlineMatch, packInput, PROTOCOL, readInput, type ClientMessage, type MatchStart, type RoomSetup, type ServerMessage } from '../src';
 import { Lobby, type Peer } from '../src/server';
 
@@ -56,6 +56,7 @@ function net(latency = 0, jitter = 0, opts?: ConstructorParameters<typeof Lobby>
           }
           if (m.t === 'join') c.online?.join(m.p);
           if (m.t === 'gone') c.online?.leave(m.id);
+          if (m.t === 'go') c.online?.begin();
           if (m.t === 's' && c.online) {
             c.events.push(...c.online.receive(m, now));
             const s = c.online.takeShift();
@@ -87,7 +88,9 @@ function net(latency = 0, jitter = 0, opts?: ConstructorParameters<typeof Lobby>
     for (const r of lobby.rooms.values()) if (r.left !== null) r.left = TICK;
     run(latency * 3 + jitter * 3 + 0.2);
   };
-  return { lobby, browser, run, go };
+  /** The server measures how much each one sends with the real clock: here, with this one. */
+  const clock = () => void vi.spyOn(Date, 'now').mockImplementation(() => 1e12 + now * 1000);
+  return { lobby, browser, run, go, clock };
 }
 const codeOf = (c: { start: MatchStart | null }) => c.start!.code;
 
@@ -222,9 +225,12 @@ describe('rooms', () => {
   });
 });
 
+afterEach(() => void vi.restoreAllMocks());
+
 describe('before the match', () => {
   const two = (mode: RoomSetup['mode'] = 'ffa') => {
     const w = net();
+    w.clock();
     const [a, b, c] = [w.browser('Ana'), w.browser('Bea'), w.browser('Cris')];
     a.send({ t: 'create', setup: { ...setup, mode, min: 2 } });
     w.run(0.1);

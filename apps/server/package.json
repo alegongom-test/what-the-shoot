@@ -8,6 +8,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "@wts/account": "*",
+    "@wts/api": "*",
     "@wts/net": "*",
     "@wts/render": "*",
     "@wts/sim": "*",

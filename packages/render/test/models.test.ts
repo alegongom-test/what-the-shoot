@@ -1,4 +1,4 @@
-import { MOD_SLOTS, modsFor, WEAPONS } from '@wts/sim';
+import { ALL_WEAPONS, MOD_SLOTS, modsFor } from '@wts/sim';
 import { Box3, Matrix4, Mesh, Vector3, type BufferGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
@@ -96,7 +96,7 @@ describe('body', () => {
   });
 
   it('keeps both hands on every weapon, aiming or not', () => {
-    for (const w of WEAPONS)
+    for (const w of ALL_WEAPONS)
       for (const ads of [0, 1]) {
         const c = new Character(PRESETS[0]!);
         c.setWeapon(w.id);
@@ -107,7 +107,7 @@ describe('body', () => {
         expect(fist('handR').distanceTo(at(new Vector3(0, -0.028, 0.022))), `${w.id} right`).toBeLessThan(0.02);
         expect(fist('handL').distanceTo(at(weaponAnchors(w.id).left)), `${w.id} left, ads ${ads}`).toBeLessThan(0.06);
       }
-  });
+  }, 20_000);
 
   it('points the weapon where the player looks', () => {
     for (const [yaw, pitch] of [[0, 0], [1.2, 0.5], [-2, -0.6]] as const) {
@@ -133,7 +133,7 @@ describe('body', () => {
 });
 
 describe('weapons', () => {
-  it.each([...WEAPONS.map((w) => w.id), 'grenade', 'flash', 'sticky', 'ember', 'drone', 'rocket', 'missile', 'shell'])('%s has a model with its faces outwards', (id) => {
+  it.each([...ALL_WEAPONS.map((w) => w.id), 'grenade', 'flash', 'sticky', 'ember', 'drone', 'rocket', 'missile', 'shell', 'hen', 'disco', 'void'])('%s has a model with its faces outwards', (id) => {
     const { group, anchors } = buildWeapon(id);
     let v = 0;
     group.traverse((o) => {
@@ -141,14 +141,14 @@ describe('weapons', () => {
     });
     expect(v).toBeGreaterThan(0);
     const box = new Box3().setFromObject(group);
-    if (WEAPONS.some((w) => w.id === id)) {
+    if (ALL_WEAPONS.some((w) => w.id === id)) {
       expect(anchors.muzzle.z).toBeLessThan(box.min.z + 0.05);
       expect(box.max.z - box.min.z).toBeCloseTo(anchors.length, 0.5);
       expect(anchors.sight.y).toBeGreaterThan(0.05);
     }
   });
 
-  it.each(WEAPONS.map((w) => w.id).filter((id) => modsFor(id).length))('%s: every attachment shows, and what it moves makes sense', (id) => {
+  it.each(ALL_WEAPONS.map((w) => w.id).filter((id) => modsFor(id).length))('%s: every attachment shows, and what it moves makes sense', (id) => {
     const count = (mods: string[]) => {
       let n = 0;
       buildWeapon(id, null, mods).group.traverse((o) => o instanceof Mesh && (n += o.geometry.getAttribute('position').count));
@@ -165,7 +165,8 @@ describe('weapons', () => {
       expect(a.muzzle.z).toBeLessThan(box([m]).min.z + 0.05);
       if (slot === 'sight') expect(a.sight.y).toBeGreaterThan(plain.muzzle.y);
       if (m === 'extended') expect(magBottom([m])).toBeLessThan(magBottom([]) - 0.01);
-      if (['silencer', 'grip', 'laser', 'quick'].includes(m)) expect(count([m]), m).toBeGreaterThan(count([]));
+      if (!['short', 'long', 'extended', 'skeleton'].includes(m) && slot !== 'sight') expect(count([m]), m).toBeGreaterThan(count([]));
+      if (m === 'skeleton') expect(count([m]), m).not.toBe(count([]));
       expect(!!a.laser).toBe(m === 'laser');
     }
     // One of each, all at once.

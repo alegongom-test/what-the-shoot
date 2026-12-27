@@ -184,6 +184,30 @@ export function teamSkin(s: CharacterSkin, team: 'a' | 'b'): CharacterSkin {
   return { ...s, pieces };
 }
 
+/** Models that leave skin in sight, and what covers it. The face isn't one of them. */
+const COVERED: Partial<Record<PieceKind, Record<string, string>>> = {
+  arm: { short: 'sleeve' },
+  forearm: { bare: 'sleeve' },
+  hand: { bare: 'glove', fingerless: 'glove' },
+  shin: { shorts: 'trousers' },
+};
+/**
+ * The same paint job on everything. `cloth`: only on the clothes, leaving the head, gloves and boots
+ * as they are; `body`: from head to toe, covering bare arms, hands and legs. An uncovered face keeps
+ * its hair.
+ */
+export function paintAll(s: CharacterSkin, { pattern, colors, scale, finish }: Paint, what: 'cloth' | 'body'): CharacterSkin {
+  const pieces = structuredClone(s.pieces);
+  for (const p of PIECES) {
+    const k = kindOf(p);
+    const own = pieces[p];
+    if (what === 'cloth' ? k === 'head' || k === 'hand' || k === 'foot' : k === 'head' && own.model === 'face') continue;
+    const model = what === 'body' ? (COVERED[k]?.[own.model] ?? own.model) : own.model;
+    pieces[p] = { pattern, colors: [...colors], scale, finish, model };
+  }
+  return { ...s, pieces };
+}
+
 /** Random mix of models, patterns and palettes. */
 export function randomSkin(rnd: () => number = Math.random): CharacterSkin {
   const pick = <V>(a: readonly V[]) => a[Math.floor(rnd() * a.length)]!;

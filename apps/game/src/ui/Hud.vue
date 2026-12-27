@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { TEAM_COLORS } from '@wts/render';
-import { modeById, throwableById, weaponById, weaponName, ZONE_TIME } from '@wts/sim';
+import { modeById, powerById, throwableById, weaponById, weaponName, ZONE_TIME } from '@wts/sim';
 import { computed } from 'vue';
 import type { GameOptions, Hud } from '../engine/Game';
 import { device, hint } from '../engine/device';
@@ -34,7 +34,7 @@ const zoneText = computed(() => {
 </script>
 
 <template>
-  <div class="hud">
+  <div class="hud" :class="{ calm: hud.calm }">
     <div v-if="hud.blind" class="blind" :class="{ soft: settings.softFlash }" :style="{ opacity: hud.blind }" />
     <div class="danger" :class="{ on: low }" />
 
@@ -61,7 +61,7 @@ const zoneText = computed(() => {
     <div v-if="hud.horde" class="score horde">
       <p class="round"><b>{{ hud.horde.phase === 'break' ? `Ronda ${hud.horde.round + 1} en ${hud.horde.left}` : `Ronda ${hud.horde.round}` }}</b></p>
       <p>{{ hud.horde.phase === 'break' ? '' : hud.horde.foes === 1 ? 'Queda 1' : `Quedan ${hud.horde.foes}` }}</p>
-      <div v-if="hud.horde.boss" class="boss" role="status"><span>{{ hud.horde.boss.name }}</span><i :style="{ width: `${hud.horde.boss.health}%` }" /></div>
+      <div v-for="b in hud.horde.bosses" :key="b.id" class="boss" :class="{ many: hud.horde.bosses.length > 2 }"><span>{{ b.name }}</span><i :style="{ width: `${b.health}%` }" /></div>
     </div>
     <div v-else-if="hud.hunt" class="score hunt">
       <p class="round"><b>{{ clock(hud.hunt.left) }}</b></p>
@@ -94,6 +94,7 @@ const zoneText = computed(() => {
       </li>
     </TransitionGroup>
 
+    <Transition name="notice"><div v-if="hud.rules.length && !hud.over" class="rules" role="status"><b>Partida con modificadores</b>{{ hud.rules.join(' · ') }}</div></Transition>
     <Transition name="notice"><div v-if="hud.notice && !hud.over" :key="hud.notice.id" class="notice">{{ hud.notice.text }}<small v-if="hud.notice.sub">{{ hud.notice.sub }}</small></div></Transition>
 
     <div v-if="hud.lift && !hud.over" class="lift" role="status">
@@ -106,12 +107,24 @@ const zoneText = computed(() => {
       <p v-else-if="hud.lift.called">El ascensor viene</p>
       <p v-else><kbd v-if="useKey">{{ useKey }}</kbd>Llamar al ascensor</p>
     </div>
+    <div v-else-if="hud.use && !hud.over" class="lift take" role="status">
+      <template v-if="hud.use.kind === 'crate'">
+        <p><kbd v-if="useKey && !hud.use.no && hud.use.ready">{{ useKey }}</kbd>{{ hud.use.name }} por {{ hud.use.points }}<em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
+        <p v-if="hud.use.loses && !hud.use.no" class="warn">Pierdes {{ hud.use.loses }}. Cambia de arma para dejar otra</p>
+      </template>
+      <template v-else-if="hud.use.kind === 'mend'">
+        <p><kbd v-if="useKey && !hud.use.no">{{ useKey }}</kbd>{{ hud.mending ? 'Reparando' : 'Mantén para reparar' }} {{ hud.use.name }}<template v-if="hud.use.points"> por {{ hud.use.points }}</template><em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
+        <div v-if="hud.mending" class="fix"><i :style="{ width: `${hud.mending * 100}%` }" /></div>
+      </template>
+      <p v-else><kbd v-if="useKey && hud.use.ready">{{ useKey }}</kbd>Quitar {{ hud.use.name.toLowerCase() }}: +{{ hud.use.points }}</p>
+    </div>
 
     <div v-if="hud.horde && hud.alive && !hud.over" class="points">
       <b>{{ hud.horde.points }}</b><span>puntos</span>
       <TransitionGroup name="gain"><em v-for="g in hud.gains" :key="g.id">+{{ g.n }}</em></TransitionGroup>
       <small v-if="shopKey && !hud.shop && !hud.horde.down"><kbd>{{ shopKey }}</kbd> Tienda</small>
       <small v-if="hud.horde.spare">Segundo aliento</small>
+      <small v-if="hud.powers.length" class="powers">{{ hud.powers.map((p) => powerById(p)?.name).join(' · ') }}</small>
     </div>
     <div v-if="hud.horde?.down && hud.alive && !hud.over" class="down" role="status">
       <h2>Has caído</h2>
@@ -275,6 +288,14 @@ const zoneText = computed(() => {
   position: relative;
   margin-bottom: 20px;
 }
+.boss.many {
+  height: 6px;
+  margin-bottom: 15px;
+}
+.boss.many span {
+  top: 5px;
+  font-size: 12px;
+}
 .boss i {
   display: block;
   height: 100%;
@@ -370,6 +391,33 @@ const zoneText = computed(() => {
   border-radius: 7px;
   background: rgb(18 23 28 / 0.72);
 }
+.lift.take {
+  top: auto;
+  bottom: 38%;
+}
+.lift .warn {
+  color: #ffc247;
+}
+.lift .fix {
+  width: 150px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(18 23 28 / 0.72);
+  overflow: hidden;
+}
+.lift .fix i {
+  display: block;
+  height: 100%;
+  background: #3ddc84;
+}
+.lift em {
+  font-style: normal;
+  color: #ff7a6e;
+}
+.points .powers {
+  color: var(--dim);
+  font-size: 12px;
+}
 .lift kbd {
   margin-right: 8px;
 }
@@ -405,6 +453,10 @@ const zoneText = computed(() => {
 }
 .hud > * {
   position: absolute;
+}
+/* Waiting for the match there's nothing to count: only what helps to walk around. */
+.hud.calm > :not(.cross, .lift, .marker, .notice, .fps) {
+  display: none;
 }
 .blind {
   inset: 0;
@@ -673,6 +725,22 @@ const zoneText = computed(() => {
 .feed-leave-to {
   opacity: 0;
 }
+.rules {
+  left: 50%;
+  top: 19%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(520px, 80vw);
+  padding: 7px 16px;
+  border-radius: 9px;
+  background: rgb(18 23 28 / 0.72);
+  text-align: center;
+  font-size: 15px;
+}
+.rules b {
+  display: block;
+  color: var(--accent);
+}
 .notice {
   left: 50%;
   top: 64%;
@@ -883,6 +951,11 @@ kbd {
   }
   .hud:has(.guise) .notice {
     top: 22%;
+  }
+  /* Both would be in the same place on a low screen. */
+  .hud:has(.notice) .shield {
+    top: 34%;
+    bottom: auto;
   }
   .guise h3 {
     font-size: 14px;

@@ -1,0 +1,276 @@
+import { foeById } from './foes';
+import { chestAt, eyeAt, rayBody, type Gadget, type GameEvent, type Match, type Player, type Projectile } from './match';
+import { hops } from './turrets';
+import { weaponById, type ProjectileSpec, type WeaponDef } from './weapons';
+import type { Vec3 } from './world';
+
+/** What the crazy weapons do: at the moment of the shot, and what they leave going on. */
+type Traces = Extract<GameEvent, { type: 'shot' }>['traces'];
+const gap = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const isBoss = (q: Player) => !!q.foe && !!foeById(q.foe.kind).boss;
+const isEgg = (q: Player) => q.foe?.kind === 'egg';
+
+/** Pushes one of the undead through the air; the big ones only lose a step. */
+export function toss(q: Player, dir: Vec3, speed: number, up: number, by: Player | null, time = 1.1) {
+  const f = q.foe;
+  if (!f || !q.alive || isEgg(q)) return;
+  const k = isBoss(q) ? 0.25 : 1;
+  q.vx = dir.x * speed * k;
+  q.vz = dir.z * speed * k;
+  if (k < 1) return;
+  q.vy = Math.max(q.vy, up);
+  q.grounded = false;
+  Object.assign(f, { toss: Math.max(f.toss, time), tossedBy: by?.id ?? null });
+}
+
+/** Cold builds up until it can't move at all. */
+export function chill(m: Match, q: Player, much: number, time: number) {
+  const f = q.foe;
+  if (!f || f.frozen > 0) return;
+  f.chill += much * (isBoss(q) ? 0.35 : 1);
+  if (f.chill > 0.3) f.cold = Math.max(f.cold, 1);
+  if (f.chill < 1) return;
+  f.chill = 0;
+  // The big ones break free soon.
+  f.frozen = isBoss(q) ? 1 : time;
+  m.events.push({ type: 'freeze', at: chestAt(q) });
+}
+
+/** How small they get, and what's left then of their speed and their blows. Blows to them count for more. */
+export const SHRUNK = { size: 0.42, boss: 0.8, speed: 0.7, force: 0.4, frail: 2.2 };
+
+/** Whoever is inside the cone and in sight, closest first. */
+function inCone(m: Match, p: Player, from: Vec3, aim: Vec3, reach: number, cone: number) {
+  const view = p.queue ? p.input.view : undefined;
+  const out: { q: Player; at: Vec3; l: number; dir: Vec3; off: number }[] = [];
+  for (const q of m.players) {
+    if (!q.alive || !m.enemies(p, q)) continue;
+    const body = view === undefined ? q : m.seenAt(q, view);
+    const at = { x: body.x, y: body.y + chestAt(q).y - q.y, z: body.z };
+    const l = gap(from, at);
+    if (l > reach || l < 1e-3) continue;
+    const dir = { x: (at.x - from.x) / l, y: (at.y - from.y) / l, z: (at.z - from.z) / l };
+    const off = Math.acos(Math.min(1, dir.x * aim.x + dir.y * aim.y + dir.z * aim.z)) - Math.atan2(0.4, l);
+    if (off < cone && (m.world.sees(from, at) || m.world.sees(from, { ...at, y: body.y + 0.4 }))) out.push({ q, at, l, dir, off });
+  }
+  return out.sort((a, b) => a.l - b.l);
+}
+
+/** One shot of those that throw nothing solid. Returns what is seen of it. On a client's copy nobody is hurt. */
+export function unleash(m: Match, p: Player, def: WeaponDef, aim: Vec3): Traces {
+  const c = def.crazy!;
+  const from = eyeAt(p);
+  const wall = m.world.raycast(from, aim, c.reach, 'shot', (b) => !!b.loose);
+  const end = wall?.t ?? c.reach;
+  const to = { x: from.x + aim.x * end, y: from.y + aim.y * end, z: from.z + aim.z * end };
+  let traces: Traces = [{ to, n: wall?.n ?? null, surface: wall?.surface ?? null }];
+  let hit = inCone(m, p, from, aim, c.reach, c.cone);
+  if (c.kind === 'arc') {
+    const first = [...hit].sort((a, b) => a.off * 20 + a.l * 0.1 - (b.off * 20 + b.l * 0.1))[0];
+    const chain = first ? hops(m, from, first.q, c.power, 6.5) : [];
+    if (chain.length) traces = chain.map((q) => ({ to: chestAt(q), n: null, surface: 'body' as const }));
+    hit = chain.map((q) => ({ q, at: chestAt(q), l: 0, dir: aim, off: 0 }));
+  }
+  if (c.kind === 'shrink') {
+    hit = [...hit].sort((a, b) => a.off - b.off).slice(0, 1);
+    if (hit.length) traces = [{ to: hit[0]!.at, n: null, surface: 'body' }];
+  }
+  if (c.kind === 'pierce') return pierce(m, p, def, from, aim);
+  if (m.replica) return traces;
+  if (c.kind === 'slots') roll(m, p, def, hit, from);
+  hit.forEach(({ q, at, l, dir }, n) => {
+    const f = q.foe;
+    if (!f || c.kind === 'slots') return;
+    const plan = Math.hypot(dir.x, dir.z) || 1;
+    const flat = { x: dir.x / plan, y: 0, z: dir.z / plan };
+    if (c.kind === 'fire') Object.assign(q, { burn: Math.max(q.burn, c.time), harmBy: p.id });
+    if (c.kind === 'arc') f.cold = Math.max(f.cold, 0.5);
+    if (c.kind === 'wind') toss(q, flat, c.power * (1 - (0.4 * l) / c.reach), 4.5, p, c.time);
+    if (c.kind === 'lift' && !isBoss(q) && !isEgg(q) && f.float <= 0) Object.assign(f, { float: c.time, tossedBy: p.id });
+    m.damage(p, q, def.damage * (c.kind === 'arc' ? 0.85 ** n : 1 - (0.4 * l) / c.reach) * ((c.kind === 'lift' || c.kind === 'shrink') && isBoss(q) ? 4 : 1), def.id, false, at, dir, true);
+    if (c.kind === 'shrink' && q.alive && !isEgg(q)) f.shrunk = c.time;
+    if (c.kind === 'ice' && q.alive) chill(m, q, c.power, c.time);
+    m.taint(p, q);
+  });
+  // Now and then the fire stays on the floor.
+  if (c.kind === 'fire' && m.rng.next() < 0.12) flame(m, p, def.id, to, 4);
+  return traces;
+}
+
+/** What the slot machine may give: how often, how much harder it hits, and points. The order is that of the event. */
+export const ROLLS = [
+  { chance: 0.46, times: 1, points: 0 },
+  { chance: 0.3, times: 2, points: 0 },
+  { chance: 0.17, times: 3, points: 0 },
+  { chance: 0.07, times: 12, points: 300 },
+];
+function roll(m: Match, p: Player, def: WeaponDef, hit: ReturnType<typeof inCone>, from: Vec3) {
+  let r = m.rng.next();
+  const k = Math.max(0, ROLLS.findIndex((x) => (r -= x.chance) <= 0));
+  const { times, points } = ROLLS[k]!;
+  m.events.push({ type: 'slots', player: p.id, at: from, roll: k });
+  // The prize doesn't come for shooting at the sky.
+  if (points && hit.length) m.brain?.earn(p, points);
+  for (const { q, at, l, dir } of hit) {
+    if (times === 3 && !isBoss(q)) q.foe!.dance = Math.max(q.foe!.dance, def.crazy!.time);
+    m.damage(p, q, def.damage * (isBoss(q) ? Math.min(4, times) : times) * (1 - (0.6 * l) / def.crazy!.reach), def.id, false, at, dir, true);
+    m.taint(p, q);
+  }
+}
+
+/** Straight through walls and bodies, harder after each one. */
+function pierce(m: Match, p: Player, def: WeaponDef, from: Vec3, aim: Vec3): Traces {
+  const c = def.crazy!;
+  const view = p.queue ? p.input.view : undefined;
+  const hits = m.players
+    .filter((q) => q.alive && m.enemies(p, q))
+    .map((q) => ({ q, h: rayBody(from, aim, view === undefined ? q : m.seenAt(q, view), c.reach) }))
+    .filter((x) => x.h)
+    .sort((a, b) => a.h!.t - b.h!.t);
+  const on = (t: number) => ({ x: from.x + aim.x * t, y: from.y + aim.y * t, z: from.z + aim.z * t });
+  const traces: Traces = [...hits.map(({ h }) => ({ to: on(h!.t), n: null, surface: 'body' as const })), { to: on(c.reach), n: null, surface: null }];
+  if (m.replica) return traces;
+  hits.forEach(({ q, h }, n) => {
+    const head = h!.part === 'head';
+    m.damage(p, q, def.damage * (1 + c.power * n) * (head ? def.headshot : 1), def.id, head, on(h!.t), aim);
+    m.taint(p, q);
+  });
+  return traces;
+}
+
+const FLAME = { radius: 1.2, damage: 9, most: 14 };
+/** A patch of fire on the floor under a point. */
+export function flame(m: Match, p: Player, weapon: string, at: Vec3, time: number) {
+  const mine = m.gadgets.filter((g) => g.kind === 'flame');
+  if (mine.length >= FLAME.most || mine.some((g) => gap(g, at) < 0.7)) return;
+  const y = m.world.groundHeight(at.x, at.z, at.y + 0.3);
+  if (at.y - y > 3 || y === -Infinity) return;
+  begin(m, 'flame', p.id, weapon, { x: at.x, y, z: at.z }, time);
+}
+
+function begin(m: Match, kind: Gadget['kind'], owner: string, weapon: string, at: Vec3, left: number, spec?: Projectile['spec']) {
+  m.gadgets.push({ id: m.newId(), kind, owner, weapon, spec, x: at.x, y: at.y, z: at.z, yaw: 0, health: 1, left, wait: 0, think: 0, target: null, path: [] });
+}
+
+export const PETARDO: ProjectileSpec = { speed: 9, gravity: 0, radius: 2, damage: 62, life: 2.6, homing: 12, safe: true };
+/** Off they go, up and all around, each one after somebody else while there are enough. */
+function swarm(m: Match, r: Projectile, owner: Player | null, spec: ProjectileSpec) {
+  m.explode({ ...r, spec }, owner);
+  const near = m.players.filter((q) => q.foe && q.alive && gap(q, r) < 22).sort((a, b) => gap(a, r) - gap(b, r));
+  const n = weaponById('traca').crazy!.power;
+  const y = Math.min(m.world.ceilingHeight(r.x, r.z, r.y) - 0.2, r.y + 0.3);
+  for (let i = 0; i < n; i++) {
+    const a = ((i + m.rng.next() * 0.6) / n) * Math.PI * 2;
+    m.projectiles.push({ id: m.newId(), owner: r.owner, weapon: 'petardo', spec: PETARDO, x: r.x, y, z: r.z, vx: Math.cos(a) * 5, vy: 2, vz: Math.sin(a) * 5, age: -0.08 * m.rng.next(), target: near.length ? near[i % near.length]!.id : null });
+  }
+}
+
+/** Something thrown has got where it was going, and something begins there. */
+export function land(m: Match, r: Projectile, owner: Player | null) {
+  const { land: kind, ...spec } = r.spec;
+  if (!kind || kind === 'swarm') return swarm(m, r, owner, spec);
+  const time = { hole: 3, hen: 8, disco: 6 }[kind];
+  const floor = m.world.groundHeight(r.x, r.z, r.y + 0.3);
+  const roof = m.world.ceilingHeight(r.x, r.z, r.y) - 0.5;
+  const y = kind === 'hen' ? floor : Math.min(roof, Math.max(r.y, floor + (kind === 'hole' ? 1.3 : 2)));
+  begin(m, kind, owner?.id ?? r.owner, r.weapon, { x: r.x, y, z: r.z }, time, spec);
+  m.events.push({ type: 'land', player: '', at: { x: r.x, y, z: r.z }, what: kind });
+}
+
+/** One step of what goes on by itself. True: it's over. */
+export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number): boolean {
+  const foes = m.players.filter((q) => q.foe && q.alive);
+  const end = () => {
+    m.explode({ id: 0, owner: g.owner, weapon: g.weapon!, spec: g.spec!, x: g.x, y: g.y, z: g.z, vx: 0, vy: 0, vz: 0, age: 0, target: null }, owner);
+    return true;
+  };
+  g.wait -= dt;
+  switch (g.kind) {
+    case 'flame':
+      if (g.wait <= 0) {
+        g.wait = 0.5;
+        for (const q of foes) {
+          if (Math.hypot(q.x - g.x, q.z - g.z) > FLAME.radius || Math.abs(q.y - g.y) > 1) continue;
+          Object.assign(q, { burn: Math.max(q.burn, 2.5), harmBy: g.owner });
+          m.damage(owner, q, FLAME.damage, g.weapon!, false, chestAt(q), { x: 0, y: 1, z: 0 }, true);
+        }
+      }
+      return g.left <= 0;
+    case 'hole': {
+      const R = g.spec!.radius;
+      const bite = g.wait <= 0;
+      if (bite) g.wait = 0.25;
+      for (const q of foes) {
+        const c = chestAt(q);
+        const l = gap(c, g);
+        if (l > R || !m.blastReaches(g, c)) continue;
+        if (isBoss(q) || isEgg(q)) q.foe!.cold = Math.max(q.foe!.cold, 0.3);
+        else {
+          const [dx, dz] = [g.x - q.x, g.z - q.z];
+          const flat = Math.hypot(dx, dz) || 1;
+          // Round and round, closer and closer.
+          const pull = Math.min(8, 3 + 5 * (1 - l / R)) * Math.min(1, flat / 0.5);
+          q.vx = (dx / flat) * pull - (dz / flat) * 2;
+          q.vz = (dz / flat) * pull + (dx / flat) * 2;
+          q.vy = Math.max(-2, Math.min(3, (g.y - c.y) * 4)) + m.gravity * dt;
+          q.grounded = false;
+          Object.assign(q.foe!, { toss: 0.25, tossedBy: g.owner });
+        }
+        if (bite && l < 1.6) m.damage(owner, q, 14, g.weapon!, false, c, { x: 0, y: 1, z: 0 }, true);
+      }
+      return g.left <= 0 && end();
+    }
+    case 'disco':
+      g.yaw += dt * 2;
+      for (const q of foes) {
+        const c = chestAt(q);
+        if (gap(c, g) > g.spec!.radius || !m.blastReaches(g, c)) continue;
+        if (isBoss(q)) q.foe!.cold = Math.max(q.foe!.cold, 0.3);
+        else q.foe!.dance = Math.max(q.foe!.dance, 0.3);
+      }
+      return g.left <= 0 && end();
+    case 'hen': {
+      if ((g.think -= dt) <= 0) {
+        g.think = 0.4;
+        const t = foes.sort((a, b) => gap(a, g) - gap(b, g)).find((q) => Math.abs(q.y - g.y) < 5);
+        g.target = t?.id ?? null;
+        g.path = t ? (m.prepared.nav.path(g, t)?.filter((w) => !w.lift) ?? []) : [];
+      }
+      const t = m.player(g.target);
+      if (g.left <= 0 || (t?.alive && Math.hypot(t.x - g.x, t.z - g.z) < 1 && Math.abs(t.y - g.y) < 1.6)) return end();
+      while (g.path[0] && Math.hypot(g.path[0].x - g.x, g.path[0].z - g.z) < 0.25) g.path.shift();
+      const to = g.path[0] ?? (t?.alive ? t : null);
+      if (to) {
+        const [dx, dz] = [to.x - g.x, to.z - g.z];
+        const l = Math.hypot(dx, dz) || 1;
+        const s = Math.min(l, 6.5 * dt);
+        g.yaw = Math.atan2(-dx, -dz);
+        const r = m.world.resolve(g.x + (dx / l) * s, g.z + (dz / l) * s, g.y + 0.45, g.y + 0.6, 0.2);
+        g.x = r.x;
+        g.z = r.z;
+      }
+      const floor = m.world.groundHeight(g.x, g.z, g.y + 0.5);
+      g.y = Math.max(floor, g.y - 9 * dt);
+      return false;
+    }
+    default:
+      return true;
+  }
+}
+
+const VAMPIRE = 0.05;
+/** The crazy mods act on whoever has just been hurt. */
+export function touched(m: Match, by: Player, q: Player, dmg: number, weapon: string, killed: boolean, max: number) {
+  const mods = by.weapons.find((w) => w.id === weapon)?.mods;
+  if (!mods?.length || !q.foe) return;
+  if (mods.includes('ember')) Object.assign(q, { burn: Math.max(q.burn, 3), harmBy: by.id });
+  if (mods.includes('venom')) Object.assign(q, { poison: Math.max(q.poison, 5), harmBy: by.id });
+  if (mods.includes('frost')) q.foe.cold = Math.max(q.foe.cold, 1.5);
+  if (mods.includes('vampire') && by.alive && by.down <= 0) by.health = Math.min(max, by.health + Math.min(12, dmg * VAMPIRE));
+  if (killed && mods.includes('pinata') && m.rng.next() < 1 / 3) burstAt(m, by, 'confetti', chestAt(q), 2.8, 75);
+}
+
+/** An explosion that doesn't hurt people. */
+export function burstAt(m: Match, by: Player | null, weapon: string, at: Vec3, radius: number, damage: number) {
+  m.explode({ id: 0, owner: by?.id ?? '', weapon, spec: { speed: 0, gravity: 0, radius, damage, life: 0, safe: true }, x: at.x, y: at.y, z: at.z, vx: 0, vy: 0, vz: 0, age: 0, target: null }, by);
+}

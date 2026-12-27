@@ -24,6 +24,10 @@ export class Controls {
   scoreboard = false;
   /** Wants to see what points buy. */
   shop = false;
+  /** Opens or closes the quick messages and, with the pad, moves over them and says one. */
+  talk = false;
+  talkMove = 0;
+  talkPick = false;
   /** Pending turn of the view, in radians at sensitivity 1. */
   private turn = { x: 0, y: 0 };
 
@@ -50,7 +54,8 @@ export class Controls {
   }
   release() {
     this.forward = this.right = 0;
-    this.ads = this.crouch = this.sprint = this.scoreboard = this.shop = false;
+    this.ads = this.crouch = this.sprint = this.scoreboard = this.shop = this.talk = this.talkPick = false;
+    this.talkMove = 0;
     this.held = { ...NONE };
     this.tapped = { ...this.held };
     this.turn = { x: 0, y: 0 };
@@ -180,6 +185,7 @@ export function apply(c: Controls, keys: Bindings, held: ReadonlySet<string>, ch
   const slot = ['weapon1', 'weapon2', 'weapon3'].indexOf(changed);
   if (slot >= 0) c.slot = slot;
   if (changed === 'shop') c.shop = true;
+  if (changed === 'chat') c.talk = true;
   if (changed === 'next') c.cycle = 1;
   if (changed === 'prev') c.cycle = -1;
 }

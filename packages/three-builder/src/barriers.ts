@@ -37,6 +37,18 @@ const COPING_COLOR = '#d6d0c4';
 
 export const isBarrier = (k: WallKind | undefined): k is keyof typeof BARRIER_COLORS => !!k && k in BARRIER_COLORS;
 
+/** Side of the pieces long rails and panes are cut into when the barriers may break bit by bit. */
+let cut = 0;
+export function setBreakable(side: number) {
+  cut = side;
+}
+/** The boxes, none of them longer than a piece of its stretch of barrier. */
+const pieced = (boxes: LBox[]): LBox[] =>
+  !cut ? boxes : boxes.flatMap(([x0, x1, ...rest]) => {
+    const n = Math.max(1, Math.round((x1 - x0) / cut));
+    return Array.from({ length: n }, (_, i): LBox => [x0 + ((x1 - x0) * i) / n, x0 + ((x1 - x0) * (i + 1)) / n, ...rest]);
+  });
+
 /** Axis-aligned box in the wall's local frame: x along the wall, y up, z across. */
 export type LBox = [x0: number, x1: number, y0: number, y1: number, z0: number, z1: number];
 
@@ -279,7 +291,8 @@ export function buildBarrierMesh(w: WallDescriptor): Mesh {
     }
   }
 
-  const ud = { kind: 'wall', id: w.edge.id, roomIds: [undefined, undefined, undefined] };
+  if (cut && !bend && kind !== 'hedge' && kind !== 'brick-wall' && kind !== 'stone-wall') for (const list of [solid, accent, glass, panel]) list.splice(0, Infinity, ...pieced(list));
+  const ud = { kind: 'wall', id: w.edge.id, roomIds: [undefined, undefined, undefined], frail: true };
   const group = new Group();
   if (!bend) {
     group.position.set(w.a[0], 0, -w.a[1]);

@@ -22,7 +22,8 @@ Los navegadores leen mandos con la Gamepad API. Los de Xbox y PlayStation (DualS
 | Correr | Pulsar la palanca izquierda | L3 |
 | Armas directas | Cruceta arriba, derecha y abajo | Igual |
 | Usar recompensa | Cruceta izquierda | Igual |
-| Marcador, pausa | Vista, Menú | Create, Options |
+| Marcador, pausa | Vista (mantener), Menú | Create (mantener), Options |
+| Mensajes rápidos | Vista (tocar) | Create (tocar) |
 
 ## Cómo funciona (hecho)
 
@@ -33,7 +34,7 @@ Los navegadores leen mandos con la Gamepad API. Los de Xbox y PlayStation (DualS
 - Zona muerta y curva en las palancas, para apuntar fino cerca del centro.
 - Correr: se pulsa la palanca una vez y dura hasta soltarla.
 - Agacharse es con una pulsación y apuntar, manteniendo. Las dos cosas se pueden cambiar.
-- Botones con doble uso, porque no quedan libres: recargar llama al ascensor cuando se está cerca, y en No muertos el del arma recogida (cruceta abajo) abre la tienda. Allí se cambia de arma con Y y LB. En Objetos, quien se esconde copia y golpea con RT, se queda quieto con B, silba con RB y cambia de forma con X.
+- Botones con doble uso, porque no quedan libres: recargar llama al ascensor cuando se está cerca y, con el cargador lleno o sin balas de reserva, también compra del baúl y quita torretas y barricadas. En No muertos, el del arma recogida (cruceta abajo) abre la tienda. Allí se cambia de arma con Y y LB. En Objetos, quien se esconde copia y golpea con RT, se queda quieto con B, silba con RB y cambia de forma con X. Con la lista de mensajes abierta, la cruceta elige, A envía y B cierra.
 - Vibra al disparar, al recibir daño y con las explosiones cercanas, donde el navegador lo admite.
 - Si el mando se desconecta, la partida se pausa y avisa.
 
@@ -43,7 +44,7 @@ La vista va a la mitad de velocidad sobre un rival. No mueve la mira sola. Se ac
 
 ### En los menús
 
-Cruceta o palanca izquierda para moverse, A para aceptar, B para volver y la palanca derecha para desplazarse. Sirve en el menú, la sala, la pausa, los ajustes, la tienda y al reaparecer. Quedan fuera el editor de mapas, que necesita ratón, y escribir texto, que necesita teclado.
+Cruceta o palanca izquierda para moverse, A para aceptar, B para volver y la palanca derecha para desplazarse. Las listas (modo, personas, arma) se abren con A y se cierran con B; izquierda y derecha las cambian sin abrirlas. El mapa se elige en una ventana que enseña el plano de cada uno. Los colores del personaje se ajustan con tres barras, porque la ventana de color del sistema solo atiende al ratón. Sirve en el menú, la sala, la pausa, los ajustes, la tienda y al reaparecer. Quedan fuera el editor de mapas, que necesita ratón, y escribir texto, que necesita teclado.
 
 ### Dónde está
 
@@ -52,6 +53,7 @@ Cruceta o palanca izquierda para moverse, A para aceptar, B para volver y la pal
 | `gamepad.ts` | Botones, ejes, nombres y ajustes guardados |
 | `padInput.ts` | Convierte el mando en lo que quiere el jugador |
 | `padMenu.ts` | Mueve el foco por los menús |
+| `../ui/Popup.vue`, `Choice.vue`, `MapPicker.vue`, `ColorField.vue` | Ventanas y listas que sirven con mando, teclado, ratón y táctil. No se usan los `<select>` del navegador: un mando no puede abrirlos |
 | `device.ts` | Qué se está usando, avisos y vibración |
 
 ## Pruebas

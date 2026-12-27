@@ -24,6 +24,9 @@ interface Skill {
   headshots: number;
   /** Longest burst, seconds. */
   burst: number;
+  /** How often it crouches or jumps in a fight, every time it changes its mind. */
+  crouch: number;
+  jump: number;
 }
 
 export const BOT_LEVELS: { id: BotLevel; name: string }[] = [
@@ -33,9 +36,9 @@ export const BOT_LEVELS: { id: BotLevel; name: string }[] = [
 ];
 
 const SKILL: Record<BotLevel, Skill> = {
-  easy: { reaction: 0.75, error: [0.14, 0.055], turn: 3.4, fov: 0.95, headshots: 0, burst: 0.4 },
-  normal: { reaction: 0.42, error: [0.095, 0.03], turn: 5.5, fov: 1.1, headshots: 0.15, burst: 0.7 },
-  hard: { reaction: 0.22, error: [0.055, 0.013], turn: 9, fov: 1.25, headshots: 0.4, burst: 1.2 },
+  easy: { reaction: 0.75, error: [0.14, 0.055], turn: 3.4, fov: 0.95, headshots: 0, burst: 0.4, crouch: 0.1, jump: 0.04 },
+  normal: { reaction: 0.42, error: [0.095, 0.03], turn: 5.5, fov: 1.1, headshots: 0.15, burst: 0.7, crouch: 0.22, jump: 0.1 },
+  hard: { reaction: 0.22, error: [0.055, 0.013], turn: 9, fov: 1.25, headshots: 0.4, burst: 1.2, crouch: 0.28, jump: 0.2 },
 };
 
 /** Preferred fighting distance by weapon class. */
@@ -72,7 +75,12 @@ export class Bot {
   private aimHead = false;
   private noise = { a: 0, b: 0 };
   private stuck = 0;
+  private was = { x: 0, z: 0 };
   private jumpTimer = 0;
+  /** Jumping from one place to another: how long it's been at it and, after failing, until when it goes round instead. */
+  private hopping = 0;
+  private noHops = 0;
+  private low = false;
   yaw = 0;
   pitch = 0;
   /** Hide and seek has its own ways, one for each side. */
@@ -240,7 +248,7 @@ export class Bot {
     let want = me.current;
     const cur = weaponById(me.weapons[me.current]!.id);
     // Explosives at arm's length are suicide; empty weapons are useless.
-    if (cur.projectile && d < cur.projectile.radius + 0.8) want = [0, 1].find((k) => usable(k) && !weaponById(me.weapons[k]!.id).projectile) ?? want;
+    if (cur.projectile && !cur.projectile.safe && d < cur.projectile.radius + 0.8) want = [0, 1].find((k) => usable(k) && !weaponById(me.weapons[k]!.id).projectile) ?? want;
     else if (!usable(me.current)) want = [2, 0, 1].find(usable) ?? want;
     else if (this.visible && me.weapons[me.current]!.mag === 0 && me.current !== 1 && d < 10 && me.weapons[1]?.mag) want = 1;
     else if (!this.visible && this.lostFor > 2.5) want = [2, 0, 1].find(usable) ?? want;
@@ -286,9 +294,9 @@ export class Bot {
     // Shoot in bursts, only when the crosshair is about there.
     this.pause -= dt;
     const tolerance = Math.max(0.05, Math.atan2(0.45, d)) + err;
-    const safe = !def.projectile || d > def.projectile.radius + 0.4;
+    const safe = !def.projectile || !!def.projectile.safe || d > def.projectile.radius + 0.4;
     const ready = !i.ads || me.ads > (def.scope ? 0.95 : 0.5);
-    if (this.seenFor > skill.reaction && off < tolerance && this.pause <= 0 && safe && ready && state.mag > 0 && t.protectedFor <= 0) {
+    if (d < (def.crazy?.reach || Infinity) && this.seenFor > skill.reaction && off < tolerance && this.pause <= 0 && safe && ready && state.mag > 0 && t.protectedFor <= 0) {
       if (def.auto) {
         i.fire = true;
         this.burst += dt;
@@ -315,7 +323,10 @@ export class Bot {
     if (this.strafeTimer <= 0) {
       this.strafeTimer = 0.5 + m.rng.next() * 1.1;
       this.strafe = m.rng.next() < 0.15 ? 0 : m.rng.next() < 0.5 ? -1 : 1;
-      i.jump = this.level === 'hard' && d < 10 && m.rng.next() < 0.15;
+      // Sometimes it goes down to steady the aim, or jumps to be harder to hit.
+      const r = m.rng.next();
+      this.low = d > 5 && r < skill.crouch;
+      i.jump = !this.low && d < 11 && r > 1 - skill.jump;
     }
     if (forward > 0) {
       this.follow({ x: t.x, y: t.y, z: t.z }, dt, i, false);
@@ -325,6 +336,7 @@ export class Bot {
       i.right = this.strafe;
       this.avoidWalls(i);
     }
+    if (this.low && forward <= 0) i.crouch = true;
     this.throwMaybe(d, dt, i);
   }
 
@@ -389,9 +401,9 @@ export class Bot {
     }
     const wants = m.pickups.filter((u) => {
       if (u.backIn > 0) return false;
-      if (u.kind === 'health') return me.health < 60;
+      if (u.kind === 'health') return me.health < me.base * 0.6;
       if (u.kind === 'armor') return me.armor < 40 && rnd() < 0.5;
-      if (u.kind === 'ammo') return me.weapons.every((w) => w.reserve < weaponWith(w.id, w.mods).reserve * 0.4);
+      if (u.kind === 'ammo') return me.weapons.every((w) => w.reserve < m.reserveOf(me, w) * 0.4);
       return !me.weapons[2] && rnd() < 0.5;
     });
     if (wants.length) {
@@ -399,6 +411,8 @@ export class Bot {
       const u = wants[0]!;
       if (nav.reachable(u)) return { x: u.x, y: u.y, z: u.z };
     }
+    const lure = m.brain?.lure(me);
+    if (lure && nav.reachable(lure)) return lure;
     // Against the undead, close to the people.
     const mates = m.horde ? m.people.filter((q) => q !== me && q.alive && !q.bot) : [];
     if (mates.length) {
@@ -488,6 +502,51 @@ export class Bot {
     return true;
   }
 
+  /** Something right in front that stops it but can be jumped over: a barricade, a fence, a box. */
+  private lowAhead(ux: number, uz: number): boolean {
+    const { me, m } = this;
+    const at = (d: number, y0: number, y1: number) => {
+      const [x, z] = [me.x + ux * d, me.z + uz * d];
+      const r = m.world.resolve(x, z, me.y + y0, me.y + y1);
+      return Math.hypot(r.x - x, r.z - z) > 0.12;
+    };
+    // (Steps aren't an obstacle, steep as they may be.)
+    const step = (d: number) => m.world.ramps.some((r) => (m.world.rampHeight(r, me.x + ux * d, me.z + uz * d) ?? 99) < me.y + 1);
+    if (step(0) || step(0.55)) return false;
+    const over = m.world.vaultAhead(me, ux, uz) === null ? 1.05 : 1.5;
+    return at(0.55, 0.44, 0.9) && ![0.3, 0.6, 0.9].some((d) => at(d, over, 2.2));
+  }
+
+  /** From one place to another in a jump. */
+  private hop(to: Waypoint, dt: number, i: Input) {
+    const { me, m } = this;
+    const [dx, dz] = [to.x - me.x, to.z - me.z];
+    const l = Math.hypot(dx, dz) || 1;
+    this.hopping += dt;
+    if (me.grounded && l < 0.45 && Math.abs(me.y - to.y) < 0.3) {
+      this.path.shift();
+      this.hopping = 0;
+      return;
+    }
+    if (this.hopping > 2) {
+      // It doesn't work out: round the long way for a while.
+      this.noHops = m.time + 20;
+      this.repath = this.hopping = 0;
+      this.path = [];
+      return;
+    }
+    if (!this.visible) this.turnTo(Math.atan2(-dx, -dz), 0, dt, 6);
+    const [sin, cos] = [Math.sin(this.yaw), Math.cos(this.yaw)];
+    // It brakes in the air so as not to go past.
+    const k = me.grounded ? 1 : Math.max(-1, Math.min(1, (l - ((me.vx * dx + me.vz * dz) / l) * 0.25) * 2));
+    i.forward = ((-sin * dx - cos * dz) / l) * k;
+    i.right = ((cos * dx - sin * dz) / l) * k;
+    // Off something, walking is enough unless there's an edge to clear.
+    if (me.grounded && !me.prevJump && (to.y > me.y - 0.3 || this.lowAhead(dx / l, dz / l))) i.jump = true;
+    // (Its own path stays while it's at it.)
+    this.repath = Math.max(this.repath, 0.1);
+  }
+
   /** Walks towards `to`, looking ahead. */
   follow(to: Vec3, dt: number, i: Input, sprint: boolean) {
     const { me, m } = this;
@@ -496,7 +555,8 @@ export class Bot {
     const end = this.path[this.path.length - 1];
     if (this.repath <= 0 || !end || Math.hypot(end.x - to.x, end.z - to.z) > 2.5) {
       this.repath = 1.5 + m.rng.next();
-      this.path = m.prepared.nav.path(me, to, m.time < this.noRides ? undefined : this.rideCost) ?? [];
+      this.path = m.prepared.nav.path(me, to, m.time < this.noRides ? undefined : this.rideCost, !me.form && m.time >= this.noHops) ?? [];
+      this.hopping = 0;
       if (!this.path.length) {
         this.goal = this.lastSeen = null;
         const down = m.prepared.nav.wayDown(me);
@@ -506,6 +566,7 @@ export class Bot {
     while (this.path.length && Math.hypot(this.path[0]!.x - me.x, this.path[0]!.z - me.z) < 0.28 && Math.abs(this.path[0]!.y - me.y) < 1) this.path.shift();
     const next = this.path[0];
     if (!next) return;
+    if (next.hop) return this.hop(next, dt, i);
     if (next.lift) {
       this.ride = { ...next.lift, time: 0, wait: 0 };
       this.path = [];
@@ -529,9 +590,16 @@ export class Bot {
     i.right = (cos * dx - sin * dz) / l;
     i.sprint = sprint && l > 2 && i.forward > 0.8;
     // Not getting anywhere: hop, then think again.
-    const v = Math.hypot(me.vx, me.vz);
+    // (By how far it gets: against a wall it keeps its speed.)
+    const v = Math.hypot(me.x - this.was.x, me.z - this.was.z) / dt;
+    this.was = { x: me.x, z: me.z };
     this.stuck = v < 0.6 ? this.stuck + dt : 0;
     this.jumpTimer -= dt;
+    if (me.grounded && this.jumpTimer <= 0 && !me.form && (l > 0.6 || this.path.length > 1) && this.lowAhead(dx / l, dz / l)) {
+      i.jump = !me.prevJump;
+      i.sprint = false;
+      this.jumpTimer = 0.3;
+    }
     if (this.stuck > 0.5 && this.jumpTimer <= 0) {
       i.jump = true;
       this.jumpTimer = 0.8;

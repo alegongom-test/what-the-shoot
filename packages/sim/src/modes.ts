@@ -6,7 +6,7 @@ import { LADDER } from './weapons';
  * Game modes. A mode is data plus a few hooks the match calls; adding one means adding an entry
  * here. Hooks change scores through the match, which handles everything else.
  */
-export type ModeId = 'ffa' | 'tdm' | 'gungame' | 'zone' | 'practice' | 'horde' | 'props';
+export type ModeId = 'ffa' | 'tdm' | 'gungame' | 'zone' | 'practice' | 'horde' | 'bosses' | 'props';
 
 export interface ModeDef {
   id: ModeId;
@@ -16,6 +16,11 @@ export interface ModeDef {
   /** Everybody together, against the undead (see Horde), and how many people fit. */
   coop?: boolean;
   max?: number;
+  /** Another way of playing that mode: in the menu they go together, each with its short name. */
+  of?: ModeId;
+  short?: string;
+  /** Nothing but bosses, round after round. */
+  bosses?: boolean;
   /** Some hide in the shape of an object and the rest look for them (see Hunt). */
   hide?: boolean;
   /** Kills that count as one towards the rewards. */
@@ -122,11 +127,28 @@ export const MODES: ModeDef[] = [
   {
     id: 'horde',
     name: 'No muertos',
+    short: 'Rondas',
     description: 'Hasta 10 personas contra rondas cada vez más duras, con un jefe cada 5. Con los puntos se compran armas.',
     teams: false,
     coop: true,
     max: 10,
     perReward: 5,
+    scoreLimit: 0,
+    timeLimit: 0,
+    loadout: 'shop',
+    pickups: true,
+  },
+  {
+    id: 'bosses',
+    name: 'Solo jefes',
+    short: 'Solo jefes',
+    of: 'horde',
+    description: 'No muertos sin relleno: todas las rondas son de jefes, cada vez más y más duros. Se empieza con puntos para comprar un arma.',
+    teams: false,
+    coop: true,
+    bosses: true,
+    max: 10,
+    perReward: 1,
     scoreLimit: 0,
     timeLimit: 0,
     loadout: 'shop',

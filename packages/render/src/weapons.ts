@@ -2,6 +2,7 @@ import { loft, metricUVs, type Section } from '@wts/three-builder';
 import { modById } from '@wts/sim';
 import { DodecahedronGeometry, Box3, BufferGeometry, Color, ExtrudeGeometry, Group, LatheGeometry, Mesh, Shape, SphereGeometry, TorusGeometry, Vector2, type Material } from 'three';
 import { MORE } from './arsenal';
+import { dress, MAD } from './locuras';
 import { cyl, place, rbox } from './body';
 import { COLORS, Gun, v, type Anchors, type Design, type Role } from './gun';
 import { mergeChunks, thin, type Chunk } from './merge';
@@ -24,6 +25,7 @@ const WARHEAD = [[0.001, 0], [0.03, 0], [0.05, 0.02], [0.06, 0.06], [0.056, 0.08
 
 const DESIGNS: Record<string, Design> = {
   ...MORE,
+  ...MAD,
   pistol: {
     color: '#4a5058',
     build: (g) => {
@@ -369,6 +371,35 @@ const stretch = (mods: readonly string[]) => (mods.includes('short') ? 0.72 : mo
 const pivot = (a: Anchors) => a.left.z - 0.05;
 
 /** Adds the attachments that are pieces of their own, and moves the anchors. */
+const boxOf = (p: Gun['parts'][number]) => {
+  p.chunk.geo.computeBoundingBox();
+  const b = p.chunk.geo.boundingBox!.clone();
+  return p.chunk.matrix ? b.applyMatrix4(p.chunk.matrix) : b;
+};
+/** What goes against the shoulder: a thick pad on it, or a frame of rods instead of all of it. */
+function butt(gun: Gun, bare: boolean) {
+  const end = new Box3();
+  const parts = gun.parts.map((p) => ({ p, b: boxOf(p) }));
+  const z = Math.max(...parts.map((x) => x.b.max.z));
+  for (const { b } of parts) if (b.max.z > z - 0.03) end.union(b);
+  const [top, low] = [Math.min(end.max.y, 0.1), Math.max(end.min.y, -0.07)];
+  if (!bare) {
+    gun.box('black', [0, (top + low) / 2, z + 0.012], [0.044, top - low + 0.012, 0.03], [0, 0, 0], 0.009).box('accent', [0, (top + low) / 2, z - 0.006], [0.046, top - low + 0.014, 0.006], [0, 0, 0], 0.002);
+    return;
+  }
+  const gone = parts.filter((x) => !x.p.mag && x.b.min.z > 0.06 && x.b.max.z > z - 0.03).map((x) => x.p);
+  gun.parts = gun.parts.filter((p) => !gone.includes(p));
+  if (!gone.length) {
+    // All in one piece: they cut a window through it.
+    const [wide, tall] = [end.max.x - end.min.x, top - low];
+    gun.box('black', [0, (top + low) / 2 + tall * 0.05, z - 0.075], [wide + 0.003, tall * 0.42, 0.07], [0, 0, 0], 0.001).box('black', [0, (top + low) / 2, z + 0.004], [wide, tall, 0.012]);
+    return;
+  }
+  const y = top - 0.02;
+  gun.stick('steel', [0, y, 0.03], [0, y, z - 0.01], 0.007).stick('steel', [0, 0.01, 0.04], [0, low + 0.02, z - 0.01], 0.006).stick('steel', [0, y, z * 0.55], [0, low * 0.5 + 0.02, z * 0.72], 0.005);
+  gun.box('black', [0, (top + low) / 2, z - 0.006], [0.03, top - low, 0.014], [0, 0, 0], 0.004);
+}
+
 function fit(gun: Gun, a: Anchors, mods: readonly string[]): Anchors {
   const out: Anchors = { ...a, muzzle: a.muzzle.clone(), left: a.left.clone(), sight: a.sight.clone() };
   const sight = mods.find((m) => modById(m)?.slot === 'sight');
@@ -402,6 +433,18 @@ function fit(gun: Gun, a: Anchors, mods: readonly string[]): Anchors {
     gun.box('black', [p.x, p.y, p.z], [0.02, 0.022, 0.06]).put('gloss', cyl(0.0055, 0.0055, 0.006, 10), [p.x, p.y, p.z - 0.031], [Math.PI / 2, 0, 0], '#ff3b30');
     out.laser = v(p.x, p.y, p.z - 0.035);
   }
+  if (mods.includes('brake')) {
+    const { y, z } = out.muzzle;
+    gun.tube('steel', y, z + 0.062, z + 0.002, 0.019);
+    for (const t of [0.014, 0.032, 0.05]) gun.box('black', [0, y, z + t], [0.044, 0.02, 0.009], [0, 0, 0], 0.001);
+  }
+  if (mods.includes('bipod')) {
+    const { y, z } = a.left;
+    gun.box('black', [0, y + 0.008, z - 0.06], [0.036, 0.018, 0.03]);
+    for (const s of [-1, 1]) gun.stick('steel', [s * 0.016, y + 0.004, z - 0.06], [s * 0.05, y - 0.05, z - 0.19], 0.006).box('black', [s * 0.051, y - 0.052, z - 0.194], [0.016, 0.014, 0.022]);
+  }
+  if (mods.includes('padded') || mods.includes('skeleton')) butt(gun, mods.includes('skeleton'));
+  dress(gun, a, mods);
   out.length = a.length + a.muzzle.z - out.muzzle.z;
   return out;
 }
@@ -501,7 +544,7 @@ export function buildWeapon(id: string, paint: Paint | null = null, mods: readon
 }
 
 export const weaponAnchors = (id: string, mods: readonly string[] = []): Anchors => geometryOf(id, mods).anchors;
-const FLYING: Record<string, string> = { 'rocket-launcher': 'rocket', 'missile-launcher': 'missile', 'grenade-launcher': 'shell', flash: 'flash', sticky: 'sticky', storm: 'ember', spit: 'spit', rock: 'rock' };
+const FLYING: Record<string, string> = { 'rocket-launcher': 'rocket', 'missile-launcher': 'missile', 'grenade-launcher': 'shell', flash: 'flash', sticky: 'sticky', storm: 'ember', spit: 'spit', rock: 'rock', sumidero: 'void', gallinero: 'hen', discoteca: 'disco', 'turret-rocket': 'missile', tirachinas: 'dart', enjambre: 'dart', traca: 'firework', petardo: 'banger' };
 /** Model that flies when a launcher fires or somebody throws something. */
 export const projectileModel = (weapon: string) => FLYING[weapon] ?? 'grenade';
 

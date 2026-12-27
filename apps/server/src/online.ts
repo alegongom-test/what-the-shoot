@@ -4,12 +4,13 @@ import type { Duplex } from 'node:stream';
 import { SOCKET_PATH } from '@wts/net';
 import { Lobby } from '@wts/net/server';
 import { TICK } from '@wts/sim';
+import type { Accounts } from './accounts';
 import { readConfig } from './config';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 /** Serves online matches on an HTTP server that may also be doing other things. Returns how to stop. */
-export function attachOnline(http: Pick<Server, 'on' | 'off'>, config = readConfig()): () => void {
-  const lobby = new Lobby(config);
+export function attachOnline(http: Pick<Server, 'on' | 'off'>, config = readConfig(), accounts?: Accounts): () => void {
+  const lobby = new Lobby({ ...config, ...accounts });
   // A map made by a player takes some hundreds of kilobytes.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
   const alive = new WeakSet<WebSocket>();

@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
     <section>
       <h3>Botones</h3>
       <p class="dim">{{ info ? 'Elige una acción y pulsa el botón del mando. Al pulsar un botón se ilumina lo que hace.' : 'Conecta un mando para cambiarlos.' }}</p>
-      <p class="dim">Cerca de un ascensor, el botón de recargar lo llama o elige planta. Contra los no muertos, el del arma recogida abre la tienda.</p>
+      <p class="dim">Cerca de un ascensor, el botón de recargar lo llama o elige planta. Contra los no muertos, el del arma recogida abre la tienda, y el de recargar, con el cargador lleno, coge el arma del baúl o quita la barricada o torreta que tienes delante.</p>
       <p v-if="message" class="ask" role="status">{{ message }}</p>
       <div class="keys">
         <button

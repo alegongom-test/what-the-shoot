@@ -87,7 +87,7 @@ onMounted(() => {
           <p class="nums">{{ def.mag }} {{ def.mag === 1 ? 'bala' : 'balas' }} · recarga {{ (def.shellByShell ? def.reload * def.mag : def.reload).toFixed(1) }} s<template v-if="def.silenced"> · silenciada</template></p>
           <dl><template v-for="s in stats" :key="s.name"><dt>{{ s.name }}</dt><dd><i :style="{ width: `${Math.min(s.now, s.base) * 100}%` }" /><u v-if="Math.abs(s.now - s.base) > 0.004" :class="{ less: s.now < s.base }" :style="{ width: `${Math.abs(s.now - s.base) * 100}%` }" /></dd></template></dl>
         </div>
-        <p v-if="shop" class="dim">Empiezas solo con esta arma y sin accesorios. Todo lo demás se compra durante la partida, con los puntos que ganas.</p>
+        <p v-if="shop" class="dim">Empiezas con esta pistola, sin accesorios. Todo lo demás se compra durante la partida, con los puntos que ganas.</p>
         <div v-else class="mods">
           <p v-if="!slots.length" class="dim">Esta arma no admite accesorios.</p>
           <div v-for="s in slots" :key="s.id" class="slot" role="group" :aria-label="s.name">

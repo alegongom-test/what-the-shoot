@@ -51,6 +51,7 @@ const pct = (v: number) => `${Math.round(v * 100)} %`;
           </span>
           <small v-if="inGame">Se aplica en la próxima partida.</small>
         </div>
+        <label class="check"><input v-model="settings.chat" type="checkbox" /> Mensajes rápidos entre jugadores</label>
         <label class="check"><input v-model="settings.showFps" type="checkbox" /> Mostrar imágenes por segundo</label>
       </section>
       <section>
