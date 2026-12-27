@@ -1,5 +1,5 @@
 import { inRooms } from './rooms';
-import { STEP, type Vec3, type World } from './world';
+import { STEP, VAULT, type Vec3, type World } from './world';
 
 /**
  * Walkable grid of a map, over every floor: a cell can hold several nodes, one per surface.
@@ -116,9 +116,14 @@ export class Nav {
     }
     this.main = main;
     for (let a = 0; a < n; a++) if (this.comp[a] === main) this.mainNodes.push(a);
-    this.findHops();
     const w = this.world;
+    this.judge();
+    // (Whoever jumps in front of one of those gets as high as it takes.)
+    const low = w.rails.filter((r) => r.box.vault);
+    for (const r of low) r.box.y1 = Math.min(r.top, r.floor + 0.9);
+    this.findHops();
     w.guard(true);
+    for (const r of low) r.box.y1 = Math.min(r.top, r.floor + 0.9);
     for (const [a, list] of this.hops) for (const b of list) if (!this.leaps(w, this.nodes[a]!, this.nodes[b]!)) this.fenced.add(`${a}-${b}`);
     w.guard(false);
     // Joins the components that some jump links.
@@ -126,6 +131,42 @@ export class Nav {
     const top = (i: number): number => (root[i] === i ? i : (root[i] = top(root[i]!)));
     for (const [a, list] of this.hops) for (const b of list) root[top(this.comp[a]!)] = top(this.comp[b]!);
     this.far = Int32Array.from(this.comp, (k) => top(k));
+  }
+
+  /**
+   * Which low fences are there only to be jumped over: the ways around reach both sides, so nobody is out of
+   * the reach of the undead, and from their top one doesn't get to a roof or anywhere paths don't.
+   */
+  private judge() {
+    const w = this.world;
+    const known = (p: Vec3) => {
+      const n = this.nearest(p, 0.7);
+      return n >= 0 && this.comp[n] === this.main && Math.abs(this.nodes[n]!.y - p.y) < STEP ? this.nodes[n]! : null;
+    };
+    for (const { box: b, top, floor } of w.rails) {
+      if (top - floor > VAULT) continue;
+      /** Whether one gets up to somewhere from a place, in a few jumps. */
+      const leads = (x: number, z: number, y: number, more: number): boolean => {
+        for (let r = 0.5; r < 2.6; r += 0.5)
+          for (let k = 0; k < 12; k++) {
+            const [px, pz] = [x + Math.cos((k * Math.PI) / 6) * r, z + Math.sin((k * Math.PI) / 6) * r];
+            const g = w.groundHeight(px, pz, y + 1.19);
+            if (g < y + 0.3 || g < floor + VAULT + 0.01) continue;
+            if (g > floor + 1.9 ? !known({ x: px, y: g, z: pz }) : more > 0 && leads(px, pz, g, more - 1)) return true;
+          }
+        return false;
+      };
+      const n = Math.max(1, Math.ceil((b.hx * 2) / 0.6));
+      b.vault = Array.from({ length: n }, (_, i) => ((i + 0.5) / n - 0.5) * 2 * b.hx).every((t) => {
+        const [x, z] = [b.cx + b.ux * t, b.cz + b.uz * t];
+        const sides = [1, -1].every((s) => {
+          const d = s * (b.hz + 0.45);
+          const at = known({ x: x - b.uz * d, y: floor, z: z + b.ux * d });
+          return !!at && ((at.x - x) * -b.uz + (at.z - z) * b.ux) * s > 0;
+        });
+        return sides && !leads(x, z, top, 2);
+      });
+    }
   }
 
   /** Jumps between nodes that aren't a walk away. Only around the places where the way is cut. */

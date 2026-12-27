@@ -513,7 +513,8 @@ export class Bot {
     // (Steps aren't an obstacle, steep as they may be.)
     const step = (d: number) => m.world.ramps.some((r) => (m.world.rampHeight(r, me.x + ux * d, me.z + uz * d) ?? 99) < me.y + 1);
     if (step(0) || step(0.55)) return false;
-    return at(0.55, 0.44, 0.9) && ![0.3, 0.6, 0.9].some((d) => at(d, 1.05, 2));
+    const over = m.world.vaultAhead(me, ux, uz) === null ? 1.05 : 1.5;
+    return at(0.55, 0.44, 0.9) && ![0.3, 0.6, 0.9].some((d) => at(d, over, 2.2));
   }
 
   /** From one place to another in a jump. */

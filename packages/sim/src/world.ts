@@ -73,6 +73,8 @@ export interface BoxCollider {
   /** A whole piece of furniture for people; whoever is the size of an object bumps into its parts instead. */
   coarse?: boolean;
   gone?: boolean;
+  /** Low enough to jump over, and leading nowhere one shouldn't get to (see `Nav.judge`). */
+  vault?: boolean;
 }
 
 export interface Slab {
@@ -109,6 +111,8 @@ export interface RayHit {
 
 export const BODY_RADIUS = 0.28;
 export const STEP = 0.42;
+/** Highest fence one can jump over. */
+export const VAULT = 1.45;
 const CELL = 2;
 
 type Bounds = { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -142,7 +146,7 @@ export class World {
   readonly lifts: Lift[];
   /** Low railings, with the height they're drawn at (see `guard`). */
   guarded = false;
-  private readonly rails: { box: BoxCollider; top: number }[] = [];
+  readonly rails: { box: BoxCollider; top: number; floor: number }[] = [];
   /** Every piece of furniture, as a body. */
   readonly things: Thing[] = [];
   /** Playable rectangle (nobody leaves it). */
@@ -208,11 +212,23 @@ export class World {
 
   /**
    * Raises the railings and low fences for bodies, so that nobody gets over them by jumping, or
-   * leaves them as they're drawn. Bullets and sight don't notice.
+   * leaves them as they're drawn. Bullets and sight don't notice. Those that only save a detour stay low.
    */
   guard(on: boolean) {
     this.guarded = on;
-    for (const { box, top } of this.rails) box.y1 = on ? Math.max(top, box.y0 + 3) : top;
+    for (const { box, top } of this.rails) box.y1 = on && !box.vault ? Math.max(top, box.y0 + 3) : top;
+  }
+  /** Top of the low fence somebody at `p` would come across going that way (a unit vector), if it's one to jump over. */
+  vaultAhead(p: Vec3, ux: number, uz: number): number | null {
+    for (let d = 0.2; d < 1.3; d += 0.2) {
+      const [x, z] = [p.x + ux * d, p.z + uz * d];
+      for (const b of this.near(x, z)) {
+        if (!b.vault || b.y1 < p.y + 0.3 || b.y1 > p.y + VAULT + 0.05 || b.y0 > p.y + 1) continue;
+        const [dx, dz] = [x - b.cx, z - b.cz];
+        if (Math.abs(dx * b.ux + dz * b.uz) <= b.hx + BODY_RADIUS && Math.abs(-dx * b.uz + dz * b.ux) <= b.hz + 0.05) return b.y1;
+      }
+    }
+    return null;
   }
 
   private addWalls(c: PlanContent, elev: number, upper: boolean) {
@@ -261,7 +277,7 @@ export class World {
           const f = i === pieces.length - 1 && t1 > len - 1e-6 && !kk.pane ? corner(e.b, e.id) : 0;
           this.segment([p[0] - u[0] * s, p[1] - u[1] * s], [q[0] + u[0] * f, q[1] + u[1] * f], h, y0, y1, kk);
         });
-        if (kind !== 'wall' && !kk.pane && y1 - elev > 0.3 && y1 - elev < 1.7) for (const box of this.boxes.slice(from)) this.rails.push({ box, top: y1 });
+        if (kind !== 'wall' && !kk.pane && y1 - elev > 0.3 && y1 - elev < 1.7) for (const box of this.boxes.slice(from)) this.rails.push({ box, top: y1, floor: elev });
       };
       let cursor = 0;
       const ops = c.openings.filter((o) => o.edgeId === e.id).sort((x, y) => x.offset - y.offset);

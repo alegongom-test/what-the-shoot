@@ -869,7 +869,10 @@ export class Match {
     p.vz += (tz - p.vz) * k;
 
     if (i.jump && !p.prevJump && p.grounded && p.crouch < 0.7) {
-      p.vy = JUMP;
+      // In front of a low fence, as much as it takes to get over it.
+      const go = Math.hypot(tx, tz);
+      const top = go > 0.5 && !p.foe ? w.vaultAhead(p, tx / go, tz / go) : null;
+      p.vy = top === null ? JUMP : Math.max(JUMP, Math.sqrt(2 * this.gravity * (top - p.y - 0.12)));
       p.grounded = false;
       this.events.push({ type: 'jump', player: p.id, at: pos(p) });
     }

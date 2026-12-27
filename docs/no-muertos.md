@@ -8,7 +8,7 @@ De 1 a 10 personas, en línea o sin conexión, con bots para completar el grupo.
 - Fuerza de sus golpes: un 3 % más por ronda, y otro 4 % desde la 13, hasta el triple.
 - **Saltarín** (desde la ronda 4, 55 de vida): se agacha un instante y salta. Pasa por encima de barricadas, cae sobre quien tiene cerca y sube a sitios altos. Es el único no muerto que salta.
 - **Daño por caída:** un no muerto que cae a más de 7 m/s pierde un 15 % de su vida por cada m/s de más. Los jefes, casi siete veces menos. La baja es de quien lo lanzó. A los saltarines no les duelen sus propios saltos.
-- **Vallas y barandillas:** en este modo no las salta nadie, ni personas ni saltarines, para que no haya sitios a los que no lleguen los jefes.
+- **Vallas bajas:** las de los patios, los setos y las tapias bajas se saltan para atajar, en este modo y en todos. Solo las que no sirven para llegar a un sitio sin salida: las barandillas, y las vallas desde las que se alcanzaría un tejado, no las salta nadie en No muertos.
 
 ## Tienda
 

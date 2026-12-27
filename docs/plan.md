@@ -32,7 +32,7 @@
 10. **El cierre del mapa se calcula a partir del plano**, así que también lo tienen los mapas ya hechos.
 11. **Lo que se ve es lo que choca.** `packages/render/test/solid.test.ts` recorre cada mapa incluido y compara lo dibujado con lo sólido desde todas partes. Un muro que se ve y se atraviesa, o un techo que falta, hace fallar la prueba.
 12. **Las escaleras son un bloque macizo.** No se pasa por debajo, y el hueco del piso de arriba tiene barandilla sólida. Los bots y los no muertos solo entran por el pie o por arriba, nunca por un lado.
-13. **Los bots saltan y se agachan; los no muertos, no.** Las rutas marcan qué pasos exigen un salto y solo los usa quien puede darlo. En No muertos, nadie salta las vallas ni las barandillas, para que no haya sitios a los que no lleguen los jefes.
+13. **Los bots saltan y se agachan; los no muertos, no.** Las rutas marcan qué pasos exigen un salto y solo los usa quien puede darlo. Las vallas bajas (hasta 1,45 m) las salta cualquiera si a los dos lados hay camino y desde arriba no se alcanza un tejado: `Nav` lo decide al preparar el mapa. En No muertos, las demás vallas y las barandillas no las salta nadie, para que no haya sitios a los que no lleguen los jefes.
 
 ## Límites conocidos
 
