@@ -127,7 +127,7 @@ export interface Snapshot {
   me: OwnState | null;
   p: PlayerRow[];
   e: GameEvent[];
-  /** Pickups that aren't there, by position in the list. */
+  /** For each pickup, the spot of the map it's in (-1: where the map puts it), or -2 if it isn't there. */
   u: number[];
   r: ProjectileRow[];
   s: [number, number];

@@ -402,6 +402,36 @@ describe('playing with latency', () => {
     }
   });
 
+  it('everybody sees pickups in the same places, and what each weapon costs now', () => {
+    const { lobby, browser, run } = net();
+    const [a, b] = [browser('Ana'), browser('Leo')];
+    a.send({ t: 'create', setup });
+    run(0.2);
+    b.send({ t: 'join', code: a.start!.code });
+    run(0.2);
+    for (const c of [a, b]) c.send({ t: 'ready', loadout });
+    run(12);
+    const match = lobby.rooms.get(a.start!.code)!.match;
+    const same = () => {
+      for (const c of [a, b]) {
+        const list = c.online!.match.pickups;
+        expect(list.map((u) => u.backIn > 0)).toEqual(match.pickups.map((u) => u.backIn > 0));
+        list.forEach((u, i) => u.backIn > 0 || expect(Math.hypot(u.x - match.pickups[i]!.x, u.y - match.pickups[i]!.y, u.z - match.pickups[i]!.z)).toBeLessThan(1e-6));
+      }
+    };
+    same();
+    expect(match.pickups.some((u) => u.spot >= 0)).toBe(true);
+    const u = match.pickups.find((x) => x.kind === 'ammo')!;
+    u.backIn = 0.3;
+    run(0.1);
+    same();
+    run(0.6);
+    expect(u.backIn).toBe(0);
+    same();
+    match.player(a.id)!.bought = 3;
+    run(0.2);
+    expect(a.online!.match.player(a.id)!.bought).toBe(3);
+  });
   it('what the server locks is known by whoever comes in, and not used', () => {
     const w = net(0, 0, { locked: ['rifle', 'x3', 'flash'] });
     const a = w.browser('Ana');

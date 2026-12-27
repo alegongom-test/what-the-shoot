@@ -153,7 +153,7 @@ function turnTo(d: number) {
       <NumberField label="Altura de los muros" unit="m" :value="map.plan.settings.wallHeight" :min="2.2" :max="6" :step="0.1" @change="edit((m) => ({ ...m, plan: { ...m.plan, settings: { ...m.plan.settings, wallHeight: $event } } }), { key: 'wallHeight' })" />
       <div class="block">
         <h3>Puntos de juego</h3>
-        <p class="dim">{{ map.spawns.length }} de aparición, {{ map.pickups.length }} recogibles, {{ map.zones.length }} zonas. Lo que dejes vacío lo reparte el juego.</p>
+        <p class="dim">{{ map.spawns.length }} de aparición, {{ map.pickups.length }} recogibles, {{ map.zones.length }} zonas. Lo que dejes vacío lo reparte el juego. La munición, la vida y los chalecos cambian de sitio en cada partida: solo cuenta cuántos pongas.</p>
         <button @click="fillSpots">Repartir automáticamente</button>
       </div>
       <div v-if="check" class="block">

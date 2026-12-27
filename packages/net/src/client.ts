@@ -123,8 +123,11 @@ export class OnlineMatch {
     if (s.b) match.setWalls(s.b);
     if (s.o) match.hunt = s.o;
     Object.assign(match.weather, s.w);
-    const gone = new Set(s.u);
-    match.pickups.forEach((u, i) => (u.backIn = gone.has(i) ? 1 : 0));
+    match.pickups.forEach((u, i) => {
+      const spot = s.u[i] ?? -1;
+      u.backIn = spot === -2 ? 1 : 0;
+      if (spot !== -2) match.lay(u, spot);
+    });
 
     match.world.lifts.forEach((l, i) => s.l[i] && applyLift(l, s.l[i]));
     this.lifts(0);

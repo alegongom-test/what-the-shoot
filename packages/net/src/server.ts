@@ -414,15 +414,14 @@ export class Room {
     const events = all.filter((e) => e.type !== 'say');
     for (const e of events) if (e.type === 'glass') this.panes.add(e.id);
     if (!this.members.size) return;
-    const off: number[] = [];
-    match.pickups.forEach((u, i) => u.backIn > 0 && off.push(i));
+    const lots = match.pickups.map((u) => (u.backIn > 0 ? -2 : u.spot));
     const rows = match.players.filter((p) => !p.foe).map((p) => packPlayer(match, p));
     const people = `"p":${JSON.stringify(rows)},"e":${tidy(events)}`;
     // Whoever seeks can't be told where the rest are hiding, whatever it does with what it gets.
     const secret = match.hunt?.phase === 'choose';
     const blind = (id: string) => `"p":${JSON.stringify(rows.map((r) => (isHunter(match.player(r[0])!) ? r : secretRow(r))))},"e":${tidy(events.filter((e) => 'player' in e && e.player === id))}`;
     const common =
-      `"n":${match.time.toFixed(4)},"u":${JSON.stringify(off)},` +
+      `"n":${match.time.toFixed(4)},"u":${JSON.stringify(lots)},` +
       `"r":${JSON.stringify(match.projectiles.map(packProjectile))},"s":[${match.teamScore.a},${match.teamScore.b}],"z":${tidy(match.zone)},"g":${JSON.stringify(match.gadgets.map(packGadget))},"w":${tidy(match.weather)},"l":${JSON.stringify(match.world.lifts.map(packLift))}` +
       (match.horde ? `,"h":${tidy(match.horde)},"f":${JSON.stringify(match.players.filter((p) => p.foe).map(packFoe))},"b":${tidy(match.walls.map(({ id, x, y, z, yaw, half, health, kind, aim }) => ({ id, x, y, z, yaw, half, health, kind: kind === 'wall' ? undefined : kind, aim })))}` : '') +
       (match.hunt ? `,"o":${tidy(match.hunt)}` : '');

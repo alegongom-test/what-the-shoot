@@ -31,6 +31,8 @@ No hace falta nada más: el menú, la miniatura, el editor, los bots, los no mue
 
 Lo normal es no poner los tres últimos: el reparto automático ya busca sitios buenos en todas las plantas.
 
+De la munición, la vida y los chalecos, el mapa solo decide **cuántos hay**. En cada partida salen en sitios al azar, con hueco alrededor y repartidos por las plantas, y cada vez que alguien coge uno vuelve en otra parte. Las armas sí se quedan donde diga el mapa.
+
 ## El plano
 
 Todo va en metros, vistos desde arriba: `x` hacia la derecha e `y` hacia abajo si se dibuja en un papel. Las coordenadas negativas valen.

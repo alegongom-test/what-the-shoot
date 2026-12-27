@@ -1,5 +1,5 @@
 import { detectRooms, emptyPlanContent, footprintToWalls, rectFootprint } from '@wts/core';
-import { newMap } from '@wts/maps';
+import { BUILTIN_MAPS, newMap } from '@wts/maps';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { chestAt, DEARER, idleInput, Match, prepareMap, priceOf, STUFFING, TICK, unseen, VEIL, type FoeKind, type GameEvent, type Player } from '../src';
 
@@ -111,5 +111,42 @@ describe('el camaleón', () => {
     });
     expect(hurt).toBe(true);
     expect(unseen(f)).toBe(false);
+  });
+});
+
+describe('los recogibles', () => {
+  const house = prepareMap(BUILTIN_MAPS.find((x) => x.id === 'warehouse')!.build());
+  const places = (g: Match) => g.pickups.map((u) => `${u.x.toFixed(2)},${u.y.toFixed(2)},${u.z.toFixed(2)}`);
+  it('salen en sitios distintos en cada partida, a los que se llega; las armas, donde dice el mapa', () => {
+    const games = [1, 2, 3].map((seed) => new Match(house, { mode: 'ffa', seed }));
+    for (const g of games) {
+      expect(g.pickups.length).toBeGreaterThan(3);
+      for (const u of g.pickups) {
+        expect(house.nav.reachable(u)).toBe(true);
+        if (u.kind === 'weapon') expect({ x: u.x, y: u.y, z: u.z }).toEqual(u.home);
+        for (const o of g.pickups) if (o !== u && o.kind !== 'weapon') expect(Math.hypot(o.x - u.x, o.z - u.z)).toBeGreaterThan(1.5);
+      }
+    }
+    const moved = games[0]!.pickups.map((u, i) => i).filter((i) => games[0]!.pickups[i]!.kind !== 'weapon');
+    expect(moved.length).toBeGreaterThan(1);
+    for (const i of moved) expect(new Set(games.map((g) => places(g)[i])).size).toBe(3);
+  });
+  it('al volver están en otra parte, y no encima de nadie', () => {
+    const g = new Match(house, { mode: 'ffa', seed: 4 });
+    const p = g.add({ id: 'p', name: 'P', loadout: { primary: 'rifle', secondary: 'pistol' } });
+    const u = g.pickups.find((x) => x.kind === 'health')!;
+    const seen = new Set<string>();
+    for (let k = 0; k < 5; k++) {
+      Object.assign(p, { alive: true, health: 20, x: u.x, y: u.y, z: u.z, vx: 0, vz: 0, input: idleInput() });
+      const was = { x: u.x, z: u.z };
+      g.step();
+      expect(u.backIn).toBeGreaterThan(0);
+      Object.assign(p, { x: u.x, y: u.y, z: u.z });
+      for (let t = 0; t < 21; t += TICK) g.step();
+      expect(u.backIn).toBe(0);
+      expect(Math.hypot(u.x - was.x, u.z - was.z)).toBeGreaterThan(3);
+      seen.add(`${u.x},${u.z}`);
+    }
+    expect(seen.size).toBeGreaterThan(3);
   });
 });
