@@ -52,11 +52,11 @@ export const liftRing = (l: Lift): Vec2[] => {
   return ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([i, j]) => [l.p[0] + (i * l.w * c - j * l.d * s) / 2, l.p[1] + (i * l.w * s + j * l.d * c) / 2]);
 };
 
-export const Sky = z.enum(['day', 'sunset', 'night']);
+export const Sky = z.enum(['day', 'sunset', 'night', 'space']);
 export type Sky = z.infer<typeof Sky>;
 
-/** What closes the map all around: grassy banks, rock walls or a thicket; 'none' leaves it open. */
-export const BorderKind = z.enum(['hills', 'cliffs', 'forest', 'none']);
+/** What closes the map all around: grassy banks, rock walls, a thicket or the bare rim of a crater; 'none' leaves it open. */
+export const BorderKind = z.enum(['hills', 'cliffs', 'forest', 'crater', 'none']);
 export type BorderKind = z.infer<typeof BorderKind>;
 
 export const GameMap = z.object({
@@ -67,6 +67,10 @@ export const GameMap = z.object({
   description: z.string().max(300).default(''),
   sky: Sky.default('day'),
   border: BorderKind.default('hills'),
+  /** How much things weigh: 1 is the Earth. */
+  gravity: z.number().min(0.2).max(1).default(1),
+  /** Under a dome: no way out over the outer wall, nor up to the roofs and whatever else is out of the undead's reach. */
+  sealed: z.boolean().default(false),
   /** Suggested number of bots, and how many may play at once, people included. */
   bots: z.number().int().min(0).max(MAX_PLAYERS - 1).default(5),
   max: z.number().int().min(2).max(MAX_PLAYERS).default(16),
@@ -87,6 +91,8 @@ export const newMap = (id: string, name: string, plan: PlanContent): GameMap => 
   description: '',
   sky: 'day',
   border: 'hills',
+  gravity: 1,
+  sealed: false,
   bots: 5,
   max: 16,
   plan,

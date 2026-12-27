@@ -675,7 +675,9 @@ export class Match {
   }
   /** Downwards acceleration now. */
   get gravity() {
-    return GRAVITY * (this.weather.moon ? MOON : 1);
+    const { gravity = 1 } = this.prepared.map;
+    // (Where little is left already, that streak takes some more away, but not down to floating off.)
+    return GRAVITY * (this.weather.moon ? Math.min(MOON, gravity * 0.6) : gravity);
   }
 
   // ---------- step ----------
@@ -1236,7 +1238,8 @@ export class Match {
     const { moon } = this.weather;
     const still = def.steady && p.crouch > 0.7 ? def.steady : 1;
     // In low gravity only whoever caused it, and their team, shoot well in the air.
-    const air = p.grounded ? 0 : !moon ? 1 : moon.owner === p.id || (moon.team && moon.team === p.team) ? 0 : 1.6;
+    // On a map with little of it everybody spends half their time up there: it matters less.
+    const air = p.grounded ? 0 : !moon ? ((this.prepared.map.gravity ?? 1) < 0.7 ? 0.4 : 1) : moon.owner === p.id || (moon.team && moon.team === p.team) ? 0 : 1.6;
     const hip = def.spread * (1 + v * 0.7 + air * 1.4 - p.crouch * 0.3);
     const aim = def.adsSpread * (1 + v * 1.2 + air * 4 - p.crouch * 0.25);
     return (hip + (aim - hip) * p.ads) * still + p.bloom * (1 - p.ads * 0.55);

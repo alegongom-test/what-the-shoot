@@ -1,6 +1,7 @@
 import { buildPlan, rect, SAMPLE_PLANS, type FloorSpec, type PlanContent } from '@wts/core';
 import { bigMaps } from './big';
 import { castle } from './castle';
+import { lunar } from './lunar';
 import { newMap, type GameMap, type Pickup, type Spawn, type Zone } from './schema';
 import { submarine } from './submarine';
 
@@ -16,7 +17,7 @@ export interface BuiltinMap {
   build: () => GameMap;
 }
 
-export type Extras = Partial<Pick<GameMap, 'sky' | 'bots' | 'border' | 'max' | 'lifts'>> & {
+export type Extras = Partial<Pick<GameMap, 'sky' | 'bots' | 'border' | 'gravity' | 'sealed' | 'max' | 'lifts'>> & {
   spawns?: [x: number, y: number, yawDeg: number, team?: 'a' | 'b'][];
   pickups?: [x: number, y: number, kind: Pickup['kind'], weapon?: string][];
   zones?: [x: number, y: number, r: number][];
@@ -33,6 +34,8 @@ export function make(id: string, name: string, description: string, plan: () => 
       description,
       sky: x.sky ?? 'day',
       border: x.border ?? 'hills',
+      gravity: x.gravity ?? 1,
+      sealed: x.sealed ?? false,
       bots: x.bots ?? 5,
       max: x.max ?? 16,
       lifts: x.lifts ?? [],
@@ -358,6 +361,7 @@ export const BUILTIN_MAPS: BuiltinMap[] = [
   ...bigMaps(make, paint),
   make('castle', 'Castillo del Cuervo', 'Cuatro torres unidas por murallas que se recorren por dentro y por arriba, y en medio el patio, la capilla y la torre del homenaje.', castle, { max: 24, bots: 11, sky: 'sunset', border: 'forest' }),
   make('submarine', 'Submarino Calamar', 'Dos cubiertas estrechas llenas de máquinas, escotillas a los dos lados y la vela por fuera: siempre hay alguien detrás.', () => paint(submarine(), { 'Sala de máquinas': '#7f9488', Baterías: '#8b969e', Pañol: '#a5967a', 'Sala de torpedos': '#7c8a72', Literas: '#b9a98a', Cocina: '#d5dcda', Comedor: '#b98f6a', 'Sala de mando': '#6d7f8c', Sonar: '#5f7078', 'Camarote del capitán': '#a87c58', Vela: '#8b969e' }), { max: 14, bots: 6, sky: 'night', border: 'cliffs' }),
+  make('lunar', 'Base Lunar', 'Módulos, túneles y un cráter bajo una cúpula en la Luna. Se salta altísimo y se cae despacio, pero de aquí no sale nadie, ni vivo ni muerto.', () => paint(lunar(), { 'Módulo central': '#aab4bd', 'Túnel oeste': '#8d979f', 'Túnel este': '#8d979f', Hábitat: '#c4b394', Laboratorio: '#d3dbdf', Hangar: '#9a9fa3', Invernadero: '#a9bfa2', Observatorio: '#7f8d9c' }), { max: 20, bots: 9, sky: 'space', border: 'crater', gravity: 0.4, sealed: true }),
   make('house', 'Casa de dos plantas', 'Chalet con jardín y escalera entre plantas: combates a corta distancia.', sample('house'), { bots: 4 }),
   make('office', 'Oficina', 'Planta diáfana con columnas, sala de reuniones y despacho.', sample('office'), { bots: 4 }),
   make('curved-garden', 'Casa del jardín curvo', 'Terraza y jardín redondeados, con seto y barandilla de cristal.', sample('curved-garden'), { bots: 4, border: 'forest', sky: 'sunset' }),

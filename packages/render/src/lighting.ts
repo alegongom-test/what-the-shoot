@@ -33,12 +33,15 @@ interface SkyLook {
   lamps: number;
   fog: [number, number];
   stars: boolean;
+  /** No air: no clouds nor glow at the horizon, many more stars, and the Earth up there. */
+  space?: boolean;
 }
 
 const LOOKS: Record<Sky, SkyLook> = {
   day: { top: '#3f7fc4', horizon: '#cfe0ea', ground: '#8d8a80', sun: '#fff3df', sunPower: 3, dir: [0.55, 0.85, 0.35], hemi: 0.95, env: 0.4, exposure: 1, lamps: 0.5, fog: [30, 210], stars: false },
   sunset: { top: '#3d4a7c', horizon: '#f3a56a', ground: '#6a5a55', sun: '#ffb26b', sunPower: 3, dir: [-0.85, 0.42, 0.3], hemi: 0.95, env: 0.45, exposure: 1.08, lamps: 0.9, fog: [25, 190], stars: false },
   night: { top: '#070b18', horizon: '#1f2b45', ground: '#10131c', sun: '#8fb0ff', sunPower: 0.75, dir: [0.4, 0.8, -0.5], hemi: 0.42, env: 0.22, exposure: 1.3, lamps: 1.7, fog: [20, 150], stars: true },
+  space: { top: '#010206', horizon: '#05070d', ground: '#4a4a4e', sun: '#fffaf0', sunPower: 3, dir: [0.6, 0.62, 0.38], hemi: 1.15, env: 0.5, exposure: 1.1, lamps: 1.2, fog: [80, 320], stars: true, space: true },
 };
 
 const skyMaterial = (l: SkyLook) =>
@@ -52,12 +55,14 @@ const skyMaterial = (l: SkyLook) =>
       sun: { value: new Color(l.sun) },
       dir: { value: new Vector3(...l.dir).normalize() },
       stars: { value: l.stars ? 1 : 0 },
+      space: { value: l.space ? 1 : 0 },
+      earth: { value: new Vector3(-0.62, 0.42, -0.66).normalize() },
     },
     vertexShader: 'varying vec3 v; void main() { v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * 0.99999; }',
     fragmentShader: `
       varying vec3 v;
-      uniform vec3 top, horizon, ground, sun, dir;
-      uniform float stars;
+      uniform vec3 top, horizon, ground, sun, dir, earth;
+      uniform float stars, space;
       float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -69,8 +74,28 @@ const skyMaterial = (l: SkyLook) =>
         float h = d.y;
         vec3 c = h > 0.0 ? mix(horizon, top, pow(min(1.0, h * 1.35), 0.55)) : mix(horizon, ground, min(1.0, -h * 9.0));
         float s = max(0.0, dot(d, dir));
-        c += sun * (pow(s, 900.0) * 2.5 + pow(s, 24.0) * 0.16 * (1.0 - stars * 0.6));
-        if (h > 0.02) {
+        c += sun * (pow(s, 900.0) * 2.5 + pow(s, 24.0) * 0.16 * (1.0 - stars * 0.6) * (1.0 - space * 0.7));
+        if (space > 0.5) {
+          vec3 g = floor(d * 210.0);
+          float n = hash(g);
+          c += step(0.9955, n) * (0.25 + 0.75 * hash(g + 3.0)) * mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.9, 0.75), hash(g + 9.0));
+          // The Earth: a ball lit by the same sun.
+          vec3 e1 = normalize(cross(vec3(0.0, 1.0, 0.0), earth)), e2 = cross(earth, e1);
+          vec2 q = vec2(dot(d, e1), dot(d, e2)) / 0.17;
+          float r2 = dot(q, q);
+          if (dot(d, earth) > 0.0 && r2 < 1.2) {
+            float z = sqrt(max(0.0, 1.0 - r2));
+            vec3 nn = e1 * q.x + e2 * q.y - earth * z;
+            float lit = max(0.0, dot(nn, dir) + 0.12);
+            vec2 m = vec2(atan(q.x, z + 0.2), asin(clamp(q.y, -1.0, 1.0))) * 2.4 + 4.0;
+            float land = smoothstep(0.52, 0.58, noise(m) * 0.65 + noise(m * 2.7) * 0.35);
+            float cloud = smoothstep(0.5, 0.75, noise(m * vec2(1.6, 3.2) + 11.0) * 0.6 + noise(m * 6.0) * 0.4);
+            vec3 ball = mix(vec3(0.03, 0.14, 0.42), mix(vec3(0.12, 0.3, 0.1), vec3(0.45, 0.36, 0.2), noise(m * 1.7 + 5.0)), land);
+            ball = mix(ball, vec3(0.95), max(cloud, smoothstep(0.86, 0.95, abs(q.y)))) * lit * 1.5 + vec3(0.15, 0.4, 0.9) * pow(1.0 - z, 3.0) * lit;
+            c = mix(c, ball, smoothstep(1.0, 0.97, r2));
+            c += vec3(0.2, 0.45, 1.0) * smoothstep(1.2, 1.0, r2) * step(1.0, r2) * 0.25;
+          }
+        } else if (h > 0.02) {
           vec2 p = d.xz / (h + 0.18) * 1.6;
           float n = noise(p) * 0.5 + noise(p * 2.1 + 7.0) * 0.3 + noise(p * 4.3 + 3.0) * 0.2;
           c = mix(c, mix(horizon, vec3(1.0), 0.45) * (1.0 - stars * 0.82), smoothstep(0.52, 0.8, n) * smoothstep(0.02, 0.25, h) * 0.65);

@@ -137,6 +137,7 @@ El formato de mapa y el editor tienen un elemento nuevo, el ascensor, que para e
 | Torre Mirador | 3 plantas de unos 34 × 24 m | Tres ascensores de cristal en la pared exterior, dos escaleras y un hueco central desde el que se ven las tres plantas |
 | El Carguero | Unos 60 × 18 m, 2 alturas | Barco atracado: contenedores en cubierta, puente de mando arriba, bodega y pasarelas al muelle |
 | Estación Central | Unos 50 × 36 m, 2 alturas | Vestíbulo con tiendas, andenes con trenes parados que sirven de pasillo y una pasarela por encima |
+| Base Lunar | Unos 48 × 36 m, 2 alturas | Módulos unidos por túneles, hangar e invernadero sueltos y un cráter bajo una cúpula. Gravedad 0,4, y nadie puede salir ni ponerse fuera del alcance de los no muertos |
 
 Como referencia, la nave actual más grande mide 28 × 24 m y la casa, 11 × 9 m por planta.
 

@@ -17,7 +17,7 @@ export interface PreparedMap {
 }
 
 export function prepareMap(map: GameMap): PreparedMap {
-  const world = new World(map.plan, map.border, map.lifts);
+  const world = new World(map.plan, map.border, map.lifts, map.sealed);
   const nav = new Nav(world);
   for (const l of world.lifts) l.seal(false);
   const auto = autoSpots(map, nav);
