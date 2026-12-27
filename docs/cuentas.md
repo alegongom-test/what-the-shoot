@@ -50,7 +50,7 @@ Todas las variables están explicadas en `.env.example`.
 - Lo que hagas se guarda de verdad: usa una cuenta de pruebas.
 - Los cambios de `apps/api`, `apps/server` y de la simulación en línea no se ven hasta publicarlos. Si cambia `PROTOCOL`, las partidas en línea no dejan entrar.
 - Entra con correo y contraseña: Google devuelve a la dirección publicada, no a `localhost`.
-- Desde un móvil no se puede iniciar sesión, porque la cookie exige HTTPS o `localhost`.
+- También vale desde la dirección de red, por ejemplo en un móvil: la cookie de sesión, que exige HTTPS, se adapta al pasar por aquí.
 
 **Vercel y otro servidor para las partidas.** Vercel sirve el juego y `/api`; las partidas en línea necesitan un proceso que no se apague.
 
