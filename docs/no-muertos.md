@@ -7,6 +7,7 @@ De 1 a 10 personas, en línea o sin conexión, con bots para completar el grupo.
 - Vida de los no muertos: un 8 % más por ronda respecto a la primera, y otro 12 % adicional por ronda desde la 13. No hay tope.
 - Fuerza de sus golpes: un 3 % más por ronda, y otro 4 % desde la 13, hasta el triple.
 - **Saltarín** (desde la ronda 4, 55 de vida): se agacha un instante y salta. Pasa por encima de barricadas, cae sobre quien tiene cerca y sube a sitios altos. Es el único no muerto que salta.
+- **Escalador** (desde la ronda 7, 65 de vida): si a quien persigue está en un piso superior, o subido a algo de más de metro y medio, trepa por la pared y entra por una ventana, por encima de una barandilla o por el borde. Solo lo hace si así ataja al menos 3 m. Mientras sube no puede defenderse: una explosión, un golpe de 45 o más, el hielo o una cegadora lo tiran, y la caída le duele. No sale en los mapas donde no hay nada que escalar.
 - **Daño por caída:** un no muerto que cae a más de 7 m/s pierde un 15 % de su vida por cada m/s de más. Los jefes, casi siete veces menos. La baja es de quien lo lanzó. A los saltarines no les duelen sus propios saltos.
 - **Vallas bajas:** las de los patios, los setos y las tapias bajas se saltan para atajar, en este modo y en todos. Solo las que no sirven para llegar a un sitio sin salida: las barandillas, y las vallas desde las que se alcanzaría un tejado, no las salta nadie en No muertos.
 
@@ -50,6 +51,10 @@ Solo existen en este modo. No hacen daño a los compañeros.
 | Sumidero | Agujero negro que los atrae 3 s y revienta con 170 de daño |
 | Gallinero | Gallinas que persiguen a los no muertos y explotan con 115 |
 | Discoteca | Bola de espejos: bailan 6 s y explota con 110 |
+| Pulgarcito (pistola) | Los encoge 8 s: pegan un 60 % menos, reciben 2,2 veces más daño y se pueden pisar. Los jefes solo encogen un poco |
+| Tragaperras (escopeta) | Cada disparo es una tirada: normal (46 %), doble (30 %), triple con baile (17 %) o premio gordo (7 %), con 12 veces el daño y 300 puntos |
+| Ensartador (francotirador) | Aguja de 210 que atraviesa paredes y a todos los que pille en fila. Gana un 35 % de fuerza con cada uno |
+| Traca (lanzamisiles) | Cohete que suelta siete petardos de 62, y cada uno busca a un enemigo |
 
 ### Baúl
 
@@ -87,7 +92,7 @@ Duran hasta el final de la partida, aunque se caiga.
 
 | Mejora | Precio | Efecto |
 | --- | --- | --- |
-| Corazón de toro | 2500 | 160 de vida en vez de 100 |
+| Corazón de toro | 2500 | 60 de vida más |
 | Piel dura | 2500 | Un 25 % menos de daño |
 | Piernas ligeras | 2000 | Un 15 % más rápido |
 | Manos rápidas | 2200 | Recargar tarda un 40 % menos |
@@ -109,7 +114,7 @@ Duran hasta el final de la partida, aunque se caiga.
 | Bobina | 2000 | 400 | Descarga de 48 cada 1,3 s que salta entre varios, a 6,5 m |
 | Muñeco | 1000 | 260 | Los atrae. Al romperse explota con 190 |
 
-- Como mucho hay 8 barricadas y 6 de las demás a la vez, entre todo el grupo.
+- Como mucho hay 8 barricadas y 6 de las demás a la vez, entre todo el grupo. Los modificadores de la partida pueden cambiarlo.
 - Las torretas se desgastan al disparar, además de con los golpes.
 - **Quitar:** mirando una de cerca, con el mismo botón que el baúl. Quien la pagó recupera la mitad del precio, en proporción a la vida que le quede.
 
@@ -124,6 +129,22 @@ Cada baja tiene un 3 % de probabilidad de dejar uno, con al menos 30 segundos en
 | Munición infinita | 18 s | No se gastan balas ni granadas |
 | Puntos dobles | 25 s | El doble de puntos por todo |
 | Hora de la fiesta | 7 s | Todos los no muertos bailan |
+
+## Modificadores
+
+Se eligen al crear la partida, y quien entra ve un aviso con los que han cambiado.
+
+| Modificador | Habitual | Se puede poner |
+| --- | --- | --- |
+| Munición máxima | 100 % | Del 25 % al 200 % |
+| Granadas | 2 | De 0 a 6 |
+| Vida | 100 % | Del 50 % al 200 % |
+| Recompensas | Sí | Sí o no |
+| Barricadas | 8 | De 0 a 16 |
+| Torretas | 6 | De 0 a 10 |
+| Armas locas | Sí | Sí o no |
+
+Los cuatro primeros están también en los demás modos donde tienen sentido.
 
 ## Bots
 

@@ -91,9 +91,13 @@ Hay diez mensajes fijos, en todos los modos. Los de equipo solo los lee tu equip
 
 ## Equipo
 
-Hay 22 armas, con hasta tres accesorios cada una, y tres tipos de granada: normal, cegadora y pegajosa. Con 3, 5 y 8 bajas seguidas se gana la recompensa elegida en el menú para cada nivel, menos en carrera de armas.
+Hay 36 armas, con hasta tres accesorios cada una, y tres tipos de granada: normal, cegadora y pegajosa. Con 3, 5 y 8 bajas seguidas se gana la recompensa elegida en el menú para cada nivel, menos en carrera de armas.
 
 Si los fogonazos molestan, **Destello suave**, en Ajustes, hace que las cegadoras oscurezcan la pantalla en vez de dejarla en blanco.
+
+## Modificadores
+
+Al crear una partida se puede cambiar la munición máxima, las granadas, la vida y las recompensas, y en No muertos también cuántas barricadas y torretas caben y si hay armas locas. Quien entra ve un aviso con lo que ha cambiado: en la lista de salas, en la espera, al empezar y en la pausa. La lista está en `packages/sim/src/rules.ts`.
 
 ## Estructura
 

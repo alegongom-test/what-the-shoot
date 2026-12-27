@@ -8,7 +8,7 @@
 | Mapa jugable en primera persona, con mejor campo de visión, velocidad y giro | `packages/sim` (movimiento) y `apps/game`. Campo de visión y sensibilidad ajustables |
 | Personaje con piezas y mallas editables | 17 piezas con varios modelos, 12 estampados y 3 acabados. Editor dentro del juego |
 | Crear mapas fuera del juego | `apps/editor`, una aplicación aparte que comparte los mapas con el juego |
-| Armas, de pistolas a lanzamisiles | 22 armas con accesorios y tres tipos de granada |
+| Armas, de pistolas a lanzamisiles | 36 armas con accesorios y tres tipos de granada |
 | Varios modos de juego | Todos contra todos, por equipos, zona, carrera de armas, no muertos, objetos y práctica |
 | Asistencias | Cuentan desde 20 de daño en los 10 segundos anteriores a la baja, en todos los modos |
 | Controles configurables | Teclas y ratón en ordenador; posición, tamaño y opacidad en móvil; botones y palancas en el mando |
@@ -16,6 +16,7 @@
 | Aliados y enemigos | Se eligen por separado en los modos por equipos |
 | Armas y personajes que atravesaban paredes | El arma se recoge o se levanta según el hueco que haya, y los cuerpos caen hacia donde caben |
 | Multijugador | Salas con código o enlace, bots en los huecos y partidas seguidas |
+| Limitar torretas, barricadas, munición y más | Modificadores de partida, con aviso a quien juega |
 | Objetos que faltaban (sillas, zapatillas…) | Catálogo ampliado, con choque de balas según la forma de cada objeto |
 
 ## Decisiones
@@ -50,6 +51,6 @@
 1. Probar en teléfonos reales y ajustar los controles táctiles.
 2. Publicar el servidor y probar partidas reales por Internet.
 3. Arsenal, rachas, mapas grandes y no muertos: [mejoras.md](mejoras.md). Incluye jugar con mando: [mando.md](mando.md). Modo Objetos: [objetos.md](objetos.md).
-4. Romper partes del escenario: plan y decisiones pendientes en [destruccion.md](destruccion.md).
+4. Romper partes del escenario: plan en [destruccion.md](destruccion.md).
 5. Modelos de armas y personajes hechos con Blender o similar (GLB), con un acabado más detallado.
 6. Compartir mapas mediante un enlace.

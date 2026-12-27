@@ -1,78 +1,151 @@
 # Escenario destructible (plan)
 
-Estado: **sin empezar**. Este documento es la propuesta; al final están las decisiones que hacen falta.
+Estado: **sin empezar**. Segunda versión, con las decisiones ya tomadas. Al final queda una sola pregunta.
 
-## Qué se podrá romper
+## La idea en corto
 
-| Parte | ¿Se rompe? | Cómo |
+- **Muros y suelos no desaparecen.** Se les abren huecos pequeños, hasta un máximo por tramo, por los que se ve y se dispara. Nadie pasa por ellos ni se cae.
+- **Muebles y barandillas se rompen a la vista**, en dos pasos: dañado y roto. Siguen ocupando su sitio, pero cada vez paran menos balas.
+- **Los trozos que saltan** caen, se quedan un rato y desaparecen, como los cuerpos.
+- **Se elige al crear la partida**, con los demás modificadores, y quien entra ve el aviso.
+
+| Parte | Qué le pasa | Por dónde pasan las balas |
 | --- | --- | --- |
-| Cristales | Ya se rompen | — |
-| Tabiques interiores | Sí | Por paneles de 1 m de ancho y media altura, así que se puede abrir una ventana o una puerta |
-| Barandillas, vallas, setos y pretiles | Sí | Por tramos de 1 m |
-| Suelos de pisos superiores (y el techo de debajo) | Sí | Por losetas de 1 × 1 m. Quien esté encima cae |
-| Cubierta del último piso | Sí | Por losetas de 1 × 1 m |
-| Muebles de madera | Sí | Enteros, con dos aspectos: dañado y roto |
-| Muros exteriores | Solo se abren huecos | Nunca los paneles de las esquinas |
-| Suelo de la planta baja, escaleras y su contorno, ascensores, columnas y cierre del mapa | **No** | Sostienen la partida: sin ellos habría sitios sin salida |
+| Tabiques | Huecos, hasta 5 por tramo de 1,5 × 1,5 m | Solo por el hueco |
+| Muros exteriores | Igual, pero aguantan el triple | Solo por el hueco |
+| Suelos de pisos altos, con el techo de debajo | Igual, por losetas de 1,5 × 1,5 m | Solo por el hueco, hacia arriba y hacia abajo |
+| Muebles, vallas y barandillas | Dañado y roto | Al azar: 3 de cada 10 si está dañado, 7 de cada 10 si está roto |
+| Cristales | Como ahora | Se rompen al primer disparo |
+| Escaleras, ascensores, columnas, planta baja y cierre del mapa | Nada | Nunca |
 
-**Con qué:** los explosivos rompen lo que alcancen. Las balas desgastan tabiques y madera poco a poco; un muro exterior solo cede con explosivos. Los no muertos grandes (Carnicero y Coloso) también abren hueco.
+## Los huecos: cómo hacerlo bien
 
-## Reglas para que no falle
+La duda era si hay que tener preparados los estados de daño de cada pared. **Sí, pero no como modelos.** Lo que se prepara es dónde puede haber un hueco, y qué huecos están abiertos se guarda como una lista de números.
 
-1. **Todo son piezas fijadas de antemano.** Al preparar el mapa se corta en piezas numeradas, siempre igual en el servidor y en cada navegador. No se calculan cortes durante la partida.
-2. **Una pieza está o no está.** Al romperse desaparecen a la vez el dibujo, el choque y el paso de balas. La prueba que hoy recorre cada mapa comparando lo que se ve con lo que choca servirá también con piezas rotas al azar.
-3. **Nada queda flotando.** Una loseta sin ninguna vecina que llegue a un muro cae también. Lo que hay encima de una pieza rota (muebles, barricadas, torretas, objetos por recoger) cae o se rompe.
-4. **Siempre queda camino.** Romper solo añade pasos. Los huecos en el suelo son la excepción: cortan un paso, así que alrededor de escaleras y ascensores hay una franja que no se rompe.
-5. **Máximo de piezas rotas a la vez** (400). Al llegar, las más antiguas y alejadas de todos no vuelven: simplemente se deja de romper más, para que nadie quede dentro de un muro que reaparece.
+### Opciones
 
-## Cómo se haría
+| Opción | A favor | En contra |
+| --- | --- | --- |
+| Varios modelos de cada pared, de sana a rota | Sencilla de dibujar | El hueco sale donde diga el modelo, no donde se dispara. Hay que multiplicar cada pared por sus estados |
+| Recortar la pared durante la partida | El hueco sale en el punto exacto | Lento, da tirones en móvil, y servidor y navegador pueden acabar con recortes distintos |
+| **Cuadrícula fija de huecos posibles** (propuesta) | Sale donde se dispara, con un margen de 15 cm. Pesa muy poco, no recalcula nada y todos ven lo mismo | Los huecos tienen todos un tamaño parecido |
 
-### Simulación (`packages/sim`)
+### La cuadrícula
 
-- Nuevo `pieces.ts`: corta muros (`addWalls`) y forjados (`addSlab`) en piezas con identificador, vida, material y vecinas. Los muros ya son cajas; los forjados ya admiten huecos (`cuts`), que es como se abren hoy los de las escaleras.
-- `World.breakPiece(id)`: igual que `breakPane` con los cristales, más el hueco en el forjado. Para los suelos conviene una rejilla de losetas en lugar de añadir polígonos, porque la altura del suelo se consulta muchas veces por paso.
-- `Match` decide el daño y emite `broken` con las piezas, el punto y la dirección.
+- Cada pared se divide en celdas de 30 cm, y cada celda admite un hueco de unos 22 cm, de borde irregular.
+- Una celda tiene **tres estados**: sana, agrietada y abierta. El agrietado avisa de que está a punto de ceder.
+- Cada tramo de 5 × 5 celdas admite 5 abiertas. Al llegar al máximo, las demás se agrietan pero no ceden. Así la pared sigue sirviendo para cubrirse.
+- No hay celdas a menos de 15 cm de esquinas, puertas, ventanas ni encuentros con otra pared.
+- Los números son manejables: el mapa con más pared, la Estación, tiene unos 1.700 m², que son unas 18.500 celdas.
 
-### Rutas
+### Las balas
 
-- La malla se calcula una sola vez y tarda demasiado para repetirla en plena partida. Hay que poder **rehacer solo las celdas afectadas**: unas 30 por pieza.
-- Se prepara con holgura para nodos nuevos, y el campo de los no muertos se vuelve a llenar solo, como ya hace con las barricadas.
-- Los bots ya saltan y se dejan caer, así que pueden usar los agujeros del suelo.
+Cuando un disparo da en una pared con algún hueco, se mira en qué celda entra y en cuál sale. Si las dos caen dentro de un hueco abierto, la bala sigue sin perder fuerza. Si no, desgasta esa celda. Disparar muy de lado choca con el borde, igual que se ve.
 
-### Red (`packages/net`)
+La vista de los bots y de los no muertos usa la misma cuenta: si te ven por un hueco, te pueden disparar por él.
 
-- El servidor manda. Cada rotura es un aviso con los números de pieza.
-- Quien entra tarde o se reconecta recibe la lista completa: un bit por pieza, menos de 1 KB en el mapa más grande.
-- El navegador no adelanta roturas: espera al servidor. Así no hay muros que desaparecen y vuelven.
+### El dibujo
 
-### Dibujo (`packages/render`)
+- Los huecos abiertos se guardan en una imagen diminuta, con un punto por celda: 64 KB por mapa.
+- La tarjeta gráfica la consulta al pintar la pared y deja sin pintar lo que cae dentro de un hueco. La pared no cambia de forma.
+- El grosor se ve con un aro de escombro por cada hueco. Todos los aros se dibujan de una vez.
+- El mapa ya se dibuja en bloques de 14 m. Solo pagan ese coste los bloques que tengan algún hueco: sin daños, el juego va igual que hoy.
+- En suelos, el hueco del suelo y el del techo de debajo son el mismo.
 
-- Hoy todo lo fijo se une en bloques de 14 m para dibujar rápido. Las piezas seguirían dentro de esos bloques, anotando qué triángulos son de cada una; romperla es vaciar esos triángulos, sin rehacer el bloque.
-- Al abrir un hueco hay que ver el grosor del muro: cada pieza lleva ya sus cantos, ocultos hasta que cae la de al lado.
-- Escombros y polvo con las partículas que ya existen, con límite por calidad. Los cascotes no chocan con nadie.
-- Las sombras fijas de la calidad baja se redibujan solo al romperse algo, como mucho dos veces por segundo.
+### Por la red
+
+El servidor decide y manda la pared, la celda y su estado: unos 5 bytes por cambio. Quien entra tarde recibe la lista completa, unos 2 KB con 400 cambios. El navegador no se adelanta, para que no haya huecos que aparecen y se cierran.
+
+### Por qué no tirar los suelos enteros
+
+Estaban las dos opciones sobre la mesa. Propongo quedarnos con los huecos:
+
+- Los no muertos no pierden el camino y no hace falta que nadie repare para que la partida siga.
+- **Las rutas no cambian.** En la primera versión del plan, recalcularlas en plena partida era la parte más difícil y con más riesgo de dejar a alguien encerrado.
+- Las barricadas, las torretas y lo que haya encima no se caen.
+
+Si más adelante se quieren suelos que se hundan, se pueden añadir como un cuarto valor del modificador.
+
+## Muebles y barandillas
+
+- **Aspecto:** a partir de las piezas de cada modelo se quitan unas cuantas y se tuercen otras, siempre las mismas para cada mueble. No hay que modelar a mano cada uno roto.
+- **Choque:** el cuerpo sigue chocando con ellos. Un mueble roto no abre camino, y una barandilla rota sigue evitando caídas.
+- **Balas al azar, pero igual para todos:** el resultado sale del número de disparo y del número de mueble, así que servidor y navegador obtienen lo mismo. La bala que pasa pierde un 25 % de daño.
+- El metal (archivadores, contenedores) se abolla, pero no deja pasar nada.
+- Romper un mueble no tira lo que hay encima, salvo lo que ya se mueve hoy.
+
+## Trozos
+
+- Saltan entre 3 y 8 por rotura, con el color y el material de lo roto. No chocan con nadie.
+- Se quedan 12 segundos y se hunden, como los cuerpos.
+- Máximo a la vez: 120 en calidad alta, 60 en media y 25 en baja. Al llegar, se retira el más antiguo.
+- Son cosa de cada navegador: no viajan por la red.
+
+## Cuánto aguanta cada cosa
+
+Propuesta para empezar y ajustar jugando. Se rompe poco a poco, también con balas.
+
+| Parte | Vida | En la práctica |
+| --- | --- | --- |
+| Celda de tabique | 120 | 4 o 5 balas de fusil en el mismo sitio |
+| Celda de suelo | 200 | 7 u 8 balas |
+| Celda de muro exterior | 360 | Medio cargador |
+| Mueble de madera o tela | 150 dañado, 300 roto | Un cargador para romperlo |
+| Tramo de barandilla o valla | 80 dañado, 160 roto | 6 balas |
+
+- Una explosión abre hasta 3 huecos por pared, donde más cerca esté.
+- El Carnicero, al embestir, y el Coloso, al golpear, también abren huecos.
+- El Escupidor puede escupir por ellos: no solo ganan las personas.
+
+## Reparar
+
+Se mira la pared, el suelo o el mueble de cerca y se mantiene el botón de acción (E, X en el mando, su botón en móvil) durante 2 segundos. Se arregla el tramo entero.
+
+| | No muertos | Resto de modos |
+| --- | --- | --- |
+| Coste | 50 puntos por tramo | Gratis |
+| Ruido | No importa | Martillazos que se oyen a 25 m. Los bots van a mirar |
+| Mientras se repara | No se dispara, y se corta si te dan | Igual |
+
+En el mando, X también recarga. Manda reparar solo si se está mirando de cerca algo roto; si no, recarga como siempre.
+
+## En la partida
+
+Un modificador más, **Destrucción**, junto a munición, vida y los demás:
+
+| Valor | Qué se rompe |
+| --- | --- |
+| No (lo habitual) | Solo cristales, como hoy |
+| Muebles y barandillas | Sin huecos en paredes |
+| Todo | Muebles, barandillas, paredes y suelos |
+
+Quien entra ve «Partida con modificadores: se rompe el escenario». En Objetos no aparece: romper muebles delataría a quien se esconde.
 
 ## Fases
 
 | Fase | Qué incluye | Cómo se sabe que está |
 | --- | --- | --- |
-| 1. Muebles y barandillas | Vida, dos aspectos, escombros, red y rutas locales. Es lo más sencillo y estrena todas las partes | Partidas en línea con bots sin atascos; quien entra tarde ve lo mismo |
-| 2. Tabiques | Corte en paneles, cantos, huecos por los que se dispara y se pasa | La prueba de «lo que se ve es lo que choca» pasa con 200 roturas al azar por mapa |
-| 3. Suelos y cubiertas | Losetas, caídas, sostén entre vecinas | Nadie se queda encerrado: desde cualquier punto se llega a cualquier otro tras romper al azar |
-| 4. Muros exteriores y ajuste | Huecos con explosivos, jefes que rompen, equilibrio por modo | Rendimiento medido en ordenador y móvil |
+| 1. Huecos en tabiques y muros | Cuadrícula, balas, vista, dibujo, red y modificador | En todos los mapas, con 200 huecos al azar, lo que se ve abierto deja pasar la bala y lo demás no. Quien entra tarde ve lo mismo |
+| 2. Suelos y techos | La misma cuadrícula en horizontal | La misma prueba, de arriba abajo y de abajo arriba |
+| 3. Muebles, barandillas y trozos | Aspecto dañado y roto, balas al azar, trozos que desaparecen | Servidor y navegador coinciden en mil disparos |
+| 4. Reparar y ajustar | Botón de acción, ruido, jefes, cifras por modo | Partidas de bots en todos los modos sin cambios raros en la duración |
 
-Cada fase se puede jugar por sí sola. Conviene parar tras la 2 y probar con gente antes de seguir: los suelos son lo que más cambia los mapas.
+Empiezo por los huecos porque son lo más nuevo: si algo no convence, se ve pronto. Cada fase se puede jugar por sí sola.
 
 ## Riesgos
 
-- **Rendimiento en móvil:** más triángulos por los cantos. Límite propuesto: un 25 % más que ahora; si se pasa, piezas de 1,5 m.
-- **Equilibrio:** con todo roto desaparecen las coberturas. Por eso los exteriores solo se abren con explosivos y hay un máximo.
-- **Objetos:** romper muebles delataría a quien se esconde. En ese modo no se rompe nada.
-- **Mapas del editor:** funcionan sin cambios, porque el corte se calcula a partir del plano. Más adelante se podría marcar un muro como irrompible.
+- **Rendimiento en móvil.** Dejar sin pintar trozos de pared cuesta más en teléfonos. Por eso solo lo pagan los bloques con huecos. Se mide al acabar la fase 1; si no llega, en calidad baja habrá menos huecos por mapa.
+- **Sombras.** La luz no entrará por los huecos en calidad baja. En media y alta, sí.
+- **Equilibrio.** Disparar a través del suelo puede ser muy fuerte en la Torre. El máximo por tramo es la primera palanca para ajustarlo.
+- **Mapas del editor.** Funcionan sin cambios, porque la cuadrícula sale del plano.
 
-## Decisiones
+## Decisiones tomadas
 
-1. **¿En qué modos?** Propuesta: opción de la partida (nada, muebles y tabiques, o todo), apagada en Objetos.
-2. **¿Las balas rompen tabiques?** Propuesta: sí, pero despacio: unos dos cargadores de fusil por panel.
-3. **¿Se repara algo?** Propuesta: solo en No muertos, entre rondas, pagando puntos.
-4. **¿Se entierra a quien esté debajo?** Propuesta: un techo que cae hace 25 de daño, sin matar a quien esté sano.
+1. Es una opción de la partida, con aviso a quien juega.
+2. Las balas rompen poco a poco.
+3. Se repara en No muertos. En los demás modos también, con el botón de acción y haciendo ruido.
+4. Muros y suelos no se destruyen del todo.
+
+## Queda por confirmar
+
+¿Te encajan los huecos de unos 22 cm, con un máximo de 5 por tramo? Son las dos cifras que más cambian el juego. Las dos se podrán cambiar después sin rehacer nada.

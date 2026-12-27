@@ -31,7 +31,7 @@ Todo está desbloqueado. `server.config.json` lleva una lista de armas, accesori
 - El juego la recibe al entrar en la sala y muestra esas armas con un candado.
 - Sin conexión no hay servidor, así que todo queda disponible.
 
-### 12 armas nuevas (22 en total)
+### 12 armas nuevas (22 entonces)
 
 | Tipo | Arma | Carácter |
 | --- | --- | --- |
@@ -51,6 +51,18 @@ Todo está desbloqueado. `server.config.json` lleva una lista de armas, accesori
 - Cada una con su modelo y su sonido. El Bora estrena el modo de ráfaga.
 - La carrera de armas se queda con las 9 actuales, para que no se alargue.
 - Prueba de equilibrio: ningún arma debe ganar claramente a todas las de su tipo en tiempo hasta la baja.
+
+### 14 armas más (36 en total)
+
+| Tipo | Armas |
+| --- | --- |
+| Subfusil | Vencejo (ráfagas de dos), Zorzal (lento y fuerte) |
+| Fusil de asalto | Levante (un disparo cada vez, muy preciso), Siroco (60 balas, poco retroceso) |
+| Pistola | Urraca (ráfagas de tres), Perdigón (escopeta de bolsillo) |
+| Francotirador | Lechuza (silenciado), Faro (una sola bala enorme) |
+| Escopeta | Cerrojo (bala única), Postigo (recortada) |
+| Ametralladora | Fragua (100 balas muy rápidas), Martinete (lenta y fuerte) |
+| Lanzamisiles | Tirachinas (cuatro cohetes pequeños), Enjambre (cuatro misiles guiados de golpe) |
 
 ### Accesorios
 
