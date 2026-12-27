@@ -19,6 +19,8 @@ export interface ModeDef {
   /** Another way of playing that mode: in the menu they go together, each with its short name. */
   of?: ModeId;
   short?: string;
+  /** A place to try everything: whatever the shop of any mode has is free, and the undead come when they're called. */
+  lab?: boolean;
   /** Nothing but bosses, round after round. */
   bosses?: boolean;
   /** Some hide in the shape of an object and the rest look for them (see Hunt). */
@@ -169,8 +171,9 @@ export const MODES: ModeDef[] = [
   {
     id: 'practice',
     name: 'Práctica',
-    description: 'Sin límite de tiempo ni de munición: prueba las armas contra maniquíes.',
+    description: 'Sin límite de tiempo ni de munición. Prueba gratis cualquier arma, también las locas, recompensas, mejoras y torretas, contra maniquíes o contra los no muertos que elijas.',
     teams: false,
+    lab: true,
     scoreLimit: 0,
     timeLimit: 0,
     loadout: 'free',

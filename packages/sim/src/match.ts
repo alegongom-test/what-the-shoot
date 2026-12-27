@@ -2,10 +2,10 @@ import type { Team } from '@wts/maps';
 import { Bot, type BotLevel } from './bot';
 import { Chat } from './chat';
 import { foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
-import { Horde, POINTS, type HordeState } from './horde';
+import { freshHorde, Horde, POINTS, type HordeState } from './horde';
 import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, tollOf, type Form, type HuntState } from './props';
 import { land, PETARDO, stepHavoc, touched, unleash } from './havoc';
-import { type BoostKind, fullHealth, noBoosts, POWER, useOf } from './powers';
+import { type BoostKind, fullHealth, POWER, useOf } from './powers';
 import { deliver, noSale, priceOf } from './shop';
 import { buildById, refundOf, stepTurrets, turretSpec } from './turrets';
 import { Wall, WALL, type BuiltKind, type WallRow } from './walls';
@@ -434,9 +434,9 @@ export class Match {
     this.zoneCount = map.zones.length;
     if (this.calm) return;
     if (this.mode.id === 'zone' && map.zones.length) this.nextZone(ZONE_TIME);
-    if (this.mode.coop) {
+    if (this.mode.coop || this.mode.lab) {
       if (!this.replica) this.brain = new Horde(this);
-      this.horde = this.brain?.state ?? { round: 0, phase: 'break', left: 0, foes: 0, boosts: noBoosts(), drops: [], crate: null };
+      this.horde = this.brain?.state ?? freshHorde();
     }
     if (this.mode.hide) {
       if (!this.replica) this.keeper = new Hunt(this, opts.hunter, opts.been);
@@ -449,7 +449,7 @@ export class Match {
     this.calm = this.over = false;
     this.time = 0;
     for (const l of this.world.lifts) l.reset();
-    if (this.mode.coop) this.horde = { round: 0, phase: 'break', left: 0, foes: 0, boosts: noBoosts(), drops: [], crate: null };
+    if (this.mode.coop || this.mode.lab) this.horde = freshHorde();
     if (this.mode.hide) this.hunt = freshHunt();
   }
 
@@ -464,7 +464,7 @@ export class Match {
     if (this.hunt) team = o.team ?? (this.hunt.phase === 'choose' ? 'b' : 'a');
     const p = this.create(o.id, o.name, team, o.loadout);
     if (o.bot) p.bot = new Bot(this, p, o.bot);
-    if (this.horde) p.points = Math.round(((this.mode.bosses ? POINTS.bosses : POINTS.start) * this.rules.money) / 100) + POINTS.late * Math.max(0, this.horde.round - 1);
+    if (this.mode.coop && this.horde) p.points = Math.round(((this.mode.bosses ? POINTS.bosses : POINTS.start) * this.rules.money) / 100) + POINTS.late * Math.max(0, this.horde.round - 1);
     this.spawn(p);
     return p;
   }
@@ -533,7 +533,7 @@ export class Match {
 
   enemies(a: Player, b: Player) {
     if (this.calm || a === b || (a.decoyOf ?? a.id) === (b.decoyOf ?? b.id)) return false;
-    if (this.mode.coop) return !a.foe !== !b.foe;
+    if (this.mode.coop || (a.foe && b.foe)) return !a.foe !== !b.foe;
     if (this.hunt) return a.team !== b.team;
     // In the chaos, one side can't tell who's who.
     return !this.mode.teams || a.team !== b.team || (!!this.weather.chaos && this.weather.chaos.team === a.team);
@@ -1764,6 +1764,8 @@ export class Match {
     if (shot && attacker?.perk === 'gold') dmg = victim.foe && foeById(victim.foe.kind).boss ? dmg * 3 : Math.max(dmg, victim.health);
     if (attacker?.perk === 'leech' && attacker !== victim && attacker.alive && attacker.down <= 0) attacker.health = Math.max(attacker.health, Math.min(fullHealth(attacker), attacker.health + Math.min(dmg, victim.health) * PERK.leech));
     if (victim.foe && attacker && !attacker.foe) this.brain?.earn(attacker, Math.min(dmg, victim.health) * POINTS.damage * (weapon.startsWith('turret') ? 0.5 : 1));
+    // While trying things out they hit, but nobody falls.
+    if (this.mode.lab && !victim.foe && attacker?.foe) dmg = Math.max(0, Math.min(dmg, victim.health - 1));
     victim.health -= dmg;
     victim.sinceHurt = 0;
     victim.mending = 0;
@@ -1773,7 +1775,7 @@ export class Match {
     }
     // Against the undead one falls first, and may get up again.
     if (victim.foe && attacker && !attacker.foe) touched(this, attacker, victim, dmg, weapon, victim.health <= 0, fullHealth(attacker));
-    const falls = victim.health <= 0 && !!this.brain && !victim.foe;
+    const falls = victim.health <= 0 && !!this.mode.coop && !!this.brain && !victim.foe;
     const killed = victim.health <= 0 && !falls;
     this.events.push({ type: 'hit', attacker: attacker?.id ?? null, victim: victim.id, weapon, damage: dmg, head, at, killed });
     if (attacker) victim.bot?.hurtBy(attacker);
@@ -1831,7 +1833,7 @@ export class Match {
 
   /** Spends points. False if it can't be. */
   buy(p: Player, item: string): boolean {
-    const price = priceOf(item, p);
+    const price = this.mode.lab ? 0 : priceOf(item, p);
     if (this.replica || this.over || !this.brain || !p.alive || p.down > 0 || price === null || p.points < price || noSale(this, p, item)) return false;
     p.points -= price;
     deliver(this, p, item);

@@ -24,6 +24,8 @@ export interface HordeState {
   crate: Crate | null;
 }
 
+export const freshHorde = (left = 0): HordeState => ({ round: 0, phase: 'break', left, foes: 0, boosts: noBoosts(), drops: [], crate: null });
+
 /** Seconds before the first round, and between rounds. */
 export const BREAKS = { first: 12, bosses: 25, next: 15 };
 /** Seconds one lasts on the ground, those a mate needs to help, from how close, and the part of its health one gets up with. */
@@ -32,6 +34,8 @@ export const POINTS = { start: 500, /** Enough for a good weapon: nothing small 
 /** How high its hands get, from its feet: hiding on a crate isn't enough. */
 const REACH_UP = 2.2;
 const EGGS = 6;
+/** Most undead there may be at once while trying things out. */
+export const LAB_FOES = 12;
 /** Seconds between one map of distances to people and the next. */
 const FIELD_REST = 0.2;
 /** How fast one goes up a wall, m/s. */
@@ -48,7 +52,7 @@ const yawTo = (a: Vec3, b: Vec3) => Math.atan2(-(b.x - a.x), -(b.z - a.z));
  * and moves them. It only runs where the match is decided: a client's copy gets the result.
  */
 export class Horde {
-  readonly state: HordeState = { round: 0, phase: 'break', left: BREAKS.first, foes: 0, boosts: noBoosts(), drops: [], crate: null };
+  readonly state = freshHorde(BREAKS.first);
   /** Until something may fall again, and until bots look at what there is around. */
   private dropIn = 20;
   private errands = 3;
@@ -64,7 +68,7 @@ export class Horde {
     this.field = new FlowField(m.prepared.nav);
     if (m.mode.bosses) this.state.left = BREAKS.bosses;
     // Looked for now, and not in the middle of a round.
-    void m.prepared.nav.ledges;
+    if (!m.mode.lab) void m.prepared.nav.ledges;
   }
 
   private get rnd() {
@@ -75,12 +79,17 @@ export class Horde {
   }
   /** Whom they go for: people on their feet, and the copies that deceive them. */
   private get prey() {
-    return this.m.players.filter((p) => !p.foe && p.alive && p.down <= 0 && !unseen(p));
+    return this.m.players.filter((p) => !p.foe && p.alive && p.down <= 0 && p.bot?.level !== 'dummy' && !unseen(p));
   }
 
   // ---------- rounds ----------
   tick(dt: number) {
     const { m, state } = this;
+    if (m.mode.lab) {
+      state.foes = this.foes.length;
+      if (state.foes) this.field.advance(() => this.prey);
+      return this.extras(dt);
+    }
     // Nobody gets far in a fifth of a second, and it's the most expensive thing there is here.
     if (this.field.busy || !this.field.runs || (this.fieldIn -= dt) <= 0) {
       this.field.advance(() => this.prey);
@@ -140,7 +149,31 @@ export class Horde {
     }
   }
 
+  /** To try things out: one of them, in front of whoever asks for it. False: there are too many, or nowhere to put it. */
+  summon(p: Player, kind: FoeKind): boolean {
+    const { nav } = this.m.prepared;
+    if (this.foes.length >= LAB_FOES) return false;
+    for (const [far, off] of [[8, 0], [8, 0.5], [8, -0.5], [5, 0], [5, 1], [5, -1], [4, 2], [4, -2], [4, 3.1], [2, 0]] as const) {
+      const n = nav.nearest({ x: p.x - Math.sin(p.yaw + off) * far, y: p.y, z: p.z - Math.cos(p.yaw + off) * far }, 1.2);
+      const at = n >= 0 ? nav.nodes[n]! : null;
+      if (!at || !nav.straight(p, at) || this.foes.some((f) => flat(f, at) < 0.7)) continue;
+      this.bring(kind, at);
+      this.m.events.push({ type: 'poof', at: { x: at.x, y: at.y + 1, z: at.z } });
+      return true;
+    }
+    return false;
+  }
+  /** Takes them all away. */
+  dismiss() {
+    for (const p of this.foes) {
+      this.m.events.push({ type: 'poof', at: chestAt(p) });
+      p.alive = false;
+      p.lasts = 0;
+    }
+  }
+
   earn(p: Player, points: number) {
+    if (this.m.mode.lab) return;
     if (this.state.boosts.gold > 0) points *= 2;
     p.points += Math.round(points);
     p.score += Math.round(points);
@@ -822,7 +855,7 @@ export class Horde {
     p.lasts = 2.6;
     if (by && !by.foe) this.earn(by, d.bounty + (head ? POINTS.head : 0));
     if (d.boss) for (const q of this.m.people) if (q !== by) this.earn(q, d.bounty);
-    if (f.kind !== 'egg' && this.dropIn <= 0 && !this.state.drops.length && this.rnd < DROP.chance) this.drop(BOOSTS[Math.floor(this.rnd * BOOSTS.length)]!.id, p);
+    if (f.kind !== 'egg' && !this.m.mode.lab && this.dropIn <= 0 && !this.state.drops.length && this.rnd < DROP.chance) this.drop(BOOSTS[Math.floor(this.rnd * BOOSTS.length)]!.id, p);
     if (f.kind !== 'bloater') return;
     f.killer = by?.id ?? null;
     this.act(f, 'fuse');

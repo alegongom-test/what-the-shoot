@@ -135,6 +135,9 @@ const newHud = () => ({
   /** Points just earned. */
   gains: [] as { id: number; n: number }[],
   shop: false,
+  /** There's a shop in this mode; in practice everything in it is free. */
+  sells: false,
+  lab: false,
   /** Quick messages: whether the list is open, the one the pad is on, and what has been said. */
   talk: false,
   talkAt: 0,
@@ -457,7 +460,7 @@ export class Game {
     // One of each of the undead: from then on, more of them cost next to nothing.
     const horde = this.match.mode.coop ? FOES.flatMap((f) => [0, 1, 2].slice(0, f.id === 'walker' ? 3 : f.id === 'runner' ? 2 : 1).map((n) => new Undead(f.id, n))) : [];
     for (const u of horde) this.scene.add(u.object);
-    if (this.match.mode.coop) undo.push(this.crazy.rehearse());
+    if (this.match.horde) undo.push(this.crazy.rehearse());
     horde[0]?.mad({ frozen: true, cold: false, dance: false, float: false });
     horde[1]?.mad({ frozen: false, cold: true, dance: false, float: false });
     for (const a of this.actors) {
@@ -533,7 +536,7 @@ export class Game {
     // Waiting to come back, it can still pause or look at the scores.
     const live = hud.ready && !hud.paused && !hud.over && !hud.shop && !device.busy;
     const { lift, use } = hud;
-    const { pause } = this.pad.update(p, settings.pad, dt, device.pad, { live, lift: (!!lift && !lift.moving && (lift.inside || !lift.here)) || (!!use && use.ready && !use.no), shop: !!hud.horde, talk: hud.talk }, () => usePad(p));
+    const { pause } = this.pad.update(p, settings.pad, dt, device.pad, { live, lift: (!!lift && !lift.moving && (lift.inside || !lift.here)) || (!!use && use.ready && !use.no), shop: hud.sells, talk: hud.talk }, () => usePad(p));
     if (pause) this.pause();
     device.playing = this.playing;
   }
@@ -543,7 +546,7 @@ export class Game {
     this.sound.unlock();
     if (this.hud.over) return;
     // Waiting to come back, the mouse is for choosing weapons.
-    if (this.input && !device.pad && (this.me.alive || this.match.horde || this.match.hunt)) await this.input.lock();
+    if (this.input && !device.pad && (this.me.alive || this.match.mode.coop || this.match.hunt)) await this.input.lock();
     this.hud.paused = this.hud.padLost = false;
     this.tellRules();
     const { online } = this.opts;
@@ -1307,7 +1310,7 @@ export class Game {
       this.recoil = { pitch: 0, yaw: 0 };
       hud.shop = false;
       // Against the undead there's nothing to choose while waiting.
-      if (match.horde || match.hunt) this.capture();
+      if (match.mode.coop || match.hunt) this.capture();
       else this.input?.free();
     }
   }
@@ -1607,7 +1610,7 @@ export class Game {
       const g = this.death;
       g.t += dt;
       // Out until the next round: with whoever is still there.
-      const mate = match.horde && g.t > 2.5 ? match.people.find((p) => p !== me && p.alive && p.down <= 0) : undefined;
+      const mate = match.mode.coop && g.t > 2.5 ? match.people.find((p) => p !== me && p.alive && p.down <= 0) : undefined;
       if (mate) {
         g.at.lerp(tmp.set(mate.x, mate.y, mate.z), g.at.distanceTo(tmp) > 6 ? 1 : 1 - Math.exp(-dt * 10));
         g.yaw += wrap(mate.yaw - g.yaw) * (1 - Math.exp(-dt * 4));
@@ -1748,12 +1751,15 @@ export class Game {
       this.controls.shop = false;
       this.openShop();
     }
-    if (this.earned !== null && me.score > this.earned) {
+    hud.sells = true;
+    hud.lab = !!match.mode.lab;
+    if (match.mode.coop && this.earned !== null && me.score > this.earned) {
       const id = this.nextId++;
       hud.gains = [...hud.gains.slice(-2), { id, n: Math.round(me.score - this.earned) }];
       setTimeout(() => (hud.gains = hud.gains.filter((g) => g.id !== id)), 900);
     }
     this.earned = me.score;
+    if (!match.mode.coop) return;
     const bosses = match.players.filter((p) => p.foe && p.alive && foeById(p.foe.kind).boss);
     const near = (p: Player) => Math.hypot(p.x - me.x, p.z - me.z) < 2.2 && Math.abs(p.y - me.y) < 1.3;
     const mate = me.alive && me.down <= 0 ? match.people.find((p) => p !== me && p.alive && p.down > 0 && p.helped > 0 && near(p)) : undefined;
@@ -1879,7 +1885,7 @@ export class Game {
       if (this.asked) add('asked', 'zone', `${this.asked.name}: quita esto`, '#ffb02e', this.asked.at.x, this.asked.at.y + 1.2, this.asked.at.z, true);
       for (const d of match.horde.drops) add(`drop${d.id}`, 'zone', boostById(d.kind).name, BOOST_COLORS[d.kind], d.x, d.y + 1.7, d.z, true);
     }
-    if (match.horde && !hud.over)
+    if (match.mode.coop && !hud.over)
       for (const p of match.people) {
         if (p === me || !p.alive) continue;
         const far = `${Math.round(Math.hypot(p.x - me.x, p.z - me.z))} m`;

@@ -68,7 +68,7 @@ export function unleash(m: Match, p: Player, def: WeaponDef, aim: Vec3): Traces 
   let hit = inCone(m, p, from, aim, c.reach, c.cone);
   if (c.kind === 'arc') {
     const first = [...hit].sort((a, b) => a.off * 20 + a.l * 0.1 - (b.off * 20 + b.l * 0.1))[0];
-    const chain = first ? hops(m, from, first.q, c.power, 6.5) : [];
+    const chain = first ? hops(m, from, first.q, c.power, 6.5, p) : [];
     if (chain.length) traces = chain.map((q) => ({ to: chestAt(q), n: null, surface: 'body' as const }));
     hit = chain.map((q) => ({ q, at: chestAt(q), l: 0, dir: aim, off: 0 }));
   }
@@ -81,7 +81,12 @@ export function unleash(m: Match, p: Player, def: WeaponDef, aim: Vec3): Traces 
   if (c.kind === 'slots') roll(m, p, def, hit, from);
   hit.forEach(({ q, at, l, dir }, n) => {
     const f = q.foe;
-    if (!f || c.kind === 'slots') return;
+    if (c.kind === 'slots') return;
+    // Against people, only when trying things out.
+    if (!f) {
+      if (c.kind === 'fire') Object.assign(q, { burn: Math.max(q.burn, c.time), harmBy: p.id });
+      return m.damage(p, q, def.damage * (c.kind === 'arc' ? 0.85 ** n : 1 - (0.4 * l) / c.reach), def.id, false, at, dir, true);
+    }
     const plan = Math.hypot(dir.x, dir.z) || 1;
     const flat = { x: dir.x / plan, y: 0, z: dir.z / plan };
     if (c.kind === 'fire') Object.assign(q, { burn: Math.max(q.burn, c.time), harmBy: p.id });
@@ -113,7 +118,7 @@ function roll(m: Match, p: Player, def: WeaponDef, hit: ReturnType<typeof inCone
   // The prize doesn't come for shooting at the sky.
   if (points && hit.length) m.brain?.earn(p, points);
   for (const { q, at, l, dir } of hit) {
-    if (times === 3 && !isBoss(q)) q.foe!.dance = Math.max(q.foe!.dance, def.crazy!.time);
+    if (times === 3 && q.foe && !isBoss(q)) q.foe.dance = Math.max(q.foe.dance, def.crazy!.time);
     m.damage(p, q, def.damage * (isBoss(q) ? Math.min(4, times) : times) * (1 - (0.6 * l) / def.crazy!.reach), def.id, false, at, dir, true);
     m.taint(p, q);
   }
@@ -157,7 +162,7 @@ export const PETARDO: ProjectileSpec = { speed: 9, gravity: 0, radius: 2, damage
 /** Off they go, up and all around, each one after somebody else while there are enough. */
 function swarm(m: Match, r: Projectile, owner: Player | null, spec: ProjectileSpec) {
   m.explode({ ...r, spec }, owner);
-  const near = m.players.filter((q) => q.foe && q.alive && gap(q, r) < 22).sort((a, b) => gap(a, r) - gap(b, r));
+  const near = m.players.filter((q) => (q.foe || (m.mode.lab && owner && m.enemies(owner, q))) && q.alive && gap(q, r) < 22).sort((a, b) => gap(a, r) - gap(b, r));
   const n = weaponById('traca').crazy!.power;
   const y = Math.min(m.world.ceilingHeight(r.x, r.z, r.y) - 0.2, r.y + 0.3);
   for (let i = 0; i < n; i++) {
@@ -180,7 +185,7 @@ export function land(m: Match, r: Projectile, owner: Player | null) {
 
 /** One step of what goes on by itself. True: it's over. */
 export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number): boolean {
-  const foes = m.players.filter((q) => q.foe && q.alive);
+  const foes = m.players.filter((q) => q.alive && (q.foe || (!!m.mode.lab && !!owner && m.enemies(owner, q))));
   /** Rewards work against anybody. */
   const rivals = () => (owner ? m.players.filter((q) => q.alive && q.down <= 0 && q.protectedFor <= 0 && m.enemies(owner, q)) : []);
   const end = () => {
@@ -207,7 +212,7 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
         const c = chestAt(q);
         const l = gap(c, g);
         if (l > R || !m.blastReaches(g, c)) continue;
-        if (isBoss(q) || isEgg(q)) q.foe!.cold = Math.max(q.foe!.cold, 0.3);
+        if (q.foe && (isBoss(q) || isEgg(q))) q.foe.cold = Math.max(q.foe.cold, 0.3);
         else {
           const [dx, dz] = [g.x - q.x, g.z - q.z];
           const flat = Math.hypot(dx, dz) || 1;
@@ -217,7 +222,7 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
           q.vz = (dz / flat) * pull + (dx / flat) * 2;
           q.vy = Math.max(-2, Math.min(3, (g.y - c.y) * 4)) + m.gravity * dt;
           q.grounded = false;
-          Object.assign(q.foe!, { toss: 0.25, tossedBy: g.owner });
+          if (q.foe) Object.assign(q.foe, { toss: 0.25, tossedBy: g.owner });
         }
         if (bite && l < 1.6) m.damage(owner, q, 14, g.weapon!, false, c, { x: 0, y: 1, z: 0 }, true);
       }
@@ -228,8 +233,9 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
       for (const q of foes) {
         const c = chestAt(q);
         if (gap(c, g) > g.spec!.radius || !m.blastReaches(g, c)) continue;
-        if (isBoss(q)) q.foe!.cold = Math.max(q.foe!.cold, 0.3);
-        else q.foe!.dance = Math.max(q.foe!.dance, 0.3);
+        if (!q.foe) continue;
+        if (isBoss(q)) q.foe.cold = Math.max(q.foe.cold, 0.3);
+        else q.foe.dance = Math.max(q.foe.dance, 0.3);
       }
       return g.left <= 0 && end();
     case 'hen': {

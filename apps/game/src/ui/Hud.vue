@@ -12,7 +12,7 @@ const props = defineProps<{ hud: Hud; options: GameOptions }>();
 const mode = computed(() => modeById(props.options.mode));
 const thumbs = weaponThumbs();
 /** On the pad, with a shop, the third weapon's button opens it. */
-const weaponKey = (i: number) => (device.pad && props.hud.horde && i > 1 ? '' : hint((['weapon1', 'weapon2', 'weapon3'] as const)[i] ?? 'weapon1'));
+const weaponKey = (i: number) => (device.pad && props.hud.sells && i > 1 ? '' : hint((['weapon1', 'weapon2', 'weapon3'] as const)[i] ?? 'weapon1'));
 const powerKey = computed(() => hint('power'));
 const useKey = computed(() => hint('use'));
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -75,7 +75,7 @@ const zoneText = computed(() => {
         <span>{{ clock(hud.time) }}</span>
         <b :style="{ background: TEAM_COLORS[other] }">{{ hud.teams[other] }}</b>
       </template>
-      <template v-else-if="mode.id === 'practice'"><b>{{ hud.score }}</b><span>bajas</span></template>
+      <template v-else-if="mode.id === 'practice'"><b>{{ hud.score }}</b><span>bajas</span><p v-if="shopKey && !hud.shop"><kbd>{{ shopKey }}</kbd> Probar armas, recompensas y no muertos</p></template>
       <template v-else>
         <b class="me">{{ hud.score }}</b><span>{{ clock(hud.time) }}</span><b>{{ hud.best }}</b>
       </template>

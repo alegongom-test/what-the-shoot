@@ -2,13 +2,18 @@ import type { Match, Player } from './match';
 import { cleanMods, MAX_MODS, modById, modsFor, weaponWith, type Locked, type ModDef } from './mods';
 import { CRATE_PRICE, CRAZY, CRAZY_PRICE } from './crazy';
 import { CRATE, POWER, powerById } from './powers';
+import { BOOSTS, type BoostKind } from './powers';
+import { FOES, type FoeKind } from './foes';
+import { LAB_FOES } from './horde';
+import { streakById } from './streaks';
 import { BUILDS } from './turrets';
 import { isWeapon, THROWABLES, weaponById, WEAPONS, type WeaponClass } from './weapons';
 
 /**
  * What points buy against the undead. Ids: `w:rifle` (`w:rifle@1`, instead of the one carried in that place;
  * without it, instead of the one in hand), `m:reddot` (for the weapon in hand), `x:crate` for what's in the crate,
- * or that of an extra, something to build or a power.
+ * or that of an extra, something to build or a power. Only where everything is free: `s:drone` (a reward),
+ * `b:sight` (what the undead drop) and `z:walker` (one of them; `z:none`: they all go).
  */
 const BY_CLASS: Record<WeaponClass, number> = { pistol: 500, smg: 900, shotgun: 1000, rifle: 1400, sniper: 1500, lmg: 2000, launcher: 2600 };
 export const EXTRAS = [
@@ -65,6 +70,17 @@ export function noSale(m: Match, p: Player, item: string): string | null {
     if (!crate) return 'No disponible';
     return Math.hypot(crate.x - p.x, crate.z - p.z) < CRATE.reach + 0.3 && Math.abs(crate.y - p.y) < 1.5 ? owned(crate.weapon) : 'Está lejos';
   }
+  if (/^[sbz]:/.test(item)) {
+    if (!m.mode.lab || m.locked.has(id)) return 'No disponible';
+    if (item.startsWith('b:')) return BOOSTS.some((b) => b.id === id) ? null : 'No disponible';
+    if (item.startsWith('s:')) {
+      const s = streakById(id);
+      return !s ? 'No disponible' : s.teams && !m.mode.teams ? 'Solo por equipos' : p.bank.length >= 3 ? 'Usa antes las que tienes' : null;
+    }
+    if (id === 'none') return m.horde?.foes ? null : 'No hay ninguno';
+    if (!FOES.some((f) => f.id === id && f.id !== 'egg')) return 'No disponible';
+    return (m.horde?.foes ?? 0) >= LAB_FOES ? 'Hay demasiados' : null;
+  }
   if (item.startsWith('w:')) {
     if (!isWeapon(id) || m.locked.has(id) || (at !== null && !p.weapons[at])) return 'No disponible';
     return owned(id);
@@ -102,6 +118,9 @@ export function noSale(m: Match, p: Player, item: string): string | null {
 export function deliver(m: Match, p: Player, item: string) {
   const { id: named, at } = split(item);
   const id = item === 'x:crate' ? m.horde!.crate!.weapon : named;
+  if (item.startsWith('s:')) return void p.bank.push(id);
+  if (item.startsWith('b:')) return void (m.horde!.boosts[id as BoostKind] = BOOSTS.find((b) => b.id === id)!.time);
+  if (item.startsWith('z:')) return void (id === 'none' ? m.brain!.dismiss() : m.brain!.summon(p, id as FoeKind));
   const { state } = m.weapon(p);
   if (item.startsWith('w:') || item === 'x:crate') {
     const w = m.fresh(p, id);
