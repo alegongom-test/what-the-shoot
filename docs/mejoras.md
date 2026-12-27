@@ -114,6 +114,7 @@ Se elige una mejora por nivel junto a las armas. Al llegar a las bajas se guarda
 | 8 bajas | Terremoto | 7 segundos: una sacudida por segundo a los rivales con los pies en el suelo |
 | 8 bajas | Bala de oro | 10 segundos: cada bala que acierta es una baja. Los jefes reciben el triple |
 | 8 bajas | Tornado | 14 segundos: persigue a los rivales, los levanta y los deja caer |
+| 8 bajas | Ojos de búho | 15 segundos: tú y tu equipo veis a los rivales a través de las paredes. Es el potenciador de No muertos, en todos los modos |
 
 En carrera de armas no hay rachas. Los bots también las consiguen, menos en nivel fácil.
 

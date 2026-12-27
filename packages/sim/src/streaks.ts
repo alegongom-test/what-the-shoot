@@ -33,6 +33,7 @@ export const STREAKS: StreakDef[] = [
   { id: 'quake', level: 8, name: 'Terremoto', description: 'Una sacudida cada segundo para todo rival que tenga los pies en el suelo. En el aire no se nota.', time: 7 },
   { id: 'gold', level: 8, name: 'Bala de oro', description: 'Cada bala que acierta acaba con quien sea. Los jefes reciben el triple.', time: 10 },
   { id: 'tornado', level: 8, name: 'Tornado', description: 'Persigue a los rivales, los levanta por los aires y los deja caer.', time: 14 },
+  { id: 'owl', level: 8, name: 'Ojos de búho', description: 'Tú y los tuyos veis a los rivales a través de las paredes, estén donde estén.', time: 15 },
 ];
 const BY_ID = new Map(STREAKS.map((s) => [s.id, s]));
 export const streakById = (id: string) => BY_ID.get(id);

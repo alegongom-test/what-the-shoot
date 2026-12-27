@@ -1254,10 +1254,10 @@ export class Game {
     const by = this.match.player(e.player);
     if (!s || !by) return;
     const own = by === this.me;
-    if (!own && !['storm', 'chaos', 'moon', 'drone', 'quake', 'tornado', 'mines'].includes(s.id)) return;
-    const friend = own || (!!by.team && by.team === this.me.team);
+    if (!own && !['storm', 'chaos', 'moon', 'drone', 'quake', 'tornado', 'mines', 'owl'].includes(s.id)) return;
+    const friend = own || !!this.match.mode.coop || (!!by.team && by.team === this.me.team);
     this.sound.power(friend);
-    this.notice(s.name, own ? s.description : friend ? `De ${by.name}` : s.id === 'storm' ? `De ${by.name}: ¡ponte a cubierto!` : s.id === 'quake' ? `De ${by.name}: ¡salta!` : s.id === 'mines' ? `De ${by.name}: mira dónde pisas` : `De ${by.name}`, 2600);
+    this.notice(s.name, own ? s.description : friend ? `De ${by.name}` : s.id === 'storm' ? `De ${by.name}: ¡ponte a cubierto!` : s.id === 'quake' ? `De ${by.name}: ¡salta!` : s.id === 'mines' ? `De ${by.name}: mira dónde pisas` : s.id === 'owl' ? `De ${by.name}: te ven a través de las paredes` : `De ${by.name}`, 2600);
   }
 
   private kick([up, side]: [number, number]) {
@@ -1891,7 +1891,7 @@ export class Game {
     const add = (id: string, left: number, bad = false, text = streakById(id)?.name ?? id) => left > 0 && list.push({ id, text, left: Math.ceil(left), bad });
     if (me.ammo) add(me.ammo, me.ammoFor);
     if (match.horde) for (const b of BOOSTS) add(b.id, match.horde.boosts[b.id], false, b.name);
-    add('pulse', me.pulse);
+    add('pulse', me.pulse, false, 'Visión');
     if (me.perk) add(me.perk, me.perkFor);
     for (const g of match.gadgets) if (g.owner === me.id && !this.online && (g.kind === 'drone' || g.kind === 'tornado')) add(g.kind, g.left);
     for (const k of ['storm', 'chaos', 'moon', 'quake'] as const) {

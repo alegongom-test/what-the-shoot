@@ -1602,6 +1602,9 @@ export class Match {
         break;
       case 'drone':
         this.gadgets.push({ id: this.nextProjectile++, kind: 'drone', owner: p.id, x: p.x, y: p.y + 1.2, z: p.z, yaw: p.yaw, health: DRONE.health, left: s.time, wait: 0.8, think: 0, target: null, path: [] });
+      case 'owl':
+        for (const q of this.players) if (q === p || (q.alive && !q.foe && !q.decoyOf && !this.enemies(p, q))) q.pulse = Math.max(q.pulse, s.time);
+        break;
         break;
       case 'decoys':
         for (const d of this.players) if (d.decoyOf === p.id) d.lasts = 0;
