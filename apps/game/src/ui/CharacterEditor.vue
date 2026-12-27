@@ -8,6 +8,7 @@ import { character, settings } from '../settings';
 import CharacterPreview from './CharacterPreview.vue';
 import Choice from './Choice.vue';
 import ColorField from './ColorField.vue';
+import SkinSlots from './SkinSlots.vue';
 import { contrasted, swatch } from './thumbs';
 
 defineEmits<{ close: [] }>();
@@ -112,6 +113,7 @@ const active = (p: PieceId) => selected.value === p || (both.value && twinOf(p) 
     </div>
 
     <div class="panel">
+      <SkinSlots />
       <section>
         <h3>Conjuntos</h3>
         <div class="row">

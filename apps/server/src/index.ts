@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
@@ -5,10 +6,13 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
+import { getRequestListener } from '@hono/node-server';
+import { accountsFor } from './accounts';
 import { attachOnline } from './online';
 
 /** The whole game on one port: its files (dist/), the map editor and the online matches. */
 const ROOT = fileURLToPath(new URL('../dist', import.meta.url));
+if (existsSync('.env')) process.loadEnvFile('.env');
 const PORT = Number(process.env.PORT) || 4173;
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp',
@@ -17,8 +21,13 @@ const TYPES: Record<string, string> = {
 const zip = promisify(gzip);
 const zipped = new Map<string, { at: number; body: Buffer }>();
 
+// With a database, the accounts are served from here too: everything on one machine.
+const api = process.env.MONGODB_URI ? (await import('@wts/api')).createApi() : null;
+const answer = api && getRequestListener(api.fetch);
+
 const http = createServer(async (req, res) => {
   try {
+    if (answer && /^\/api(\/|$|\?)/.test(req.url ?? '')) return void (await answer(req, res));
     if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end();
     const url = new URL((req.url ?? '/').replace(/^\/+/, '/'), 'http://x');
     let file = normalize(join(ROOT, decodeURIComponent(url.pathname)));
@@ -51,7 +60,7 @@ const http = createServer(async (req, res) => {
     res.end();
   }
 });
-attachOnline(http);
+attachOnline(http, undefined, accountsFor(process.env, api?.fetch));
 http.on('error', (e: NodeJS.ErrnoException) => {
   console.error(e.code === 'EADDRINUSE' ? `El puerto ${PORT} está ocupado. Elige otro con la variable PORT.` : e);
   process.exit(1);

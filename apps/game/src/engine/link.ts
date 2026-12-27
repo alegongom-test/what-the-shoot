@@ -2,6 +2,7 @@ import { BUILTIN_MAPS, loadMap } from '@wts/maps';
 import { PROTOCOL, SOCKET_PATH, type ClientMessage, type MatchStart, type RoomInfo, type RoomSetup, type RosterEntry, type ServerMessage, type Snapshot, type Waiter } from '@wts/net';
 import { cleanRules, modeById } from '@wts/sim';
 import { reactive } from 'vue';
+import { ticket } from '../account';
 import { character, settings } from '../settings';
 
 /** What a match on screen does with what arrives. */
@@ -59,7 +60,11 @@ export class Link {
       s.error = '';
       const ws = (this.ws = new WebSocket(address()));
       const slow = setTimeout(() => ws.close(), 8000);
-      ws.onopen = () => this.send({ t: 'hello', v: PROTOCOL, name: settings.playerName, skin: JSON.parse(JSON.stringify(character.skin)) });
+      ws.onopen = () =>
+        this.introduce().catch((e: Error) => {
+          s.error = e.message;
+          ws.close();
+        });
       ws.onmessage = (e) => {
         const m = JSON.parse(e.data as string) as ServerMessage;
         if (m.t === 'welcome') {
@@ -180,20 +185,32 @@ export class Link {
     Object.assign(this.state, { code: '', host: '', people: [], nextAt: 0, wait: null });
   }
 
-  /** Name and clothes may have changed since the last time. */
-  private introduce() {
-    this.send({ t: 'hello', v: PROTOCOL, name: settings.playerName, skin: JSON.parse(JSON.stringify(character.skin)) });
+  /** Who one is. Name and clothes may have changed since the last time. */
+  private async introduce() {
+    const pass = await ticket();
+    this.send({ t: 'hello', v: PROTOCOL, name: settings.playerName.trim() || 'Yo', skin: JSON.parse(JSON.stringify(character.skin)), ...(pass ? { ticket: pass } : {}) });
+  }
+  private async meet() {
+    try {
+      await this.introduce();
+    } catch (e) {
+      this.state.error = (e as Error).message;
+      throw e;
+    }
+  }
+  close() {
+    this.ws?.close();
   }
   async create() {
     await this.connect();
     this.state.error = '';
-    this.introduce();
+    await this.meet();
     this.send({ t: 'create', ...chosen() });
   }
   async join(code: string) {
     await this.connect();
     this.state.error = '';
-    this.introduce();
+    await this.meet();
     this.send({ t: 'join', code });
   }
   /** Another match for the same people. */

@@ -1,11 +1,11 @@
 import { listLevels } from '@wts/core';
-import type { GameMap, Team } from '@wts/maps';
+import { BUILTIN_MAPS, type GameMap, type Team } from '@wts/maps';
 import { botProfiles, OnlineMatch, type MatchStart, type RosterEntry } from '@wts/net';
 import {
   autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, HordeView, isTouch, Lighting, MapView, Pickups, QUALITY, REACH, roomFor, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality,
 } from '@wts/render';
 import {
-  aimedThing, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeOf, forwardOf, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type RuleChanges, type Vec3, describeRules,
+  aimedThing, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeOf, forwardOf, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally,
 } from '@wts/sim';
 import { ACESFilmicToneMapping, Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { reactive } from 'vue';
@@ -34,6 +34,8 @@ export interface GameOptions {
   rules?: RuleChanges;
   /** A match played on the server. */
   online?: { link: Link; start: MatchStart };
+  /** How it went, when it ends or is left. Online it's the server that counts. */
+  onResult?: (r: MatchResult) => void;
 }
 
 export interface FeedLine {
@@ -262,6 +264,8 @@ export class Game {
   private nextId = 1;
   private observer: ResizeObserver;
   private stopped = false;
+  /** Only against bots. */
+  private tally: Tally | null = null;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -291,6 +295,11 @@ export class Game {
         this.match.add({ id, name, bot: dummies ? 'dummy' : opts.level, loadout, team: teams ? (i < opts.allies ? 'a' : 'b') : undefined });
         this.skins.set(id, skin);
       }
+    }
+
+    if (!online && opts.onResult) {
+      this.tally = new Tally(this.match, { id: BUILTIN_MAPS.some((m) => m.id === opts.map.id) ? opts.map.id : 'custom', name: opts.map.name.slice(0, 60) });
+      this.tally.enter(me.id);
     }
 
     // Graphics.
@@ -616,7 +625,15 @@ export class Game {
     if (this.online) this.opts.online!.link.send({ t: 'loadout', loadout: { ...l } });
   }
 
+  /** Once: at the end, or on leaving before it. */
+  private report(left: boolean) {
+    const r = this.tally?.result(this.me.id, 1, left);
+    this.tally = null;
+    if (r && (!left || r.seconds >= 20)) this.opts.onResult!(r);
+  }
+
   dispose() {
+    if (!this.stopped) this.report(true);
     this.stopped = true;
     this.off.abort();
     onDevice(null);
@@ -781,6 +798,7 @@ export class Game {
 
   private handle(events: GameEvent[]) {
     const { hud, effects, sound, me } = this;
+    this.tally?.feed(events);
     // Until the hunt starts, whoever seeks neither sees nor hears.
     const deaf = this.match.hunt?.phase === 'choose' && isHunter(me);
     const [cells, pieces]: [number[], number[]] = [[], []];
@@ -1131,6 +1149,7 @@ export class Game {
           const w = this.match.winners();
           hud.won = w.length ? w.includes(me.id) : null;
           hud.over = true;
+          this.report(false);
           hud.shop = hud.talk = false;
           sound.fanfare(hud.won !== false && !hud.horde);
           this.controls.release();

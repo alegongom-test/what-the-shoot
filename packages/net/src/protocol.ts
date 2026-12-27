@@ -8,7 +8,7 @@ import { z } from 'zod';
  * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
  * through the schemas below, inputs through `readInput`.
  */
-export const PROTOCOL = 10;
+export const PROTOCOL = 11;
 /** Steps of the simulation between snapshots: 30 per second. */
 export const SNAPSHOT_EVERY = 2;
 /** Path of the WebSocket on the server. */
@@ -48,7 +48,7 @@ export const LoadoutMsg = z.object({
 const Name = z.string().transform((s) => s.replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 16) || 'Jugador');
 
 export const ClientMessage = z.discriminatedUnion('t', [
-  z.object({ t: z.literal('hello'), v: z.number(), name: Name, skin: CharacterSkin }),
+  z.object({ t: z.literal('hello'), v: z.number(), name: Name, skin: CharacterSkin, /** Says who it is, from the accounts service. */ ticket: z.string().max(800).optional() }),
   z.object({ t: z.literal('rooms') }),
   z.object({ t: z.literal('create'), setup: RoomSetup, map: z.unknown().optional() }),
   z.object({ t: z.literal('join'), code: z.string().max(12) }),

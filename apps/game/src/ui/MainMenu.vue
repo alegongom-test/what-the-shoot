@@ -3,7 +3,9 @@ import { isTouch } from '@wts/render';
 import { listMaps, loadMap, type MapInfo } from '@wts/maps';
 import { modeById, MODES, rulesFor } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { account, ACCOUNTS, mayPlayOnline } from '../account';
 import { character, settings } from '../settings';
+import AccountPanel from './AccountPanel.vue';
 import Arsenal from './Arsenal.vue';
 import BotsPicker from './BotsPicker.vue';
 import CharacterPreview from './CharacterPreview.vue';
@@ -18,6 +20,7 @@ defineEmits<{ play: []; character: [] }>();
 const maps = shallowRef<MapInfo[]>([]);
 const showSettings = ref(false);
 const showOnline = ref(false);
+const showAccount = ref(false);
 const wide = ref(innerWidth > 1080);
 const mode = computed(() => modeById(settings.mode));
 const map = computed(() => maps.value.find((m) => m.id === settings.map) ?? maps.value[0]);
@@ -53,6 +56,8 @@ onBeforeUnmount(() => {
     <header>
       <h1>What the Shoot</h1>
       <nav>
+        <button v-if="account.status === 'in'" @click="showAccount = true">Cuenta</button>
+        <button v-else-if="ACCOUNTS" @click="account.guest = false">Iniciar sesión</button>
         <button @click="$emit('character')">Personaje</button>
         <a class="button" href="editor/" target="wts-editor">Editor de mapas</a>
         <button @click="showSettings = true">Ajustes</button>
@@ -93,14 +98,15 @@ onBeforeUnmount(() => {
 
       <aside v-if="wide">
         <CharacterPreview :skin="character.skin" :weapon="settings.primary" :mods="settings.mods[settings.primary]" />
-        <input v-model="settings.playerName" maxlength="16" aria-label="Tu nombre" placeholder="Tu nombre" />
+        <b v-if="account.status === 'in'" class="who">{{ account.profile!.name }}</b>
+        <input v-else v-model="settings.playerName" maxlength="16" aria-label="Tu nombre" placeholder="Tu nombre" />
       </aside>
     </main>
 
     <footer>
-      <p><b>{{ mode.name }}</b> en {{ map?.name }}</p>
+      <p><b>{{ mode.name }}</b> en {{ map?.name }}<small v-if="!mayPlayOnline()">Sin iniciar sesión solo puedes jugar contra bots.</small></p>
       <div class="go">
-        <button class="net" @click="showOnline = true">Jugar online</button>
+        <button v-if="mayPlayOnline()" class="net" @click="showOnline = true">Jugar online</button>
         <button class="primary play" @click="$emit('play')">Jugar</button>
       </div>
     </footer>
@@ -109,6 +115,12 @@ onBeforeUnmount(() => {
       <div class="sheet" data-pad-scope role="dialog" aria-label="Ajustes">
         <div class="top"><h2>Ajustes</h2><button data-pad-back @click="showSettings = false">Cerrar</button></div>
         <SettingsPanel />
+      </div>
+    </div>
+    <div v-if="showAccount && account.status === 'in'" class="veil" @click.self="showAccount = false" @keydown.esc="showAccount = false">
+      <div class="sheet big" data-pad-scope role="dialog" aria-label="Cuenta">
+        <div class="top"><h2>{{ account.profile!.name }}</h2><button data-pad-back @click="showAccount = false">Cerrar</button></div>
+        <AccountPanel @out="showAccount = false" />
       </div>
     </div>
     <div v-if="showOnline" class="veil" @click.self="showOnline = false" @keydown.esc="showOnline = false">
@@ -181,7 +193,8 @@ aside {
   width: min(34vw, 520px);
   position: relative;
 }
-aside input {
+aside input,
+.who {
   position: absolute;
   bottom: 16px;
   left: 50%;
@@ -230,6 +243,13 @@ footer {
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 20px 24px 26px;
+}
+.sheet.big {
+  width: min(780px, 94vw);
+}
+footer small {
+  display: block;
+  color: var(--dim);
 }
 .top {
   display: flex;

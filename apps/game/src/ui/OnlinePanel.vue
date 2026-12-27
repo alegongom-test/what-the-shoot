@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { describeRules, modeById } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { account } from '../account';
 import { link } from '../engine/link';
 import { settings } from '../settings';
 import Choice from './Choice.vue';
@@ -26,7 +27,7 @@ onBeforeUnmount(() => clearInterval(timer));
 
 <template>
   <div class="online">
-    <label class="name">Tu nombre<input v-model="settings.playerName" maxlength="16" /></label>
+    <label v-if="account.status !== 'in'" class="name">Tu nombre<input v-model="settings.playerName" maxlength="16" /></label>
     <p v-if="s.error" class="error" role="alert">{{ s.error }} <button v-if="s.status === 'off'" @click="attempt(link.connect())">Reintentar</button></p>
     <p v-else-if="s.status !== 'on'" class="dim" role="status">Conectando…</p>
 

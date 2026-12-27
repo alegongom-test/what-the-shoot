@@ -6,6 +6,8 @@ export const EDITOR_PORT = 5181;
 export default defineConfig({
   // Relative URLs: the build works from any folder of any static server.
   base: './',
+  // One .env for everything, at the root of the project.
+  envDir: '../..',
   plugins: [vue()],
   server: {
     port: 5180,

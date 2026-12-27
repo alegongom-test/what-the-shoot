@@ -13,12 +13,17 @@ npm run dev
 
 | Orden | Qué hace |
 | --- | --- |
-| `npm run dev` | Arranca el juego, el editor y las partidas en línea |
+| `npm run dev` | Arranca el juego, el editor, las cuentas y las partidas en línea |
 | `npm run build` | Genera `dist/` (juego y editor) y `dist-server/` (servidor) |
+| `npm run build:vercel` | Genera `.vercel/output/`: el juego, el editor y las cuentas |
 | `npm start` | Sirve lo construido, con partidas en línea, en el puerto 4173 (otro con la variable `PORT`) |
 | `npm test` | Pruebas de todos los paquetes |
 | `npm run typecheck` | Comprobación de tipos |
 | `npx vite tools/gallery` | Galería de modelos para desarrollo |
+
+## Cuentas
+
+Para jugar con otras personas hay que iniciar sesión; sin cuenta se juega contra bots. Cada cuenta guarda tres personajes, estadísticas, partidas y medallas. Cómo funciona y cómo se publica: [docs/cuentas.md](docs/cuentas.md).
 
 ## Jugar en línea
 
@@ -104,6 +109,7 @@ Al crear una partida se puede cambiar la munición máxima, las granadas, la vid
 ```
 apps/game        El juego: menú, partida, HUD, editor de personaje, controles
 apps/editor      El editor de mapas, una aplicación aparte
+apps/api         Las cuentas, las estadísticas y las clasificaciones
 apps/server      El servidor: ficheros del juego y partidas en línea
 packages/core            Plano: paredes, salas, plantas, catálogo de objetos
 packages/three-builder   Del plano a geometría 3D

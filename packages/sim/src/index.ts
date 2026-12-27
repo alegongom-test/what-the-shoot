@@ -26,4 +26,5 @@ export * from './props';
 export * from './seek';
 export * from './bot';
 export * from './chat';
+export * from './tally';
 export * from './rng';

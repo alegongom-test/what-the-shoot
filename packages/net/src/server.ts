@@ -1,6 +1,6 @@
 import { BUILTIN_MAPS, GameMap, type Team } from '@wts/maps';
 import type { CharacterSkin } from '@wts/render/skin';
-import { checkMap, describeRules, heard, hidersFit, isHunter, Match, modeById, packLift, prepareMap, TICK, type GameEvent, type Loadout, type PreparedMap } from '@wts/sim';
+import { checkMap, describeRules, heard, hidersFit, isHunter, Match, modeById, packLift, prepareMap, Tally, TICK, type GameEvent, type Loadout, type MatchResult, type PreparedMap } from '@wts/sim';
 import { botProfiles } from './profiles';
 import {
   ClientMessage, packFoe, packGadget, packOwn, packPlayer, packProjectile, PROTOCOL, readInput, secretRow, SNAPSHOT_EVERY, tidy, type MatchStart, type RoomSetup, type RosterEntry, type ServerMessage,
@@ -16,9 +16,20 @@ const WAIT = 20;
 /** Biggest side of a map sent by a player, and how much it may contain. */
 const LIMITS = { side: 120, items: 1500 };
 
+/** How a match went for somebody with an account. The id is of that match and person: sent twice, it's the same one. */
+export interface Outcome {
+  user: string;
+  name: string;
+  report: { id: string; at: number; result: MatchResult };
+}
+/** Matches shorter than this don't count, seconds. */
+const LEAST = 20;
+
 interface Member {
   id: string;
   name: string;
+  /** Its account, if it has one. */
+  user: string | null;
   skin: CharacterSkin;
   joined: boolean;
   /** Before the match: walking around the map. */
@@ -55,6 +66,10 @@ export class Room {
   private map!: GameMap;
   /** Hide and seek: who has already been the first to seek. It starts over once everybody has. */
   private been = new Set<string>();
+  private tally!: Tally;
+  /** Accounts whose result of this match has already been given. */
+  private told = new Set<string>();
+  private serial = '';
 
   /** The most who may play at once, bots included: as many as the map holds. */
   get max() {
@@ -71,6 +86,7 @@ export class Room {
     public setup: RoomSetup,
     private source: GameMap,
     private locked: readonly string[] = [],
+    private onOutcomes: (list: Outcome[]) => void = () => {},
   ) {
     this.begin();
   }
@@ -83,6 +99,9 @@ export class Room {
     this.map = prepared.map;
     this.seed = Math.floor(Math.random() * 2 ** 31);
     this.match = new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, rules: this.setup.rules, been: this.been });
+    this.tally = new Tally(this.match, { id: this.setup.map || 'custom', name: this.map.name.slice(0, 60) });
+    this.told.clear();
+    this.serial = `${Date.now().toString(36)}-${this.code}-${this.seed.toString(36)}`;
     this.hall = this.walkable(prepared);
     this.bots.clear();
     this.panes.clear();
@@ -179,6 +198,7 @@ export class Room {
   exit(id: string) {
     const m = this.members.get(id);
     if (!m) return;
+    if (m.joined && !this.match.over) this.report([m], true);
     this.members.delete(id);
     if (m.joined || m.strolls) this.drop(id, m.name, true);
     if (this.host === id) {
@@ -214,7 +234,20 @@ export class Room {
     m.joined = true;
     const p = this.match.add({ id: m.id, name: m.name, team: m.team ?? undefined, loadout: m.loadout });
     p.queue = [];
+    this.tally.enter(m.id);
     this.tell({ t: 'join', p: this.entry(m) });
+  }
+  /** Gives the results of these people. Two windows of the same account count as one. */
+  private report(list: Member[], left = false) {
+    const people = [...this.members.values()].filter((m) => m.joined).length;
+    const out: Outcome[] = [];
+    for (const m of list) {
+      const result = m.user && !this.told.has(m.user) ? this.tally.result(m.id, people, left) : null;
+      if (!m.user || !result || result.seconds < LEAST) continue;
+      this.told.add(m.user);
+      out.push({ user: m.user, name: m.name, report: { id: `${this.serial}-${m.id}`, at: Date.now(), result } });
+    }
+    if (out.length) this.onOutcomes(out);
   }
   switchTeam(m: Member) {
     if (this.waiting && m.team && !this.setup.coop) {
@@ -323,6 +356,7 @@ export class Room {
     if (++this.ticks % SNAPSHOT_EVERY === 0 || match.over) this.snapshot();
     if (match.over) {
       this.restartIn = BREAK;
+      this.report([...this.members.values()].filter((m) => m.joined));
       this.tell({ t: 'over', next: BREAK });
     }
   }
@@ -330,6 +364,7 @@ export class Room {
   private snapshot() {
     const match = this.live;
     const all = match.drain();
+    if (!this.waiting) this.tally.feed(all);
     this.pass(all);
     const events = all.filter((e) => e.type !== 'say');
     for (const e of events) if (e.type === 'glass') this.panes.add(e.id);
@@ -368,7 +403,16 @@ export class Lobby {
   readonly rooms = new Map<string, Room>();
   private nextId = 1;
 
-  constructor(private opts: { locked?: readonly string[] } = {}) {}
+  constructor(
+    private opts: {
+      locked?: readonly string[];
+      /** Reads a pass of the accounts service. */
+      who?: (ticket: string) => { user: string; name: string } | null;
+      /** Nobody plays without an account. */
+      members?: boolean;
+      onOutcomes?: (list: Outcome[]) => void;
+    } = {},
+  ) {}
 
   private code(): string {
     for (;;) {
@@ -422,8 +466,12 @@ export class Lobby {
     const handle = (m: ReturnType<typeof ClientMessage.parse>) => {
       if (m.t === 'hello') {
         if (m.v !== PROTOCOL) return error('El juego y el servidor son de versiones distintas: recarga la página.', true);
-        if (me) Object.assign(me, { name: m.name, skin: m.skin });
-        else me = { id, name: m.name, skin: m.skin, joined: false, ready: false, strolls: false, team: null, loadout: { primary: 'rifle', secondary: 'pistol' }, send: sendText, expel };
+        const who = (m.ticket && this.opts.who?.(m.ticket)) || null;
+        if (this.opts.members && !who && !me?.user) return error('Para jugar en línea tienes que iniciar sesión.', true);
+        // With an account, its name: nobody passes for somebody else.
+        const name = who?.name ?? (me?.user ? me.name : m.name);
+        if (me) Object.assign(me, { name, skin: m.skin, user: who?.user ?? me.user });
+        else me = { id, name, user: who?.user ?? null, skin: m.skin, joined: false, ready: false, strolls: false, team: null, loadout: { primary: 'rifle', secondary: 'pistol' }, send: sendText, expel };
         return send({ t: 'welcome', id });
       }
       if (m.t === 'ping') return send({ t: 'pong', c: m.c });
@@ -447,7 +495,7 @@ export class Lobby {
           if (m.t === 'next' && room!.members.size > fits) return error(`Ahí caben ${fits} personas y sois ${room!.members.size}.`);
           if (m.t === 'next') return room!.restart(m.setup, map);
           leave();
-          room = new Room(this.code(), m.setup, map, this.opts.locked);
+          room = new Room(this.code(), m.setup, map, this.opts.locked, this.opts.onOutcomes);
           this.rooms.set(room.code, room);
           return room.enter(me);
         }

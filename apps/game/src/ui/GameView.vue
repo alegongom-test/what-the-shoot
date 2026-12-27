@@ -2,9 +2,11 @@
 import { describeRules, modeById } from '@wts/sim';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { Game, type GameOptions } from '../engine/Game';
+import { account, keepMatch, latest } from '../account';
 import { loadout, settings } from '../settings';
 import { keysOf, type Action } from '../engine/bindings';
 import { device, hint as press, padHint } from '../engine/device';
+import { num } from './figures';
 import Arsenal from './Arsenal.vue';
 import ChatPanel from './ChatPanel.vue';
 import Hud from './Hud.vue';
@@ -46,6 +48,18 @@ const ready = computed(() => !!wait.value?.people.find((p) => p.id === props.opt
 const mode = computed(() => modeById(props.options.mode));
 const rules = computed(() => describeRules(props.options.rules, mode.value));
 const hud = computed(() => game.value?.hud);
+/** Among the five that aren't erased. */
+const keeping = ref('');
+async function keep() {
+  const m = latest.match!;
+  try {
+    await keepMatch(m.id, !m.saved);
+    m.saved = !m.saved;
+    keeping.value = '';
+  } catch (e) {
+    keeping.value = (e as Error).message;
+  }
+}
 const free = computed(() => mode.value.loadout === 'free');
 
 onMounted(async () => {
@@ -111,8 +125,17 @@ watch(loadout, (l, was) => free.value && JSON.stringify(l) !== JSON.stringify(wa
       <ShopPanel v-if="hud.shop && hud.alive && !hud.paused && !hud.over" :game="game" />
       <RespawnPanel v-if="started && !wait && !hud.alive && !hud.paused && !hud.over" :game="game" :free="free && !mode.hide" />
       <Scoreboard v-if="hud.over" class="end" data-pad-scope :hud="hud" :mode="mode">
+        <p v-if="!options.online && latest.state !== 'none'" class="dim" role="status">
+          <template v-if="latest.state === 'sending'">Guardando la partida…</template>
+          <template v-else-if="latest.state === 'waiting'">Sin conexión: la partida se guardará en tu cuenta cuando vuelva.</template>
+          <template v-else-if="latest.match!.odd.length">Esta partida no cuenta: tiene cifras imposibles.</template>
+          <b v-else class="xp">+{{ num(latest.match!.worth) }} de experiencia</b>
+          {{ keeping }}
+        </p>
+        <p v-else-if="options.online && account.status === 'in' && mode.id !== 'practice'" class="dim">La partida queda en «Cuenta», en tus partidas en línea.</p>
         <div class="buttons">
           <button v-if="!options.online" class="primary" @click="emit('again')">Otra partida</button>
+          <button v-if="!options.online && latest.match" :aria-pressed="latest.match.saved" @click="keep">{{ latest.match.saved ? 'Partida guardada ✓' : 'Guardar esta partida' }}</button>
           <button v-if="settings.chat" @click="game.say('well')">Decir «¡Bien jugado!»</button>
           <button @click="emit('leave')">Menú</button>
         </div>
@@ -172,6 +195,9 @@ canvas {
   text-align: center;
   pointer-events: none;
   text-shadow: 0 1px 4px rgb(0 0 0 / 0.9);
+}
+.xp {
+  color: var(--accent);
 }
 .waiting .dim {
   color: #dfe5ea;

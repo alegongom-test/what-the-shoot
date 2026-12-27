@@ -37,7 +37,7 @@
 
 ## Límites conocidos
 
-- Las salas viven en la memoria de un solo proceso: al reiniciarlo se pierden. No hay cuentas ni clasificación.
+- Las salas viven en la memoria de un solo proceso: al reiniciarlo se pierden. Las cuentas y las partidas jugadas están en MongoDB: [cuentas.md](cuentas.md).
 - La red se ha probado con retardos simulados de hasta 100 ms y con varios navegadores en el mismo ordenador, no entre equipos por Internet.
 - El servidor evita correr de más o inventarse impactos, pero no detecta programas que apunten solos.
 - El navegador se queda algunas combinaciones, como Ctrl+W: por eso agacharse no está en Ctrl de serie.
