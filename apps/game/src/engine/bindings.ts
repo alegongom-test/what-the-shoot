@@ -25,6 +25,7 @@ export const ACTIONS = {
   prev: 'Arma anterior',
   scoreboard: 'Marcador',
   chat: 'Mensajes rápidos',
+  roster: 'Lista de jugadores',
 } as const;
 export type Action = keyof typeof ACTIONS;
 export type Bindings = Record<Action, [string, string]>;
@@ -52,6 +53,7 @@ export const DEFAULT_KEYS: Bindings = {
   prev: ['WheelUp', ''],
   scoreboard: ['Tab', ''],
   chat: ['KeyT', ''],
+  roster: ['KeyL', ''],
 };
 const actions = Object.keys(ACTIONS) as Action[];
 

@@ -50,6 +50,7 @@ const zoneText = computed(() => {
       <template v-if="hud.ads < 0.5 && !hiding"><i v-for="a in [0, 90, 180, 270]" :key="a" :style="{ transform: `rotate(${a}deg) translateY(${-hud.spread - 4}px)` }" /></template>
       <b v-if="hud.ads < 0.5 || hud.ads > 0.85" />
     </div>
+    <div v-else-if="hud.watch?.inside && !hud.over" class="cross"><b /></div>
     <div v-if="hud.lock" class="lock">Objetivo fijado</div>
     <svg v-if="hud.hits" :key="hud.hits" class="hitmark" :class="{ head: hud.hitHead, kill: hud.hitKill }" viewBox="-20 -20 40 40"><path d="M-14-14-6-6M14-14 6-6M-14 14-6 6M14 14 6 6" /></svg>
     <div v-if="hud.blocks" :key="`b${hud.blocks}`" class="block">Protegido</div>

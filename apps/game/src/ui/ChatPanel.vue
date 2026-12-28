@@ -2,19 +2,23 @@
 import { PHRASES } from '@wts/sim';
 import type { Hud } from '../engine/Game';
 import { device, hint, padHint } from '../engine/device';
+import { settings } from '../settings';
+import PlayerList from './PlayerList.vue';
 
-/** Quick messages: what has just been said and, when asked for, the list to choose from. */
+/** The corner: the list of players and the quick messages, what has just been said and, when asked for, the list to choose from. */
 defineProps<{ hud: Hud }>();
-const emit = defineEmits<{ say: [phrase: string] }>();
+const emit = defineEmits<{ say: [phrase: string]; roster: [] }>();
 </script>
 
 <template>
   <div class="chat" :class="{ horde: hud.horde || hud.hunt }">
-    <TransitionGroup name="said" tag="ul" class="says" role="log" aria-label="Mensajes">
+    <PlayerList v-if="settings.roster && !hud.talk && !hud.board && !hud.over && !hud.shop && !hud.calm && (hud.alive || hud.horde) && !(hud.hunt?.hunter && hud.hunt.phase === 'choose')" :hud="hud" />
+    <TransitionGroup v-if="settings.chat" name="said" tag="ul" class="says" role="log" aria-label="Mensajes">
       <li v-for="s in hud.says" :key="s.id"><b :style="{ color: `color-mix(in srgb, ${s.color} 65%, #fff)` }">{{ s.name }}</b> {{ s.text }}</li>
     </TransitionGroup>
     <div v-if="hud.talk" class="list" role="group" aria-label="Mensajes rápidos">
       <button v-for="(p, i) in PHRASES" :key="p.id" :class="{ on: device.pad && i === hud.talkAt }" @click="emit('say', p.id)"><kbd v-if="hint('chat') && !device.pad">{{ (i + 1) % 10 }}</kbd>{{ p.text }}</button>
+      <button :class="{ on: device.pad && hud.talkAt === PHRASES.length }" @click="emit('roster')"><kbd v-if="hint('roster') && !device.pad">{{ hint('roster') }}</kbd>{{ settings.roster ? 'Ocultar' : 'Mostrar' }} la lista de jugadores</button>
       <p v-if="device.pad">Cruceta para elegir · {{ device.standard ? { xbox: 'A', playstation: '✕' }[device.brand] : padHint('jump') }} para enviar</p>
     </div>
   </div>
@@ -37,7 +41,7 @@ const emit = defineEmits<{ say: [phrase: string] }>();
 .chat.horde {
   top: 104px;
 }
-ul {
+.says {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -45,14 +49,14 @@ ul {
   gap: 4px;
   justify-items: start;
 }
-li {
+.says li {
   padding: 3px 10px;
   border-radius: 7px;
   background: rgb(18 23 28 / 0.72);
   font-size: 14px;
   line-height: 1.3;
 }
-b {
+.says b {
   margin-right: 3px;
 }
 .said-enter-active,
@@ -111,11 +115,11 @@ kbd {
     width: 30vw;
     gap: 6px;
   }
-  li {
+  .says li {
     padding: 2px 8px;
     font-size: 12px;
   }
-  li:nth-last-child(n + 4) {
+  .says li:nth-last-child(n + 4) {
     display: none;
   }
   .list {
