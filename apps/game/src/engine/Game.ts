@@ -16,6 +16,7 @@ import { device, hint, leavePad, onDevice, rumble, usePad } from './device';
 import { currentPad } from './gamepad';
 import type { Link } from './link';
 import { PadInput } from './padInput';
+import { pick, Spectator, watchable, type Shot } from './spectator';
 
 export interface GameOptions {
   map: GameMap;
@@ -80,6 +81,10 @@ export interface Row {
   deaths: number;
   assists: number;
   me: boolean;
+  color: string;
+  alive: boolean;
+  /** Seconds it has left on the ground, waiting for help. */
+  down: number;
 }
 
 const newHud = () => ({
@@ -102,6 +107,8 @@ const newHud = () => ({
   /** Can't be hurt yet. */
   shielded: false,
   killedBy: '',
+  /** Out until the next round: who's being watched, whether through their eyes, and how many there are to choose from. */
+  watch: null as null | { id: string; name: string; first: boolean; inside: boolean; many: boolean },
   mag: 0,
   reserve: 0 as number | null,
   weapon: '',
@@ -277,6 +284,11 @@ export class Game {
   private sunlit = 1;
   private death = { at: new Vector3(), yaw: 0, t: 0, killer: null as Player | null };
   private deaf = false;
+  /** Whom one watches after falling, and what was held a moment ago. */
+  private watch = { id: '', first: false, turn: { x: 0, y: 0 }, held: { fire: true, jump: true, side: 0 } };
+  private spectator = new Spectator();
+  /** Whose sleeves the hands on screen wear. */
+  private sleeves = '';
   private readonly floors: string[];
   private puffs = 0;
   private hums = 0;
@@ -616,13 +628,26 @@ export class Game {
     hud.talk = !hud.talk && this.playing && settings.chat;
     hud.talkAt = 0;
   }
+  /** The list of players, in the corner. */
+  toggleRoster() {
+    this.hud.talk = false;
+    settings.roster = !settings.roster;
+  }
   /** What the keys and the pad ask about the list. */
   private runTalk() {
     const { hud, controls: c } = this;
     if (c.talk) this.toggleTalk();
-    else if (hud.talk && c.talkPick) this.say(PHRASES[hud.talkAt]!.id);
-    else if (hud.talk && c.talkMove) hud.talkAt = (hud.talkAt + c.talkMove + PHRASES.length * 9) % PHRASES.length;
-    c.talk = c.talkPick = false;
+    else if (hud.talk && c.talkPick) {
+      const p = PHRASES[hud.talkAt];
+      if (p) this.say(p.id);
+      else this.toggleRoster();
+    } else if (hud.talk && c.talkMove) {
+      // After the messages, the list of players.
+      const n = PHRASES.length + 1;
+      hud.talkAt = (hud.talkAt + c.talkMove + n * 9) % n;
+    }
+    if (c.roster) this.toggleRoster();
+    c.talk = c.talkPick = c.roster = false;
     c.talkMove = 0;
     if (hud.talk && !this.playing) hud.talk = false;
   }
@@ -785,7 +810,12 @@ export class Game {
   private turn(dt: number) {
     const { me, look } = this;
     const t = this.controls.takeTurn();
-    if (!me.alive) return;
+    if (!me.alive) {
+      const [k, up] = device.pad ? [settings.pad.sensitivity, settings.pad.invertY] : [this.touch ? settings.touchSensitivity : settings.sensitivity, settings.invertY];
+      this.watch.turn.x += t.x * k;
+      this.watch.turn.y += t.y * k * (up ? -1 : 1);
+      return;
+    }
     const { pad } = device;
     let k = pad ? settings.pad.sensitivity : this.touch ? settings.touchSensitivity : settings.sensitivity;
     // Same feel at any zoom.
@@ -815,6 +845,15 @@ export class Game {
   private readInput(): Input {
     const c = this.controls;
     const b = c.takeButtons();
+    if (!this.me.alive && this.match.mode.coop) {
+      const { held } = this.watch;
+      const side = Math.abs(c.right) > 0.6 ? Math.sign(c.right) : 0;
+      const step = (b.fire && !held.fire ? 1 : 0) || c.cycle || (side !== held.side ? side : 0);
+      if (step) this.watchNext(step);
+      if (b.jump && !held.jump) this.watchInside();
+      this.watch.held = { fire: b.fire, jump: b.jump, side };
+      return { ...idleInput(), yaw: this.look.yaw, pitch: this.look.pitch };
+    }
     // There one chooses, so the button opens the list.
     if (b.use && this.hud.use?.kind === 'depot' && !this.hud.use.no && !this.hud.shop) this.openShop(true);
     const i: Input = {
@@ -837,6 +876,47 @@ export class Game {
     return i;
   }
 
+  // ---------- watching, once out ----------
+  /** Whom one is looking at, if there's anybody left. */
+  private get watched(): Player | undefined {
+    const { me, match, death } = this;
+    // (First, for a moment, how one fell.)
+    return me.alive || !match.mode.coop || death.t < 2.5 ? undefined : pick(watchable(match.people, me), this.watch.id);
+  }
+  watchNext(step: number) {
+    const { me, match, death } = this;
+    if (me.alive || !match.mode.coop) return;
+    const next = pick(watchable(match.people, me), this.watch.id, death.t < 2.5 ? 0 : step);
+    if (next) this.watch.id = next.id;
+    death.t = Math.max(death.t, 2.5);
+  }
+  /** Through their eyes, or from behind. */
+  watchInside() {
+    if (this.watched) this.watch.first = !this.watch.first;
+  }
+  /** Whoever's eyes the picture is seen through: one's own or, once out, those of somebody else. Driving or on the ground, from outside. */
+  private get eyes(): Actor | null {
+    if (this.me.alive) return this.mine;
+    const p = this.watch.first ? this.watched : undefined;
+    return p && !p.ride && p.down <= 0 ? (this.actor(p.id) ?? null) : null;
+  }
+  private follow(p: Player, dt: number, k: number): Shot {
+    const { watch, spectator, match } = this;
+    watch.id = p.id;
+    const a = this.actor(p.id);
+    // Between the last two steps of the simulation: following only the steps is what makes a camera shake.
+    const smooth = !!a && !this.online && Math.hypot(p.x - a.prev.x, p.z - a.prev.z) < 1;
+    const at = (q: 'x' | 'y' | 'z') => (smooth ? a.prev[q] + (p[q] - a.prev[q]) * k : p[q]);
+    const t = { id: p.id, x: at('x'), y: at('y'), z: at('z'), yaw: p.yaw, pitch: p.pitch, eye: eyeOf(p) - (p.down > 0 ? 0.5 : 0) };
+    const { turn } = watch;
+    watch.turn = { x: 0, y: 0 };
+    const inside = !!this.eyes;
+    const shot = inside ? spectator.through(t, dt) : spectator.behind(match.world, t, turn, dt);
+    // Its body would be in the way.
+    if (a && (inside || spectator.boom < 0.75)) a.body.object.visible = false;
+    return shot;
+  }
+
   // ---------- events ----------
   private actor(id: string | null | undefined) {
     return this.actors.find((a) => a.p.id === id);
@@ -847,7 +927,7 @@ export class Game {
 
   /** Muzzle of a weapon, on this side of the wall it may be touching. */
   private muzzleOf(a: Actor): Vector3 {
-    const own = a === this.mine;
+    const own = a === this.eyes;
     if (a.p.ride) {
       const [e, f] = [eyeAt(a.p), forwardOf(a.p.yaw, a.p.pitch)];
       return tmp.set(e.x + f.x * 0.8, e.y - 0.12 + f.y * 0.8, e.z + f.z * 0.8);
@@ -885,7 +965,9 @@ export class Game {
             break;
           }
           const size = def.silenced ? 0.3 : def.class === 'shotgun' || def.class === 'sniper' ? 1.5 : def.class === 'smg' ? 0.8 : 1;
-          if (!own || !hud.scoped) effects.muzzle(from, forwardOf(a.p.yaw, a.p.pitch), size, own);
+          const seen = a === this.eyes;
+          if (!seen || !hud.scoped) effects.muzzle(from, forwardOf(a.p.yaw, a.p.pitch), size, seen);
+          if (seen && !own) this.hands.fire(clamp(def.recoil[0] / 0.018, 0.45, 1.5));
           e.traces.forEach((t, i) => {
             if (def.pellets === 1 || i % 3 === 0) effects.tracer(from, t.to);
             effects.impact(t.to, t.n, t.surface);
@@ -933,6 +1015,7 @@ export class Game {
           } else {
             const a = this.actor(e.player);
             a?.body.stab();
+            if (a && a === this.eyes) this.hands.stab();
             if (a) sound.stab(a.p);
           }
           break;
@@ -1366,6 +1449,7 @@ export class Game {
     if (helpers.includes(me) && !victim.foe) this.notice('Asistencia', `En la baja de ${victim.name}`);
     if (victim === me) {
       this.death = { at: new Vector3(me.x, me.y, me.z), yaw: this.look.yaw, t: 0, killer: own ? null : killer };
+      this.watch = { id: '', first: this.watch.first, turn: { x: 0, y: 0 }, held: { fire: true, jump: true, side: Math.sign(this.controls.right) } };
       hud.killedBy = own ? '' : `${killer.name} · ${weaponName(e.weapon)}`;
       this.recoil = { pitch: 0, yaw: 0 };
       hud.shop = false;
@@ -1398,9 +1482,9 @@ export class Game {
   }
 
   // ---------- drawing ----------
-  private zoomed() {
+  private zoomed(p = this.me) {
     const base = verticalFov(settings.fov);
-    const { def } = this.match.weapon(this.me);
+    const { def } = this.match.weapon(p);
     return (Math.atan(Math.tan((base * Math.PI) / 360) / def.zoom) * 360) / Math.PI;
   }
 
@@ -1518,27 +1602,36 @@ export class Game {
     const near = match.hunt?.zone;
     this.zone.update(step, near ? { ...near, index: 0, owner: null, contested: true, acc: 0 } : match.zone);
     this.light.update(dt, camera.position);
-    this.sound.listen(camera.position, this.look.yaw);
+    this.sound.listen(camera.position, me.alive ? this.look.yaw : camera.rotation.y);
 
     const r = this.renderer;
     r.clear();
     r.render(this.scene, camera);
-    if (me.alive && !me.ride && !(match.hunt && isProp(me))) {
-      const { def } = match.weapon(me);
+    const seer = this.eyes;
+    if (seer && !seer.p.ride && !(match.hunt && isProp(seer.p))) {
+      const { p } = seer;
+      const own = seer === this.mine;
+      const { def } = match.weapon(p);
       if (Math.floor(this.clock * 8) !== Math.floor((this.clock - step) * 8)) {
         const o = camera.position;
         const s = this.light.sunDir;
         this.sunlit = +!match.world.raycast(o, { x: s.x, y: s.y, z: s.z }, 60, 'see');
       }
+      const { id, mods } = match.weapon(p).state;
+      const other = this.sleeves !== p.id;
+      if (other) {
+        if (this.sleeves || !own) this.hands.setSkin(seer.body.skin);
+        this.sleeves = p.id;
+      }
       this.hands.setExposure(this.sunlit, step);
-      const { id, mods } = match.weapon(me).state;
-      this.hands.setWeapon(id, false, mods);
-      const { vx, vz } = this.speedOf(this.mine);
+      this.hands.setWeapon(id, other, mods);
+      const { vx, vz } = this.speedOf(seer);
       const speed = Math.hypot(vx, vz);
+      const [yaw, pitch] = own ? [this.look.yaw, this.look.pitch] : [camera.rotation.y, camera.rotation.x];
       this.hands.update(step, {
-        yaw: this.look.yaw, pitch: this.look.pitch, speed, grounded: me.grounded, sprinting: me.sprinting && speed > 2.5, ads: me.ads, scoped: !!def.scope && me.ads > 0.92,
-        room: match.world.raycast(camera.position, forwardOf(this.look.yaw, this.look.pitch), 2, 'shot', (b) => !!b.loose)?.t ?? 2,
-        reload: me.reloading > 0 ? 1 - me.reloading / def.reload : null, throwing: me.throwing > 0 ? 1 - me.throwing / 0.6 : null,
+        yaw, pitch, speed, grounded: p.grounded, sprinting: p.sprinting && speed > 2.5, ads: p.ads, scoped: !!def.scope && p.ads > 0.92,
+        room: match.world.raycast(camera.position, forwardOf(yaw, pitch), 2, 'shot', (b) => !!b.loose)?.t ?? 2,
+        reload: p.reloading > 0 ? 1 - p.reloading / def.reload : null, throwing: p.throwing > 0 ? 1 - p.throwing / 0.6 : null,
       });
       this.hands.render(r, camera);
     }
@@ -1592,11 +1685,11 @@ export class Game {
     for (const a of this.actors) {
       const { p } = a;
       if (!p.alive || (match.hunt && isProp(p)) || p.reloading > 0 || p.swapping > 0 || p.sprinting || !match.weapon(p).def.laser) continue;
-      const own = a === this.mine;
+      const own = a === this.eyes;
       if (own && this.hud.scoped) continue;
       const from = (own ? this.hands.muzzle(this.camera, tmp2, true) : a.body.muzzle(tmp2, true)).clone();
       const o = own ? this.camera.position : tmp.set(p.x, p.y + eyeOf(p), p.z);
-      const d = own ? forwardOf(this.look.yaw, this.look.pitch) : forwardOf(p.yaw, p.pitch);
+      const d = p === me ? forwardOf(this.look.yaw, this.look.pitch) : forwardOf(p.yaw, p.pitch);
       let t = match.world.raycast(o, d, 60, 'shot')?.t ?? 60;
       for (const q of match.players) if (q !== p && q.alive) t = Math.min(t, rayBody(o, d, q, t)?.t ?? t);
       // Up close and against a wall it would come out through the other side.
@@ -1719,15 +1812,19 @@ export class Game {
       this.rush += (+me.sprinting - this.rush) * (1 - Math.exp(-dt * 8));
       fov += this.rush * 4;
     } else {
-      // From behind and above the body, turning towards whoever did it.
       const g = this.death;
       g.t += dt;
       // Out until the next round: with whoever is still there.
-      const mate = match.mode.coop && g.t > 2.5 ? match.people.find((p) => p !== me && p.alive && p.down <= 0) : undefined;
-      if (mate) {
-        g.at.lerp(tmp.set(mate.x, mate.y, mate.z), g.at.distanceTo(tmp) > 6 ? 1 : 1 - Math.exp(-dt * 10));
-        g.yaw += wrap(mate.yaw - g.yaw) * (1 - Math.exp(-dt * 4));
+      const other = this.watched;
+      if (other) {
+        const s = this.follow(other, dt, k);
+        camera.position.set(s.x, s.y, s.z);
+        camera.rotation.set(s.pitch, s.yaw, 0, 'YXZ');
+        if (this.eyes) fov += (this.zoomed(other) - fov) * other.ads;
+        this.zoomTo(fov);
+        return;
       }
+      // From behind and above the body, turning towards whoever did it.
       const t = Math.min(1, g.t / 0.9);
       const e = t * t * (3 - 2 * t);
       if (g.killer?.alive) {
@@ -1743,6 +1840,10 @@ export class Game {
       camera.position.set(o.x + dir.x * far, o.y + dir.y * far, o.z + dir.z * far);
       camera.rotation.set(-0.35 * e, g.yaw, 0, 'YXZ');
     }
+    this.zoomTo(fov);
+  }
+  private zoomTo(fov: number) {
+    const { camera } = this;
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -1775,7 +1876,11 @@ export class Game {
     this.refreshHunt();
     hud.reloading = me.reloading > 0;
     hud.ads = Math.round(me.ads * 20) / 20;
-    hud.scoped = me.alive && !!def.scope && me.ads > 0.92;
+    const seer = this.eyes?.p;
+    hud.scoped = !!seer && !!match.weapon(seer).def.scope && seer.ads > 0.92;
+    const other = this.watched;
+    const next = other ? { id: other.id, name: other.name, first: this.watch.first, inside: !!seer, many: watchable(match.people, me).length > 1 } : null;
+    if (JSON.stringify(next) !== JSON.stringify(hud.watch)) hud.watch = next;
     hud.lock = !!me.lock;
     hud.board = this.controls.scoreboard;
     hud.aiming = this.controls.ads;
@@ -1807,7 +1912,7 @@ export class Game {
     hud.onEnemy = me.alive && !(chaos && chaos.team === me.team) && me.blind <= 0 && this.enemyAhead(px);
     if (hud.over || this.controls.scoreboard || !hud.table.length || Math.floor(this.clock * 2) !== this.tableAt) {
       this.tableAt = Math.floor(this.clock * 2);
-      hud.table = match.ranking().map((p) => ({ id: p.id, name: p.name, team: p.team, score: p.score, kills: p.kills, deaths: p.deaths, assists: p.assists, me: p === me }));
+      hud.table = match.ranking().map((p) => ({ id: p.id, name: p.name, team: p.team, score: p.score, kills: p.kills, deaths: p.deaths, assists: p.assists, me: p === me, color: this.color(p), alive: p.alive, down: Math.ceil(p.down) }));
     }
     this.mark();
   }
@@ -1982,7 +2087,10 @@ export class Game {
   private mark() {
     const { me, match, camera, hud } = this;
     const list: Marker[] = [];
+    // Not over the one whose eyes these are.
+    const inside = me.alive ? '' : this.eyes?.p.id;
     const add = (key: string, kind: Marker['kind'], label: string, color: string, x: number, y: number, z: number, edge: boolean) => {
+      if (key === inside) return;
       tmp.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
       const behind = tmp.z > 0;
       if (behind && !edge) return;

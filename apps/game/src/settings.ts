@@ -29,6 +29,8 @@ export interface Settings {
   showFps: boolean;
   /** Quick messages: reads them and may send them. */
   chat: boolean;
+  /** The list of players, in a corner. */
+  roster: boolean;
   primary: string;
   secondary: string;
   /** Attachments of each weapon. */
@@ -78,6 +80,7 @@ const DEFAULTS: Settings = {
   quality: 'auto',
   showFps: false,
   chat: true,
+  roster: true,
   primary: 'rifle',
   secondary: 'pistol',
   mods: {},

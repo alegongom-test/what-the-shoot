@@ -35,12 +35,12 @@ const help = computed(() => {
   if (mode.value.hide)
     return [
       ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('reload'), 'recargar'], ...(device.pad ? [] : [[press('fire'), 'disparar o copiar']]),
-      [press('crouch'), 'siendo objeto, quedarse quieto; otra vez, girar'], [press('grenade'), 'silbar'], [press('reload'), 'cambiar de forma'], [press('scoreboard'), 'marcador'], [press('chat'), 'mensajes'], ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
+      [press('crouch'), 'siendo objeto, quedarse quieto; otra vez, girar'], [press('grenade'), 'silbar'], [press('reload'), 'cambiar de forma'], [press('scoreboard'), 'marcador'], [press('chat'), 'mensajes'], ...(device.pad ? [] : [[press('roster'), 'lista de jugadores']]), ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
     ];
   return [
     ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('crouch'), 'agacharse'], [press('reload'), 'recargar'], [press('grenade'), 'granada'], [press('knife'), 'cuchillo'], [press('power'), 'recompensa'],
     ...(uses.value.length ? [[press('use'), uses.value.join(', ')]] : []), ...(mode.value.coop ? [[press('shop'), 'tienda']] : mode.value.lab ? [[press('shop'), 'probar armas y demás']] : []),
-    [device.pad ? press('next') : key('weapon1', 'weapon2', 'weapon3'), device.pad ? 'cambiar de arma' : 'armas'], [press('scoreboard'), 'marcador'], [press('chat'), 'mensajes'], ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
+    [device.pad ? press('next') : key('weapon1', 'weapon2', 'weapon3'), device.pad ? 'cambiar de arma' : 'armas'], [press('scoreboard'), 'marcador'], [press('chat'), 'mensajes'], ...(device.pad ? [] : [[press('roster'), 'lista de jugadores']]), ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
   ];
 });
 /** What its button is for, on this map and with these rules. */
@@ -126,7 +126,7 @@ watch(loadout, (l, was) => (free.value || arming.value) && JSON.stringify(l) !==
       <Hud v-if="started" :hud="hud" :options="options" />
       <div v-if="wait && !hud.paused" class="waiting"><WaitStatus big /><p v-if="rules.length" class="rules">Partida con modificadores: {{ rules.join(' · ') }}</p><p v-if="device.pad || !game.touch" class="dim">{{ device.pad ? padHint('pause') : 'Esc' }} para {{ ready ? 'ver la sala' : 'volver a la sala y decir que estás listo' }}</p></div>
       <TouchControls v-if="game.touch && !device.pad && !hud.paused && !hud.over && hud.alive && !hud.shop" :game="game" />
-      <ChatPanel v-if="started && !hud.paused && settings.chat" :hud="hud" @say="(p) => game!.say(p)" />
+      <ChatPanel v-if="started && !hud.paused" :hud="hud" @say="(p) => game!.say(p)" @roster="game.toggleRoster()" />
       <ShopPanel v-if="hud.shop && hud.alive && !hud.paused && !hud.over" :game="game" />
       <RespawnPanel v-if="started && !wait && !hud.alive && !hud.paused && !hud.over" :game="game" :free="free && !mode.hide" />
       <Scoreboard v-if="hud.over" class="end" data-pad-scope :hud="hud" :mode="mode">

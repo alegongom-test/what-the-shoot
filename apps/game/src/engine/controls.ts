@@ -28,6 +28,8 @@ export class Controls {
   talk = false;
   talkMove = 0;
   talkPick = false;
+  /** Shows or hides the list of players. */
+  roster = false;
   /** Pending turn of the view, in radians at sensitivity 1. */
   private turn = { x: 0, y: 0 };
 
@@ -186,6 +188,7 @@ export function apply(c: Controls, keys: Bindings, held: ReadonlySet<string>, ch
   if (slot >= 0) c.slot = slot;
   if (changed === 'shop') c.shop = true;
   if (changed === 'chat') c.talk = true;
+  if (changed === 'roster') c.roster = true;
   if (changed === 'next') c.cycle = 1;
   if (changed === 'prev') c.cycle = -1;
 }

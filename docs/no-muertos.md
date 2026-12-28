@@ -13,6 +13,12 @@ De 1 a 10 personas, en línea o sin conexión, con bots para completar el grupo.
 - **Daño por caída:** un no muerto que cae a más de 7 m/s pierde un 15 % de su vida por cada m/s de más. Los jefes, casi siete veces menos. La baja es de quien lo lanzó. A los saltarines no les duelen sus propios saltos.
 - **Vallas bajas:** las de los patios, los setos y las tapias bajas se saltan para atajar, en este modo y en todos. Solo las que no sirven para llegar a un sitio sin salida: las barandillas, y las vallas desde las que se alcanzaría un tejado, no las salta nadie en No muertos.
 
+## Fuera hasta la ronda siguiente
+
+- Tras ver cómo ha caído, uno sigue a quien queda en pie. Si a quien mira cae, pasa solo al siguiente; si no queda nadie en pie, ve a quien espera ayuda.
+- Disparar, la rueda o ir a los lados cambia de jugador. Saltar cambia entre verlo desde fuera y ver lo que ve, con su arma y su mira. Conduciendo o en el suelo, se le ve siempre desde fuera.
+- La cámara se gira a mano y vuelve sola detrás a los 2,5 segundos. No atraviesa paredes, techos, suelos ni escaleras: si no hay sitio detrás, busca un lado con más espacio y, si tampoco lo hay, se acerca y deja de dibujar a esa persona. Está en `apps/game/src/engine/spectator.ts`.
+
 ## Solo jefes
 
 Es una variante del mismo modo (`bosses` en `modes.ts`). Todas las rondas son de jefes y no viene nadie más, salvo lo que salga de los huevos de La Matriarca.
