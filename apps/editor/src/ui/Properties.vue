@@ -20,6 +20,8 @@ const spawn = computed(() => (sel.value?.kind === 'spawns' ? find(map.value!.spa
 const pickup = computed(() => (sel.value?.kind === 'pickups' ? find(map.value!.pickups) : undefined));
 const zone = computed(() => (sel.value?.kind === 'zones' ? find(map.value!.zones) : undefined));
 const lift = computed(() => (sel.value?.kind === 'lifts' ? find(map.value!.lifts) : undefined));
+const gate = computed(() => (sel.value?.kind === 'gates' ? find(map.value!.gates) : undefined));
+const together = computed(() => map.value!.gates.filter((g) => g.name === gate.value?.name).length);
 const wallInfo = computed(() => {
   const e = wall.value;
   if (!e) return null;
@@ -136,6 +138,18 @@ function turnTo(d: number) {
       <NumberField label="Giro" unit="°" :value="deg(lift.rot)" :min="-360" :max="720" :step="15" @change="turnTo" />
       <button @click="edit((m) => ops.openForLift(m, lift!))">Abrir huecos delante</button>
       <p class="dim">Une todas las plantas. Va por fuera del edificio, pegado a la pared, y cada planta necesita un hueco delante de sus puertas.</p>
+    </template>
+
+    <template v-else-if="gate">
+      <h2>Puerta de pago</h2>
+      <label>Nombre<input :value="gate.name" maxlength="24" @change="text($event).trim() && edit((m) => ops.patchGate(m, gate!.id, { name: text($event).trim() }))" /></label>
+      <NumberField label="Precio" unit="puntos" :value="gate.price" :min="0" :max="20000" :step="250" @change="edit((m) => ops.patchGate(m, gate!.id, { price: Math.round($event) }), { key: `${gate!.id}.price` })" />
+      <p class="dim">{{ together > 1 ? `Hay ${together} con este nombre: se pagan una vez y se abren juntas.` : 'Ponle el mismo nombre a otra para que se abran juntas.' }} Solo está cerrada en No muertos.</p>
+    </template>
+
+    <template v-else-if="sel?.kind === 'depot'">
+      <h2>Baúl de refuerzos</h2>
+      <p class="dim">Vende un dron, un minitanque o dos compañeros, una vez por ronda. Mientras haya puertas de pago, sustituye a la caja que sale al azar.</p>
     </template>
 
     <template v-else-if="sel?.kind === 'node'">

@@ -44,7 +44,7 @@ const help = computed(() => {
   ];
 });
 /** What its button is for, on this map and with these rules. */
-const uses = computed(() => [...(props.options.map.lifts.length ? ['ascensor'] : []), ...(mode.value.coop ? ['baúl', 'quitar barricada o torreta'] : mode.value.lab ? ['quitar barricada o torreta'] : []), ...(props.options.rules?.breaks && !mode.value.hide ? ['reparar (mantener)'] : [])]);
+const uses = computed(() => [...(props.options.map.lifts.length ? ['ascensor'] : []), ...(mode.value.coop && props.options.map.gates?.length ? ['abrir puertas'] : []), ...(mode.value.coop ? ['baúl', 'quitar barricada o torreta'] : mode.value.lab ? ['quitar barricada o torreta'] : []), ...(props.options.rules?.breaks && !mode.value.hide ? ['reparar (mantener)'] : [])]);
 const wait = computed(() => props.options.online?.link.state.wait);
 const ready = computed(() => !!wait.value?.people.find((p) => p.id === props.options.online!.link.state.id)?.ready);
 const mode = computed(() => modeById(props.options.mode));

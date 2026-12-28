@@ -2,10 +2,11 @@
 import { CATALOG, CATALOG_CATEGORIES, normalizeText, WALL_KINDS } from '@wts/core';
 import { WEAPONS } from '@wts/sim';
 import { computed, ref, type Directive } from 'vue';
-import { PICKUP_LOOK } from '../draw';
+import { DEPOT_INK, GATE_INK, PICKUP_LOOK } from '../draw';
 import { OPENINGS } from '../ops';
 import { options, tool } from '../store';
 import { picture, ready } from '../thumbs';
+import NumberField from './NumberField.vue';
 
 /** Choices of the tool in use. */
 const search = ref('');
@@ -60,6 +61,15 @@ const PICKUPS = Object.entries(PICKUP_LOOK) as [keyof typeof PICKUP_LOOK, (typeo
       <select v-if="options.spot.kind === 'pickups' && options.spot.pickup === 'weapon'" v-model="options.spot.weapon" aria-label="Arma"><option v-for="w in WEAPONS" :key="w.id" :value="w.id">{{ w.name }}</option></select>
       <h3>Modo Zona caliente</h3>
       <button :class="{ on: options.spot.kind === 'zones' }" @click="options.spot.kind = 'zones'"><i style="background: #c38bff" />Zona</button>
+      <h3>Contra los no muertos</h3>
+      <button :class="{ on: options.spot.kind === 'gates' }" @click="options.spot.kind = 'gates'"><i class="square" :style="{ background: GATE_INK }" />Puerta de pago</button>
+      <template v-if="options.spot.kind === 'gates'">
+        <label>Nombre<input v-model="options.spot.gate" maxlength="24" /></label>
+        <NumberField label="Precio" unit="puntos" :value="options.spot.price" :min="0" :max="20000" :step="250" @change="options.spot.price = Math.round($event)" />
+        <p>Pulsa sobre un hueco de puerta. Las que tengan el mismo nombre se abren con un solo pago. Cada color es una zona; la clara, la inicial.</p>
+      </template>
+      <button :class="{ on: options.spot.kind === 'depot' }" @click="options.spot.kind = 'depot'"><i class="square" :style="{ background: DEPOT_INK }" />Baúl de refuerzos</button>
+      <p v-if="options.spot.kind === 'depot'">Hay uno por mapa. Ponlo dentro de una zona cerrada.</p>
       <h3>Entre plantas</h3>
       <button :class="{ on: options.spot.kind === 'lifts' }" @click="options.spot.kind = 'lifts'"><i class="square" />Ascensor</button>
       <p v-if="options.spot.kind === 'lifts'">Pulsa por fuera, junto a la pared exterior. Une todas las plantas y abre solo los huecos.</p>
@@ -87,6 +97,10 @@ const PICKUPS = Object.entries(PICKUP_LOOK) as [keyof typeof PICKUP_LOOK, (typeo
 .palette small {
   color: var(--dim);
   margin-left: auto;
+}
+label {
+  color: var(--dim);
+  font-size: 13px;
 }
 p {
   color: var(--dim);

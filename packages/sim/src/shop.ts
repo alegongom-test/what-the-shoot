@@ -1,8 +1,9 @@
-import type { Match, Player } from './match';
+import { chestAt, type Match, type Player } from './match';
 import { cleanMods, MAX_MODS, modById, modsFor, weaponWith, type Locked, type ModDef } from './mods';
 import { CRATE_PRICE, CRAZY, CRAZY_PRICE } from './crazy';
-import { CRATE, POWER, powerById } from './powers';
-import { AID, giftById, hire, mount, type Gift } from './rides';
+import { GATE, GATE_ITEM } from './gates';
+import { byDepot, CRATE, POWER, powerById } from './powers';
+import { AID, giftById, hire, mount, type Gift, type RideKind } from './rides';
 import { BOOSTS, type BoostKind } from './powers';
 import { FOES, type FoeKind } from './foes';
 import { LAB_FOES } from './horde';
@@ -13,7 +14,7 @@ import { isWeapon, THROWABLES, weaponById, WEAPONS, type WeaponClass } from './w
 /**
  * What points buy against the undead. Ids: `w:rifle` (`w:rifle@1`, instead of the one carried in that place;
  * without it, instead of the one in hand), `m:reddot` (for the weapon in hand), `x:crate` for what's in the crate,
- * `x:aid` for the box of reinforcements,
+ * `x:aid` for the box of reinforcements, `d:tank` for what one chooses in the one that never leaves, `g:0` for a door,
  * or that of an extra, something to build or a power. Only where everything is free: `s:drone` (a reward),
  * `b:sight` (what the undead drop) and `z:walker` (one of them; `z:none`: they all go), `a:tank` (what comes in that box).
  */
@@ -60,6 +61,7 @@ export function priceOf(item: string, p?: Player): number | null {
   const { id } = split(item);
   if (item === 'x:crate') return CRATE_PRICE;
   if (item === 'x:aid') return AID.price;
+  if (item.startsWith('d:')) return giftById(id) ? AID.price : null;
   if (item === 'ammo' && p && p.weapons.length > CARRY) return AMMO_THREE;
   if (item.startsWith('w:')) return isWeapon(id) ? weaponPrice(id) + (p?.bought ?? 0) * DEARER : null;
   if (item.startsWith('m:')) return modById(id) ? (modById(id)!.crazy ? CRAZY_MOD_PRICE : MOD_PRICE) : null;
@@ -67,6 +69,9 @@ export function priceOf(item: string, p?: Player): number | null {
   if (power) return power.price + (p?.powers.length ?? 0) * DEARER;
   return [...EXTRAS, ...BUILDS].find((e) => e.id === item)?.price ?? null;
 }
+
+/** The same, doors included: each map says what its own cost. */
+export const priceIn = (m: Match, item: string, p?: Player): number | null => (item.startsWith(GATE_ITEM) ? (m.gates?.list[Number(split(item).id)]?.price ?? null) : priceOf(item, p));
 
 /** Why somebody can't have something right now, in words; null: they can. Points aren't looked at. */
 export function noSale(m: Match, p: Player, item: string): string | null {
@@ -84,6 +89,16 @@ export function noSale(m: Match, p: Player, item: string): string | null {
     if (!aid) return 'No disponible';
     if (Math.hypot(aid.x - p.x, aid.z - p.z) > AID.reach + 0.3 || Math.abs(aid.y - p.y) > 1.5) return 'Está lejos';
     return aid.gift === 'squad' ? full() : null;
+  }
+  if (item.startsWith('d:')) {
+    if (!m.depot || !giftById(id) || m.locked.has(id)) return 'No disponible';
+    if (!byDepot(m, p, 0.3)) return 'Está lejos';
+    return m.horde!.sold ? 'Vuelve en el próximo descanso' : id === 'squad' ? full() : null;
+  }
+  if (item.startsWith(GATE_ITEM)) {
+    const gate = m.gates?.list[Number(id)];
+    if (!m.horde || !gate) return 'No disponible';
+    return m.gates!.isOpen(gate.index) ? 'Ya está abierta' : m.gates!.near(p, GATE.reach + 0.3)?.index === gate.index ? null : 'Está lejos';
   }
   if (/^[asbz]:/.test(item)) {
     if (!m.mode.lab || m.locked.has(id)) return 'No disponible';
@@ -134,6 +149,16 @@ export function noSale(m: Match, p: Player, item: string): string | null {
 export function deliver(m: Match, p: Player, item: string) {
   const { id: named, at } = split(item);
   const id = item === 'x:crate' ? m.horde!.crate!.weapon : named;
+  if (item.startsWith(GATE_ITEM)) {
+    const gate = m.gates!.list[Number(id)]!;
+    m.openGates(m.gates!.bits | (1 << gate.index));
+    m.events.push({ type: 'gate', player: p.id, gate: gate.index, name: gate.name, at: chestAt(p) });
+    return;
+  }
+  if (item.startsWith('d:')) {
+    m.horde!.sold = true;
+    return id === 'squad' ? hire(m, p) : mount(m, p, id as RideKind, m.depot!);
+  }
   if (item === 'x:aid' || item.startsWith('a:')) {
     const box = m.horde!.aid;
     const gift = item === 'x:aid' ? box!.gift : (id as Gift);

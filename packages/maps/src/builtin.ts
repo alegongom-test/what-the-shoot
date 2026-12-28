@@ -2,7 +2,7 @@ import { buildPlan, rect, SAMPLE_PLANS, type FloorSpec, type PlanContent } from 
 import { bigMaps } from './big';
 import { castle } from './castle';
 import { lunar } from './lunar';
-import { newMap, type GameMap, type Pickup, type Spawn, type Zone } from './schema';
+import { newMap, type GameMap, type Gate, type Pickup, type Spawn, type Zone } from './schema';
 import { submarine } from './submarine';
 
 /**
@@ -17,7 +17,10 @@ export interface BuiltinMap {
   build: () => GameMap;
 }
 
-export type Extras = Partial<Pick<GameMap, 'sky' | 'bots' | 'border' | 'gravity' | 'sealed' | 'max' | 'lifts'>> & {
+type Door = [x: number, y: number, price: number, name: string, floor?: number];
+export type Extras = Partial<Pick<GameMap, 'sky' | 'bots' | 'border' | 'gravity' | 'sealed' | 'max' | 'lifts' | 'depot'>> & {
+  /** `floor`: counted from the ground one, which is 0. */
+  gates?: Door[];
   spawns?: [x: number, y: number, yawDeg: number, team?: 'a' | 'b'][];
   pickups?: [x: number, y: number, kind: Pickup['kind'], weapon?: string][];
   zones?: [x: number, y: number, r: number][];
@@ -29,20 +32,25 @@ export function make(id: string, name: string, description: string, plan: () => 
     name,
     description,
     max: x.max ?? 16,
-    build: () => ({
-      ...newMap(id, name, plan()),
-      description,
-      sky: x.sky ?? 'day',
-      border: x.border ?? 'hills',
-      gravity: x.gravity ?? 1,
-      sealed: x.sealed ?? false,
-      bots: x.bots ?? 5,
-      max: x.max ?? 16,
-      lifts: x.lifts ?? [],
-      spawns: (x.spawns ?? []).map(([px, py, yaw, team], i): Spawn => ({ id: `s${i}`, p: [px, py], level: null, yaw: (yaw * Math.PI) / 180, ...(team ? { team } : {}) })),
-      pickups: (x.pickups ?? []).map(([px, py, kind, weapon], i): Pickup => ({ id: `u${i}`, p: [px, py], level: null, kind, ...(weapon ? { weapon } : {}) })),
-      zones: (x.zones ?? []).map(([px, py, r], i): Zone => ({ id: `z${i}`, p: [px, py], level: null, r })),
-    }),
+    build: () => {
+      const map = newMap(id, name, plan());
+      return {
+        ...map,
+        description,
+        sky: x.sky ?? 'day',
+        border: x.border ?? 'hills',
+        gravity: x.gravity ?? 1,
+        sealed: x.sealed ?? false,
+        bots: x.bots ?? 5,
+        max: x.max ?? 16,
+        lifts: x.lifts ?? [],
+        gates: (x.gates ?? []).map(([px, py, price, name, floor = 0], i): Gate => ({ id: `g${i}`, p: [px, py], level: map.plan.levels[floor - 1]?.id ?? null, price, name })),
+        depot: x.depot ?? null,
+        spawns: (x.spawns ?? []).map(([px, py, yaw, team], i): Spawn => ({ id: `s${i}`, p: [px, py], level: null, yaw: (yaw * Math.PI) / 180, ...(team ? { team } : {}) })),
+        pickups: (x.pickups ?? []).map(([px, py, kind, weapon], i): Pickup => ({ id: `u${i}`, p: [px, py], level: null, kind, ...(weapon ? { weapon } : {}) })),
+        zones: (x.zones ?? []).map(([px, py, r], i): Zone => ({ id: `z${i}`, p: [px, py], level: null, r })),
+      };
+    },
   };
 }
 
@@ -357,11 +365,34 @@ export const BUILTIN_MAPS: BuiltinMap[] = [
     bots: 7,
     sky: 'sunset',
     zones: [[14.6, 9, 2.4], [22, 14, 2], [4, 15.6, 2]],
+    // Each house has two doors.
+    gates: [[2.6, 9, 750, 'Casa pequeña'], [9, 6.6, 750, 'Casa pequeña'], [19, 18.4, 1250, 'Casa grande'], [19, 23.6, 1250, 'Casa grande'], [8, 21, 2000, 'Refuerzos'], [5.8, 18, 2000, 'Refuerzos']],
+    depot: { p: [2.8, 23.4], level: null },
   }),
   ...bigMaps(make, paint),
-  make('castle', 'Castillo del Cuervo', 'Cuatro torres unidas por murallas que se recorren por dentro y por arriba, y en medio el patio, la capilla y la torre del homenaje.', castle, { max: 24, bots: 11, sky: 'sunset', border: 'forest' }),
+  make('castle', 'Castillo del Cuervo', 'Cuatro torres unidas por murallas que se recorren por dentro y por arriba, y en medio el patio, la capilla y la torre del homenaje.', castle, {
+    max: 24, bots: 11, sky: 'sunset', border: 'forest',
+    // The keep, with its two ways in from the walls above, is what costs the most.
+    gates: [
+      [8, 21, 750, 'Capilla'], [17, 21, 750, 'Capilla'],
+      ...[[43, 18], [43, 26], [52, 22]].map(([x, y]): Door => [x!, y!, 750, 'Caballerizas']),
+      ...[[48, 42], [54, 36], [49.75, 37.75]].map(([x, y]): Door => [x!, y!, 1250, 'Campanario']),
+      ...[[48, 42], [54, 36]].map(([x, y]): Door => [x!, y!, 1250, 'Campanario', 1]),
+      ...[[18, 42], [42, 42], [25, 32], [37, 32]].map(([x, y]): Door => [x!, y!, 2000, 'Refuerzos']),
+      ...[[18, 42.4], [42, 42.4]].map(([x, y]): Door => [x!, y!, 2000, 'Refuerzos', 1]),
+    ],
+    depot: { p: [29, 40.5], level: null },
+  }),
   make('submarine', 'Submarino Calamar', 'Dos cubiertas estrechas llenas de máquinas, escotillas a los dos lados y la vela por fuera: siempre hay alguien detrás.', () => paint(submarine(), { 'Sala de máquinas': '#7f9488', Baterías: '#8b969e', Pañol: '#a5967a', 'Sala de torpedos': '#7c8a72', Literas: '#b9a98a', Cocina: '#d5dcda', Comedor: '#b98f6a', 'Sala de mando': '#6d7f8c', Sonar: '#5f7078', 'Camarote del capitán': '#a87c58', Vela: '#8b969e' }), { max: 14, bots: 6, sky: 'night', border: 'cliffs' }),
-  make('lunar', 'Base Lunar', 'Módulos, túneles y un cráter bajo una cúpula en la Luna. Se salta altísimo y se cae despacio, pero de aquí no sale nadie, ni vivo ni muerto.', () => paint(lunar(), { 'Módulo central': '#aab4bd', 'Túnel oeste': '#8d979f', 'Túnel este': '#8d979f', Hábitat: '#c4b394', Laboratorio: '#d3dbdf', Hangar: '#9a9fa3', Invernadero: '#a9bfa2', Observatorio: '#7f8d9c' }), { max: 20, bots: 9, sky: 'space', border: 'crater', gravity: 0.4, sealed: true }),
+  make('lunar', 'Base Lunar', 'Módulos, túneles y un cráter bajo una cúpula en la Luna. Se salta altísimo y se cae despacio, pero de aquí no sale nadie, ni vivo ni muerto.', () => paint(lunar(), { 'Módulo central': '#aab4bd', 'Túnel oeste': '#8d979f', 'Túnel este': '#8d979f', Hábitat: '#c4b394', Laboratorio: '#d3dbdf', Hangar: '#9a9fa3', Invernadero: '#a9bfa2', Observatorio: '#7f8d9c' }), { max: 20, bots: 9, sky: 'space', border: 'crater', gravity: 0.4, sealed: true,
+    // Against the undead one starts in the crater and the central module; each module has three doors, all in one payment.
+    gates: [
+      ...[[12, 18], [8, 23], [8, 13]].map(([x, y]): Door => [x!, y!, 750, 'Hábitat']),
+      ...[[14.5, 8], [9, 5.5], [20, 5.5]].map(([x, y]): Door => [x!, y!, 750, 'Invernadero']),
+      ...[[36, 18], [40, 23], [40, 13]].map(([x, y]): Door => [x!, y!, 1250, 'Laboratorio']),
+      ...[[24, 28], [17, 31], [31, 31]].map(([x, y]): Door => [x!, y!, 2000, 'Refuerzos']),
+    ],
+    depot: { p: [24, 31], level: null } }),
   make('house', 'Casa de dos plantas', 'Chalet con jardín y escalera entre plantas: combates a corta distancia.', sample('house'), { bots: 4 }),
   make('office', 'Oficina', 'Planta diáfana con columnas, sala de reuniones y despacho.', sample('office'), { bots: 4 }),
   make('curved-garden', 'Casa del jardín curvo', 'Terraza y jardín redondeados, con seto y barandilla de cristal.', sample('curved-garden'), { bots: 4, border: 'forest', sky: 'sunset' }),

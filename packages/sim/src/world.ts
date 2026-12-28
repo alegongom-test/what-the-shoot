@@ -83,6 +83,8 @@ export interface BoxCollider {
   panel?: number;
   /** Fence or railing: the wall of the plan it comes from, the stretch of it (metres along) and where the middle of the box falls. */
   fence?: { edge: string; level: number; from: number; to: number; origin: number; top: number; wood: boolean };
+  /** What closes a door to pay for, or a window next to a closed room (see gates.ts). */
+  shutter?: boolean;
   /** Low enough to jump over, and leading nowhere one shouldn't get to (see `Nav.judge`). */
   vault?: boolean;
 }
@@ -521,6 +523,15 @@ export class World {
     for (const grid of [this.grid, this.fine]) for (const list of grid.values()) if (list.includes(box)) list.splice(list.indexOf(box), 1);
   }
 
+  /** What closes a way through until it's paid for: it stops everything. It's always there, `gone` or not. */
+  readonly shutters: BoxCollider[] = [];
+  addShutter(b: Omit<BoxCollider, 'r'>): BoxCollider {
+    const box = this.putUp({ ...b, shutter: true });
+    this.solid.push(box);
+    this.shutters.push(box);
+    return box;
+  }
+
   breakPane(id: string): boolean {
     let hit = false;
     for (const b of this.boxes) if (b.pane === id && !b.gone) hit = b.gone = true;
@@ -543,7 +554,7 @@ export class World {
   /** Whether a wall, a rail or a lift, not furniture, is within `r` of (x, z) between those heights. */
   structureNear(x: number, z: number, y0: number, y1: number, r: number, except?: BoxCollider): boolean {
     return this.near(x, z).some((b) => {
-      if (b === except || b.item !== undefined || b.y0 >= y1 || b.y1 <= y0) return false;
+      if (b === except || b.shutter || b.item !== undefined || b.y0 >= y1 || b.y1 <= y0) return false;
       const [dx, dz] = [x - b.cx, z - b.cz];
       return Math.hypot(Math.max(0, Math.abs(dx * b.ux + dz * b.uz) - b.hx), Math.max(0, Math.abs(-dx * b.uz + dz * b.ux) - b.hz)) < r;
     });

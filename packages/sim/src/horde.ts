@@ -1,5 +1,6 @@
 import { ACTS, bossRound, BOSSES, BURST, FEATHER, FLASK, FOES, foeById, KIN, ROCK, roundPlan, SLAM, SPIT, STUFFING, VEIL, type FoeAct, type FoeKind, type FoeState } from './foes';
 import { FlowField } from './flow';
+import { GATE_ITEM, type GateDef } from './gates';
 import { chestAt, eyeAt, HEIGHT, idleInput, unseen, type Match, type Player } from './match';
 import { burstAt, flame, puddle, toss, SHRUNK } from './havoc';
 import { CRAZY } from './crazy';
@@ -25,9 +26,12 @@ export interface HordeState {
   crate: Crate | null;
   /** The box with reinforcements. */
   aid: Aid | null;
+  /** Doors that are open, a bit for each, and whether the box that never leaves has already sold in this round. */
+  gates: number;
+  sold: boolean;
 }
 
-export const freshHorde = (left = 0): HordeState => ({ round: 0, phase: 'break', left, foes: 0, boosts: noBoosts(), drops: [], crate: null, aid: null });
+export const freshHorde = (left = 0): HordeState => ({ round: 0, phase: 'break', left, foes: 0, boosts: noBoosts(), drops: [], crate: null, aid: null, gates: 0, sold: false });
 
 /** Seconds before the first round, and between rounds. */
 export const BREAKS = { first: 12, bosses: 25, next: 15 };
@@ -147,10 +151,10 @@ export class Horde {
   }
   private cleared() {
     const { m, state } = this;
-    Object.assign(state, { phase: 'break', left: m.rules.rest, foes: 0, crate: null, aid: null });
+    Object.assign(state, { phase: 'break', left: m.rules.rest, foes: 0, crate: null, aid: null, sold: false });
     m.events.push({ type: 'cleared', round: state.round });
     if (state.round + 1 >= CRATE.from && this.rnd < CRATE.chance) this.crate();
-    if (state.round + 1 >= AID.from && this.rnd < AID.chance) this.aid();
+    if (!m.depot && state.round + 1 >= AID.from && this.rnd < AID.chance) this.aid();
     for (const p of m.people) {
       this.earn(p, POINTS.round + POINTS.perRound * state.round);
       if (!p.alive) m.spawn(p);
@@ -282,10 +286,18 @@ export class Horde {
       if (p.weapons.length >= carryOf(p) && k !== p.current && k >= 0) p.current = k;
       m.buy(p, 'x:crate');
     }
+    const gate = m.gates && this.key() ? m.gates.near(p) : null;
+    if (gate) m.buy(p, `${GATE_ITEM}${gate.index}`);
     const turrets = m.walls.filter((w) => w.kind && w.kind !== 'wall');
     if (state.phase !== 'break' || p.points < 3000 || turrets.length >= m.rules.turrets || turrets.some((w) => w.owner === p.id) || this.rnd > 0.3) return;
     const kinds = BUILDS.filter((b) => b.id !== 'wall' && b.price + 1000 < p.points);
     if (kinds.length) m.buy(p, kinds[Math.floor(this.rnd * kinds.length)]!.id);
+  }
+  /** The door bots would pay for: the cheapest one within reach. None while somebody who knows what they want is standing. */
+  private key(): GateDef | null {
+    const { m } = this;
+    if (!m.gates || m.people.some((p) => !p.bot && p.alive && p.down <= 0)) return null;
+    return m.gates.list.filter((g) => !m.gates!.isOpen(g.index) && m.gates!.before(g.index)).sort((a, b) => a.price - b.price)[0] ?? null;
   }
   private tempted(p: Player) {
     const { crate } = this.state;
@@ -296,6 +308,8 @@ export class Horde {
     const { crate, drops, phase } = this.state;
     const drop = drops.find((d) => flat(d, p) < 18 && Math.abs(d.y - p.y) < 2);
     if (drop) return { x: drop.x, y: drop.y, z: drop.z };
+    const gate = phase === 'break' ? this.key() : null;
+    if (gate && p.points >= gate.price + 500) return this.m.gates!.before(gate.index);
     return crate && phase === 'break' && this.tempted(p) ? { x: crate.x, y: crate.y, z: crate.z } : null;
   }
   /** Somewhere to leave a box: some steps away from people, and from the other box. */
@@ -621,6 +635,7 @@ export class Horde {
     f.special = 1.5;
     /** Metres of the whole way, being up already or going straight to the foot. */
     const list = nav.ledges
+      .filter((l) => !nav.shut?.[l.foot] && !nav.shut?.[l.to])
       .map((ledge) => {
         const foot = nav.nodes[ledge.foot]!;
         return { ledge, rest: (ledge.y - foot.y) * 1.2 + this.field.from(ledge.to), near: Math.abs(foot.y - p.y) < 1.5 ? flat(p, foot) : Infinity };
@@ -900,6 +915,7 @@ export class Horde {
       const [x, z] = [p.x + (vx * dt) / n, p.z + (vz * dt) / n];
       const q = world.resolve(x, z, p.y + 0.3, p.y + HEIGHT.stand - 0.05);
       if (q.hit) free = false;
+      if (this.m.shut({ x: q.x, y: p.y, z: q.z })) break;
       if (Math.hypot(q.x - x, q.z - z) > 0.25) break;
       p.x = q.x;
       p.z = q.z;

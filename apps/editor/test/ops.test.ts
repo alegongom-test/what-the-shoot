@@ -161,3 +161,51 @@ describe('ascensores', () => {
     }
   });
 });
+
+describe('puertas de pago', () => {
+  const two = () => {
+    let m = floor(hall(), (c) => ops.drawWall(c, [5, 0], [5, 8], 'wall'));
+    const wall = m.plan.walls.edges.find((e) => m.plan.walls.nodes.filter((n) => n.id === e.a || n.id === e.b).every((n) => n.p[0] === 5))!;
+    m = floor(m, (c) => ops.addOpening(c, wall.id, [5, 4], 'door', ops.OPENINGS[0]!.size)!.content);
+    return { m, wall: wall.id, door: m.plan.openings[0]!.id };
+  };
+  const at = (m: GameMap, p: [number, number]) => ops.wayAt(levelView(m.plan, null), p);
+
+  it('se ponen sobre un hueco, lo siguen si se mueve y se van con él', () => {
+    const { m, wall, door } = two();
+    expect(at(m, [1, 1])).toBeNull();
+    const way = at(m, [5.4, 4.3])!;
+    expect(way).toEqual([5, 4]);
+    const made = ops.addGate(m, null, way, 'Fondo', 1000)!;
+    expect(ops.addGate(made.map, null, way, 'Otra', 500)).toBeNull();
+    const moved = floor(made.map, (c) => ({ ...c, openings: c.openings.map((o) => ({ ...o, offset: o.offset + 1 })) }));
+    expect(moved.gates[0]!.p[0]).toBe(5);
+    expect(Math.abs(moved.gates[0]!.p[1] - 4)).toBeCloseTo(1);
+    expect(floor(made.map, (c) => ops.moveWallBy(c, wall, [1, 0])).gates[0]!.p[0]).toBe(6);
+    expect(ops.remove(made.map, null, { kind: 'opening', id: door }).gates).toHaveLength(0);
+    expect(ops.remove(made.map, null, made.sel).gates).toHaveLength(0);
+  });
+
+  it('las del mismo nombre cuestan lo mismo', () => {
+    let { m } = two();
+    m = ops.addGate(m, null, [5, 4], 'A', 750)!.map;
+    m = ops.addGate(m, null, [0, 4], 'A', 1250)!.map;
+    expect(m.gates.map((g) => g.price)).toEqual([1250, 1250]);
+    m = ops.patchGate(m, m.gates[0]!.id, { price: 500 });
+    expect(m.gates.map((g) => g.price)).toEqual([500, 500]);
+    m = ops.patchGate(m, m.gates[0]!.id, { name: 'B', price: 2000 });
+    expect(m.gates.map((g) => g.price)).toEqual([2000, 500]);
+    m = ops.patchGate(m, m.gates[0]!.id, { name: 'A' });
+    expect(m.gates.map((g) => g.price)).toEqual([500, 500]);
+  });
+
+  it('el baúl de refuerzos es uno, se mueve y se borra', () => {
+    const { m } = two();
+    const sel: ops.Sel = { kind: 'depot', id: 'depot' };
+    const with1: GameMap = { ...m, depot: { p: [8, 4], level: null } };
+    expect(ops.exists(with1, null, sel)).toBe(true);
+    expect(ops.patch(with1, null, sel, { p: [7, 3] }).depot).toEqual({ p: [7, 3], level: null });
+    expect(ops.duplicate(with1, null, sel)).toBeNull();
+    expect(ops.exists(ops.remove(with1, null, sel), null, sel)).toBe(false);
+  });
+});

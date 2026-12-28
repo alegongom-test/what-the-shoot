@@ -76,7 +76,7 @@ export function drive(m: Match, p: Player, dt: number) {
 /** Whether there's somewhere to walk under a point: it's not for leaving the map. */
 function overGround(m: Match, x: number, z: number, y: number) {
   const g = m.world.groundHeight(x, z, y + 0.1);
-  if (g === -Infinity) return false;
+  if (g === -Infinity || m.shut({ x, y: g + 0.1, z })) return false;
   // (Or under what's under it: the top of a container, a roof…)
   return [0, 1.3, 2.6, 3.9].some((down) => m.prepared.nav.nearest({ x, y: g - down, z }, 1.6) >= 0);
 }

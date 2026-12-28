@@ -560,7 +560,9 @@ export class Bot {
       this.hopping = 0;
       if (!this.path.length) {
         this.goal = this.lastSeen = null;
-        const down = m.prepared.nav.wayDown(me);
+        // (On top of something built, what's right under isn't a way down.)
+        const under = m.prepared.nav.wayDown(me);
+        const down = under && under.y < me.y - 0.5 ? m.prepared.nav.wayDown(me, 8, 0.8) : under;
         if (down && Math.hypot(down.x - me.x, down.z - me.z) > 0.3) this.path = [{ ...down, y: me.y }];
       }
     }

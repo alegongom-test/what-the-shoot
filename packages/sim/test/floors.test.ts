@@ -19,6 +19,8 @@ describe.each(MAPS)('de una planta a otra en %s', (_id, map) => {
     const bad: string[] = [];
     for (const [a, b] of trips) {
       const m = new Match(prepared, { mode: 'horde', seed: 5 });
+      // What's looked at is the way there, with every door paid.
+      m.openGates(-1);
       const prey = m.add({ id: 'p', name: 'P', loadout: { primary: 'rifle', secondary: 'pistol' } });
       const to = spots(b, 5)[3]!;
       const horde = m.brain as unknown as { bring(k: string, at: Vec3): (typeof m.players)[number]; field: { runs: number } };

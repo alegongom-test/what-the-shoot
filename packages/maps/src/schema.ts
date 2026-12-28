@@ -52,6 +52,16 @@ export const liftRing = (l: Lift): Vec2[] => {
   return ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([i, j]) => [l.p[0] + (i * l.w * c - j * l.d * s) / 2, l.p[1] + (i * l.w * s + j * l.d * c) / 2]);
 };
 
+/**
+ * A door to pay for against the undead: `p` falls on a way through a wall that's already in the plan. Those with
+ * the same name are opened together, with a single payment. What they close is worked out, not declared.
+ */
+export const Gate = z.object({ p: Vec2, level: z.string().nullable().default(null), price: z.number().int().min(0).max(20000).default(750), name: z.string().min(1).max(24), id: z.string() });
+export type Gate = z.infer<typeof Gate>;
+/** Where the box of reinforcements stays for good. Only in maps with gates: in the others it turns up at random. */
+export const Depot = z.object({ p: Vec2, level: z.string().nullable().default(null) });
+export type Depot = z.infer<typeof Depot>;
+
 export const Sky = z.enum(['day', 'sunset', 'night', 'space']);
 export type Sky = z.infer<typeof Sky>;
 
@@ -80,6 +90,8 @@ export const GameMap = z.object({
   pickups: z.array(Pickup).default([]),
   zones: z.array(Zone).default([]),
   lifts: z.array(Lift).max(8).default([]),
+  gates: z.array(Gate).max(30).default([]),
+  depot: Depot.nullable().default(null),
 });
 export type GameMap = z.infer<typeof GameMap>;
 
@@ -100,6 +112,8 @@ export const newMap = (id: string, name: string, plan: PlanContent): GameMap => 
   pickups: [],
   zones: [],
   lifts: [],
+  gates: [],
+  depot: null,
 });
 
 /**

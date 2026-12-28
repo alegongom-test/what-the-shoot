@@ -18,6 +18,8 @@ export const toPlan = (v: Viewport, x: number, y: number): Vec2 => [(x - v.x) / 
 
 export const PICKUP_LOOK = { weapon: ['#ffc247', 'Arma'], health: ['#3ddc84', 'Botiquín'], armor: ['#58b4ff', 'Blindaje'], ammo: ['#c9a27a', 'Munición'] } as const;
 const ACCENT = '#ffc247';
+export const GATE_INK = '#e0a21c';
+export const DEPOT_INK = '#5f7a42';
 const INK: Record<WallKind, string> = {
   wall: '#dfe6ec', parapet: '#b9b4aa', railing: '#8f9aa5', glass: '#7cc4ea', fence: '#b58a5f', hedge: '#5f9a47', 'brick-wall': '#c06a4c', 'stone-wall': '#a79c8d', picket: '#e8e4da', mesh: '#7fa58a', reed: '#c4a45e',
 };
@@ -42,7 +44,7 @@ export function band(a: Vec2, b: Vec2, sagitta: number | undefined, half: number
 
 const alpha = (hex: string, a: number) => `${hex}${Math.round(a * 255).toString(16).padStart(2, '0')}`;
 
-export function draw(ctx: CanvasRenderingContext2D, W: number, H: number, v: Viewport, map: GameMap, level: LevelId, c: PlanContent, sel: Sel | null, hover: Sel | null, ghost: Ghost, showNodes: boolean) {
+export function draw(ctx: CanvasRenderingContext2D, W: number, H: number, v: Viewport, map: GameMap, level: LevelId, c: PlanContent, sel: Sel | null, hover: Sel | null, ghost: Ghost, showNodes: boolean, zones: ReadonlyMap<string, string> | null = null) {
   const X = (p: Vec2) => v.x + p[0] * v.s;
   const Y = (p: Vec2) => v.y - p[1] * v.s;
   const path = (pts: Vec2[]) => {
@@ -79,7 +81,8 @@ export function draw(ctx: CanvasRenderingContext2D, W: number, H: number, v: Vie
   for (const r of c.rooms) {
     path(r.polygon);
     const hollow = r.kind === 'void' && i > 0;
-    ctx.fillStyle = hollow ? '#12171cd0' : alpha(floorColor(r), 0.34);
+    const zone = zones?.get(r.id);
+    ctx.fillStyle = hollow ? '#12171cd0' : zone ? alpha(zone, 0.4) : alpha(floorColor(r), 0.34);
     ctx.fill();
     if (hollow) {
       ctx.strokeStyle = '#ff7a5c';
@@ -243,6 +246,32 @@ export function draw(ctx: CanvasRenderingContext2D, W: number, H: number, v: Vie
     ctx.fillStyle = alpha(color, 0.35);
     ctx.fill();
     disc(ctx, x, y, 8, color, is(sel, 'spawns', s.id) ? ACCENT : is(hover, 'spawns', s.id) ? '#ffe0a0' : '#12171c');
+  }
+  // Doors to pay for: a shutter over the way through, with what it says.
+  for (const g of map.gates) {
+    if (g.level !== level) continue;
+    const on = is(sel, 'gates', g.id);
+    const [x, y] = [X(g.p), Y(g.p)];
+    ctx.fillStyle = GATE_INK;
+    ctx.fillRect(x - 9, y - 9, 18, 18);
+    ctx.fillStyle = '#12171c';
+    for (const k of [-5, -1, 3]) ctx.fillRect(x - 6, y + k, 12, 2);
+    ctx.strokeStyle = on ? '#ffffff' : is(hover, 'gates', g.id) ? '#ffe0a0' : '#12171c';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(x - 9, y - 9, 18, 18);
+    if (on || v.s > 18) text(ctx, `${g.name} · ${g.price}`, x, y - 19, '#ffe2a0', 12, true);
+  }
+  if (map.depot && map.depot.level === level) {
+    const [x, y] = [X(map.depot.p), Y(map.depot.p)];
+    ctx.fillStyle = DEPOT_INK;
+    ctx.fillRect(x - 13, y - 8, 26, 16);
+    ctx.fillStyle = '#f0f3ea';
+    ctx.fillRect(x - 5, y - 1.5, 10, 3);
+    ctx.fillRect(x - 1.5, y - 5, 3, 10);
+    ctx.strokeStyle = is(sel, 'depot', 'depot') ? ACCENT : is(hover, 'depot', 'depot') ? '#ffe0a0' : '#12171c';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(x - 13, y - 8, 26, 16);
+    if (v.s > 18) text(ctx, 'Refuerzos', x, y + 18, '#cdeba8', 12, true);
   }
   for (const u of map.pickups) {
     if (u.level !== level) continue;

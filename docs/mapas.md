@@ -104,13 +104,28 @@ Una escalera (`c: 'stairs'`) sube a la planta siguiente y abre sola el hueco en 
 - **Tamaño** orientativo: hasta 400 m² para 14 personas, y a partir de 1200 m², sumando plantas, para 24.
 - **Luz:** cada sala sin luces recibe una en el centro. En las largas, pon una cada 6 u 8 metros.
 
+## Puertas de pago
+
+Solo se cierran en No muertos ([cómo se juega](no-muertos.md#puertas-de-pago)). En el editor: **Juego → Puerta de pago**, sobre un hueco de puerta que ya exista. En el código, la planta 0 es la baja:
+
+```ts
+gates: [[x, y, 750, 'Capilla'], [x, y, 2000, 'Refuerzos', 1]], // x, y, precio, nombre, planta
+depot: { p: [x, y], level: null }, // la caja de refuerzos
+```
+
+- Hay que cerrar **todas** las entradas de una parte, en todas sus plantas. Si queda una, el comprobador avisa de que la puerta no cierra nada.
+- Las que llevan el mismo nombre se abren con un solo pago.
+- La gente empieza en la parte con más puntos de aparición. Deja ahí sitio de sobra para defenderse.
+- Las ventanas que dan a una parte cerrada se cierran solas.
+- Sirven los edificios sueltos y los módulos. No sirve un mapa unido por arriba, como la Estación, donde la galería comunica todo.
+
 ## Comprobarlo
 
 Estas pruebas recorren todos los mapas de `BUILTIN_MAPS`, así que el nuevo entra solo:
 
 ```
 cd packages/maps && npx vitest run
-cd packages/sim && npx vitest run test/maps.test.ts test/stairs.test.ts test/floors.test.ts test/horde-maps.test.ts test/fences.test.ts
+cd packages/sim && npx vitest run test/maps.test.ts test/stairs.test.ts test/floors.test.ts test/horde-maps.test.ts test/fences.test.ts test/gates.test.ts
 cd packages/render && npx vitest run test/solid.test.ts
 ```
 
@@ -120,6 +135,7 @@ cd packages/render && npx vitest run test/solid.test.ts
 | `stairs` | Cada escalera se sube y se baja por el centro y por los lados |
 | `floors` | Bots y no muertos van de cualquier planta a cualquier otra |
 | `horde-maps` | Los no muertos encuentran a la gente |
+| `gates` | Con las puertas cerradas nadie se cuela, y se pueden pagar todas |
 | `solid` | Lo que se ve es lo que choca |
 
 Para añadir otro que se pueda probar solo: `npx vitest run test/maps.test.ts -t faro`.

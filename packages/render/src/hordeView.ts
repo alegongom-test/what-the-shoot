@@ -1,4 +1,4 @@
-import { BOOSTS, muzzleOf, type Aid, type BoostKind, type RideKind, type Crate, type Drop, type Gadget, type HordeState, type Vec3, type Wall } from '@wts/sim';
+import { BOOSTS, muzzleOf, type BoostKind, type RideKind, type Crate, type Drop, type Gadget, type HordeState, type Vec3, type Wall } from '@wts/sim';
 import {
   AdditiveBlending, BoxGeometry, type BufferGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3, type Object3D,
 } from 'three';
@@ -239,14 +239,14 @@ export class HordeView {
   }
 
   // ---------- every frame ----------
-  update(dt: number, h: HordeState | null, walls: readonly Wall[], gadgets: readonly Gadget[], riders: readonly Rider[] = []) {
+  update(dt: number, h: HordeState | null, walls: readonly Wall[], gadgets: readonly Gadget[], riders: readonly Rider[] = [], depot: (Vec3 & { on: boolean }) | null = null) {
     this.time += dt;
     this.puff += dt;
     const puff = this.puff > 0.05;
     if (puff) this.puff = 0;
     this.placeTurrets(dt, walls, puff);
     this.placeCrate(h?.crate ?? null, puff);
-    this.placeAid(h?.aid ?? null, puff);
+    this.placeAid(h?.aid ?? depot, !!h?.aid || !!depot?.on, puff);
     this.placeRiders(dt, riders, puff);
     this.placeDrops(h?.drops ?? [], puff);
     this.placeThings(dt, gadgets, puff);
@@ -337,7 +337,8 @@ export class HordeView {
     if (puff && Math.random() < 0.5) this.effects.emit({ at: { x: c.x + rnd(0.4), y: c.y + 0.5, z: c.z + rnd(0.25) }, n: 1, color: '#d9b3ff', dir: { x: 0, y: 1, z: 0 }, speed: [0.4, 1.2], spread: 0.2, size: [0.02, 0.05], life: [0.7, 1.4], glow: 1 });
   }
 
-  private placeAid(c: Aid | null, puff: boolean) {
+  /** `on`: it has something to sell, and it shows. */
+  private placeAid(c: Vec3 | null, on: boolean, puff: boolean) {
     if (!c) {
       this.aid?.removeFromParent();
       this.aid = null;
@@ -351,7 +352,8 @@ export class HordeView {
       this.root.add(this.aid);
     }
     this.aid.position.set(c.x, c.y, c.z);
-    if (puff && Math.floor(this.time * 20) % 14 === 0) this.effects.emit({ at: { x: c.x + 0.46, y: c.y + 1.38, z: c.z + 0.26 }, n: 1, color: '#ff4a3a', speed: [0, 0], spread: 1, size: [0.16, 0.2], life: [0.12, 0.2], glow: 1 });
+    this.aid.children[1]!.visible = on;
+    if (on && puff && Math.floor(this.time * 20) % 14 === 0) this.effects.emit({ at: { x: c.x + 0.46, y: c.y + 1.38, z: c.z + 0.26 }, n: 1, color: '#ff4a3a', speed: [0, 0], spread: 1, size: [0.16, 0.2], life: [0.12, 0.2], glow: 1 });
   }
 
   /** What people are driving. */

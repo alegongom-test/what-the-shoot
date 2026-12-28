@@ -330,6 +330,15 @@ export class Sound {
     this.hiss(out, { type: 'bandpass', from: 700, to: 300, q: 1, time: 0.6, gain: 0.4, attack: 0.1 });
     if (!arrives) this.tone(out, { type: 'triangle', from: 62, to: 96, time: 1.3, gain: 0.5, delay: 0.5 });
   }
+  /** A steel shutter rolling up. */
+  shutter(at: Vec3) {
+    const out = this.out({ at, gain: 0.6 }, 60, 1.6);
+    if (!out) return;
+    this.tone(out, { type: 'sawtooth', from: 70, to: 120, time: 1, gain: 0.22 });
+    for (let i = 0; i < 15; i++) this.hiss(out, { type: 'bandpass', from: 1500 + (i % 2) * 700, q: 3, time: 0.05, gain: 0.6, delay: i * 0.066 });
+    this.tone(out, { type: 'triangle', from: 190, to: 90, time: 0.3, gain: 0.8, delay: 1 });
+    this.hiss(out, { type: 'bandpass', from: 900, q: 2, time: 0.14, gain: 0.8, delay: 1 });
+  }
   poof(at: Vec3) {
     const out = this.out({ at, gain: 0.35 }, 18, 0.4);
     if (out) this.hiss(out, { type: 'bandpass', from: 1800, to: 400, time: 0.3, gain: 0.8, attack: 0.02 });
