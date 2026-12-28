@@ -1,5 +1,6 @@
 import { isOutdoor, listLevels, levelElevation, levelView, pointInRing } from '@wts/core';
 import { liftRing, type GameMap, type Pickup, type Spawn, type Zone } from '@wts/maps';
+import { Gates } from './gates';
 import { Nav } from './nav';
 import { roomAtPoint, spotToWorld } from './rooms';
 import { World, type Vec3 } from './world';
@@ -14,6 +15,8 @@ export interface PreparedMap {
   nav: Nav;
   /** Where something can be left on the floor: with room around, and within reach. */
   spots: Vec3[];
+  /** Doors to pay for, if the map has any. They're open until a match closes them. */
+  gates: Gates | null;
 }
 
 export function prepareMap(map: GameMap): PreparedMap {
@@ -21,17 +24,14 @@ export function prepareMap(map: GameMap): PreparedMap {
   const nav = new Nav(world);
   for (const l of world.lifts) l.seal(false);
   const auto = autoSpots(map, nav);
-  return {
-    map: {
-      ...map,
-      spawns: map.spawns.length ? map.spawns : auto.spawns,
-      pickups: map.pickups.length ? map.pickups : auto.pickups,
-      zones: map.zones.length ? map.zones : auto.zones,
-    },
-    world,
-    nav,
-    spots: roomy(nav),
+  const full: GameMap = {
+    ...map,
+    spawns: map.spawns.length ? map.spawns : auto.spawns,
+    pickups: map.pickups.length ? map.pickups : auto.pickups,
+    zones: map.zones.length ? map.zones : auto.zones,
   };
+  const spots = roomy(nav);
+  return { map: full, world, nav, spots, gates: map.gates?.length ? new Gates(full, world, nav) : null };
 }
 
 const roomyOf = new WeakMap<Nav, Vec3[]>();
@@ -191,6 +191,18 @@ export function checkMap(map: GameMap): { errors: string[]; warnings: string[]; 
     const inside = floors.some((f, k) => levelView(map.plan, f.id).rooms.some((r) => r.kind !== 'void' && (k > 0 || !isOutdoor(r)) && ring.some((p) => pointInRing([p[0] * 0.9 + l.spec.p[0] * 0.1, p[1] * 0.9 + l.spec.p[1] * 0.1], r.polygon))));
     if (inside) warnings.push(`El ascensor ${i + 1} atraviesa una sala: tiene que ir por fuera, pegado a la pared exterior.`);
   });
+  const { gates } = prepared;
+  if (gates) {
+    const quote = (names: string[]) => [...new Set(names)].map((n) => `«${n}»`).join(', ');
+    if (gates.astray.length) errors.push(`La puerta de pago ${quote(gates.astray)} no está sobre ningún hueco de puerta.`);
+    const idle = gates.idle();
+    if (idle.length) warnings.push(`La puerta de pago ${quote(idle)} no cierra nada: se puede rodear.`);
+    if (gates.lost()) warnings.push('Hay una parte del mapa a la que no se llega ni abriendo todas las puertas de pago.');
+    const leaks = gates.leaks();
+    if (leaks.length) warnings.push(`Se puede entrar sin pagar, saltando o dejándose caer, en ${quote(leaks)}. En la partida lo impedirá una pared invisible.`);
+    if (map.depot && !gates.depot) warnings.push('El baúl de refuerzos está en un sitio inaccesible.');
+    else if (gates.depot && gates.zoneAt(gates.depot) === gates.start) warnings.push('El baúl de refuerzos está en la zona inicial: lo suyo es ponerlo tras una puerta.');
+  } else if (map.depot) warnings.push('El baúl de refuerzos solo sale en mapas con puertas de pago.');
   if (!map.spawns.length) warnings.push('Sin puntos de aparición: el juego los repartirá automáticamente.');
   return { errors, warnings, prepared };
 }

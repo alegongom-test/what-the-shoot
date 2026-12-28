@@ -1,6 +1,20 @@
 # Puertas que se compran, en No muertos
 
-Estado: **plan, sin empezar**.
+Estado: **hecho**, en la Base Lunar, el Castillo del Cuervo y La Plaza. Lo de abajo es el plan; aquí, lo que cambió al hacerlo:
+
+- **La Plaza en lugar de la Estación.** La galería de la Estación comunica todas las salas por arriba: solo se podrían cerrar los trenes y los quioscos.
+- **Por decidir:** se han seguido las cuatro propuestas del final.
+- **Pared invisible:** si pese a todo alguien llegara al borde de una zona cerrada, no puede entrar. El comprobador avisa de esos sitios, y en los tres mapas no hay ninguno.
+
+Rondas a las que llegan cuatro bots difíciles, de media, con un tope de 15 minutos:
+
+| Mapa | Partidas de cada tipo | Todo abierto | Con puertas |
+| --- | --- | --- | --- |
+| Base Lunar | 12 | 11,8 | 14,3 |
+| Castillo del Cuervo | 8 | 14 | 13,4 |
+| La Plaza | 8 | 15,3 | 16,4 |
+
+En la Base Lunar la diferencia (2,5) pasa un poco del margen de dos: con partes cerradas llegan por menos sitios. Los bots no compran refuerzos, así que falta ver cuánto ayudan jugando personas.
 
 ## La idea en corto
 

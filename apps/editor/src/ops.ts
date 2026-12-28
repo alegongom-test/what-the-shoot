@@ -2,17 +2,26 @@ import {
   addArcWall, catalogById, catalogPlacement, constrainObjects, constrainOpenings, detectRooms, dist, furnitureObb, levelExists, mergeLevelView, levelView, newId, nodeMap, pointInRing, projectOnWall, removeWall, roomAt, sagittaThrough, snapToNearestWall, stairRing, updateWall, wallKindInfo, wallLength, wallPoint, clampSagitta,
   type FurnitureItem, type Light, type LevelId, type Opening, type PlanContent, type Vec2, type WallGraph, type WallKind,
 } from '@wts/core';
-import { liftRing, type GameMap, type Lift, type Pickup, type Spawn, type Zone } from '@wts/maps';
+import { liftRing, type GameMap, type Gate, type Lift, type Pickup, type Spawn, type Zone } from '@wts/maps';
 
 /**
  * Everything the editor can do to a map, as functions from one map (or one floor of its plan) to
  * the next. No state and no screen here: the store keeps the history, the canvas draws.
  */
-export type SelKind = 'wall' | 'node' | 'room' | 'furniture' | 'light' | 'opening' | 'spawns' | 'pickups' | 'zones' | 'lifts';
+export type SelKind = 'wall' | 'node' | 'room' | 'furniture' | 'light' | 'opening' | 'spawns' | 'pickups' | 'zones' | 'lifts' | 'gates' | 'depot';
 export type Sel = { kind: SelKind; id: string };
 /** Things of the map itself, not of its plan. Lifts belong to every floor. */
-export type SpotKind = 'spawns' | 'pickups' | 'zones' | 'lifts';
-export const isSpot = (k: SelKind): k is SpotKind => k === 'spawns' || k === 'pickups' || k === 'zones' || k === 'lifts';
+export type SpotKind = 'spawns' | 'pickups' | 'zones' | 'lifts' | 'gates' | 'depot';
+const SPOTS: readonly SelKind[] = ['spawns', 'pickups', 'zones', 'lifts', 'gates', 'depot'];
+export const isSpot = (k: SelKind): k is SpotKind => SPOTS.includes(k);
+interface Placed {
+  id: string;
+  p: Vec2;
+  level?: LevelId;
+}
+/** The things of a kind there are. There's a single box of reinforcements, so it goes without an id of its own. */
+export const spotsOf = (map: GameMap, kind: SpotKind): readonly Placed[] => (kind === 'depot' ? (map.depot ? [{ ...map.depot, id: 'depot' }] : []) : map[kind]);
+export const spotOf = (map: GameMap, s: Sel): Placed | undefined => (isSpot(s.kind) ? spotsOf(map, s.kind).find((x) => x.id === s.id) : undefined);
 
 const round = (v: number, k = 1000) => Math.round(v * k) / k;
 
@@ -26,7 +35,47 @@ export function editFloor(map: GameMap, level: LevelId, fn: (c: PlanContent) => 
     next = { ...next, rooms: detectRooms(next.walls, prev.rooms) };
   }
   next = constrainObjects(prev, constrainOpenings(prev, next));
-  return { ...map, plan: mergeLevelView(map.plan, level, next) };
+  return { ...map, gates: moveGates(map.gates, level, prev, next), plan: mergeLevelView(map.plan, level, next) };
+}
+
+/** Whether people walk through it. */
+const isWay = (o: Opening) => o.kind !== 'window' && o.sillHeight < 0.36;
+const centres = (c: PlanContent): Map<string, Vec2> => {
+  const pos = nodeMap(c.walls);
+  const edges = new Map(c.walls.edges.map((e) => [e.id, e]));
+  return new Map(c.openings.filter(isWay).flatMap((o) => {
+    const e = edges.get(o.edgeId);
+    return e ? [[o.id, wallPoint(pos.get(e.a)!, pos.get(e.b)!, e.sagitta, o.offset)] as const] : [];
+  }));
+};
+/** Doors to pay for go wherever the way they close goes, and away with it. */
+function moveGates(gates: Gate[], level: LevelId, prev: PlanContent, next: PlanContent): Gate[] {
+  if (!gates.some((g) => g.level === level) || (prev.walls === next.walls && prev.openings === next.openings)) return gates;
+  const [was, now] = [centres(prev), centres(next)];
+  return gates.flatMap((g) => {
+    const id = g.level === level && [...was].filter(([, p]) => dist(p, g.p) < 0.3).sort((a, b) => dist(a[1], g.p) - dist(b[1], g.p))[0]?.[0];
+    if (!id) return [g];
+    const p = now.get(id);
+    return p ? [{ ...g, p: [round(p[0]), round(p[1])] as Vec2 }] : [];
+  });
+}
+/** The middle of the way through closest to a point, to put a door there. */
+export function wayAt(c: PlanContent, p: Vec2, reach = 1): Vec2 | null {
+  const best = [...centres(c).values()].filter((q) => dist(p, q) < reach).sort((a, b) => dist(a, p) - dist(b, p))[0];
+  return best ? [round(best[0]), round(best[1])] : null;
+}
+/** One more door to pay for; those with the same name are paid together, so they cost the same. */
+export function addGate(map: GameMap, level: LevelId, p: Vec2, name: string, price: number): { map: GameMap; sel: Sel } | null {
+  if (map.gates.some((g) => g.level === level && dist(g.p, p) < 0.3)) return null;
+  const id = newId();
+  return { map: { ...map, gates: [...map.gates.map((g) => (g.name === name ? { ...g, price } : g)), { id, p, level, name, price }] }, sel: { kind: 'gates', id } };
+}
+export function patchGate(map: GameMap, id: string, p: { name?: string; price?: number }): GameMap {
+  const g = map.gates.find((x) => x.id === id);
+  if (!g) return map;
+  const name = p.name ?? g.name;
+  const price = p.price ?? map.gates.find((x) => x.id !== id && x.name === name)?.price ?? g.price;
+  return { ...map, gates: map.gates.map((x) => (x.id === id ? { ...x, name, price } : x.name === name ? { ...x, price } : x)) };
 }
 
 /** Doors and windows after their walls change: they stay where they were, on whatever piece is there now. */
@@ -223,7 +272,8 @@ const patchIn = <T extends { id: string }>(list: T[], id: string, patch: Partial
 
 /** Changes the fields of the selected thing. */
 export function patch(map: GameMap, level: LevelId, sel: Sel, p: Record<string, unknown>): GameMap {
-  if (isSpot(sel.kind)) return { ...map, [sel.kind]: patchIn(map[sel.kind] as (Spawn | Pickup | Zone | Lift)[], sel.id, p) };
+  if (sel.kind === 'depot') return map.depot ? { ...map, depot: { ...map.depot, ...p } } : map;
+  if (isSpot(sel.kind)) return { ...map, [sel.kind]: patchIn(map[sel.kind] as (Spawn | Pickup | Zone | Lift | Gate)[], sel.id, p) };
   return editFloor(map, level, (c) => {
     switch (sel.kind) {
       case 'wall':
@@ -243,6 +293,7 @@ export function patch(map: GameMap, level: LevelId, sel: Sel, p: Record<string, 
 }
 
 export function remove(map: GameMap, level: LevelId, sel: Sel): GameMap {
+  if (sel.kind === 'depot') return { ...map, depot: null };
   if (isSpot(sel.kind)) return { ...map, [sel.kind]: (map[sel.kind] as { id: string }[]).filter((x) => x.id !== sel.id) };
   const without = <T extends { id: string }>(l: T[]) => l.filter((x) => x.id !== sel.id);
   return editFloor(map, level, (c) => {
@@ -265,6 +316,8 @@ export function remove(map: GameMap, level: LevelId, sel: Sel): GameMap {
 
 export function duplicate(map: GameMap, level: LevelId, sel: Sel): { map: GameMap; sel: Sel } | null {
   const id = newId();
+  // There's one box, and a door closes one way.
+  if (sel.kind === 'gates' || sel.kind === 'depot') return null;
   if (isSpot(sel.kind)) {
     const s = map[sel.kind].find((x) => x.id === sel.id);
     return s ? { map: { ...map, [sel.kind]: [...map[sel.kind], { ...s, id, p: [s.p[0] + (sel.kind === 'lifts' ? 3 : 0.8), s.p[1]] }] }, sel: { ...sel, id } } : null;
@@ -282,7 +335,7 @@ export function duplicate(map: GameMap, level: LevelId, sel: Sel): { map: GameMa
   return next === map ? null : { map: next, sel: { ...sel, id } };
 }
 
-export function addSpot(map: GameMap, level: LevelId, kind: Exclude<SpotKind, 'lifts'>, p: Vec2, extra: Partial<Spawn & Pickup & Zone>): { map: GameMap; sel: Sel } {
+export function addSpot(map: GameMap, level: LevelId, kind: Exclude<SpotKind, 'lifts' | 'gates' | 'depot'>, p: Vec2, extra: Partial<Spawn & Pickup & Zone>): { map: GameMap; sel: Sel } {
   const id = newId();
   const base = { id, p, level };
   const made = kind === 'spawns' ? { ...base, yaw: extra.yaw ?? 0, ...(extra.team ? { team: extra.team } : {}) } : kind === 'zones' ? { ...base, r: extra.r ?? 2 } : { ...base, kind: extra.kind ?? 'health', ...(extra.weapon ? { weapon: extra.weapon } : {}) };
@@ -329,12 +382,12 @@ export const inLift = (l: Lift, p: Vec2) => pointInRing(p, liftRing(l));
 /** Drops the spots of floors that no longer exist. */
 export function pruneSpots(map: GameMap): GameMap {
   const ok = (s: { level: string | null }) => levelExists(map.plan, s.level);
-  return { ...map, spawns: map.spawns.filter(ok), pickups: map.pickups.filter(ok), zones: map.zones.filter(ok) };
+  return { ...map, spawns: map.spawns.filter(ok), pickups: map.pickups.filter(ok), zones: map.zones.filter(ok), gates: map.gates.filter(ok), depot: map.depot && ok(map.depot) ? map.depot : null };
 }
 
 export function exists(map: GameMap, level: LevelId, sel: Sel): boolean {
   if (sel.kind === 'lifts') return map.lifts.some((x) => x.id === sel.id);
-  if (isSpot(sel.kind)) return map[sel.kind].some((x) => x.id === sel.id && x.level === level);
+  if (isSpot(sel.kind)) return spotOf(map, sel)?.level === level;
   const c = levelView(map.plan, level);
   const list = { wall: c.walls.edges, node: c.walls.nodes, room: c.rooms, furniture: c.furniture, light: c.lights, opening: c.openings }[sel.kind as 'wall'];
   return list.some((x) => x.id === sel.id);

@@ -10,10 +10,11 @@ import { weaponThumbs } from './thumbs';
 /** Against the undead: what points buy. In practice, everything there is, for free. The match goes on meanwhile. */
 const props = defineProps<{ game: Game }>();
 const hud = computed(() => props.game.hud);
-const TABS = [['basic', 'Lo básico'], ['foes', 'No muertos'], ['weapons', 'Armas'], ['crazy', 'Armas locas'], ['mods', 'Accesorios'], ['streaks', 'Recompensas'], ['powers', 'Mejoras'], ['builds', 'Defensas']] as const;
+const TABS = [['basic', 'Lo básico'], ['foes', 'No muertos'], ['weapons', 'Armas'], ['crazy', 'Armas locas'], ['mods', 'Accesorios'], ['streaks', 'Recompensas'], ['powers', 'Mejoras'], ['builds', 'Defensas'], ['depot', 'Refuerzos']] as const;
 const lab = !!props.game.match.mode.lab;
-const tabs = TABS.filter(([id]) => (lab ? id !== 'basic' : id !== 'foes' && id !== 'streaks'));
-const tab = ref<(typeof TABS)[number][0]>(lab ? 'crazy' : 'basic');
+const { depot, gates } = props.game.match;
+const tabs = TABS.filter(([id]) => (id === 'depot' ? !!depot : lab ? id !== 'basic' : id !== 'foes' && id !== 'streaks'));
+const tab = ref<(typeof TABS)[number][0]>(lab ? 'crazy' : hud.value.atDepot ? 'depot' : 'basic');
 const thumbs = shallowRef<Record<string, string>>({});
 const FAMILIES: [string, WeaponClass[]][] = [['Pistolas', ['pistol']], ['Subfusiles', ['smg']], ['Escopetas', ['shotgun']], ['Fusiles', ['rifle']], ['Precisión', ['sniper']], ['Pesadas', ['lmg', 'launcher']]];
 
@@ -34,6 +35,8 @@ const foes = computed(() => (beat.value, [item('z:none', 'Que se vayan todos', '
 const streaks = computed(() => (beat.value, STREAK_LEVELS.map((l) => ({ name: `${l} bajas seguidas`, list: STREAKS.filter((s) => s.level === l).map((s) => item(`s:${s.id}`, s.name, s.description)) }))));
 const boosts = computed(() => (beat.value, BOOSTS.map((b) => item(`b:${b.id}`, b.name, b.description))));
 const gifts = computed(() => (beat.value, GIFTS.map((g) => item(`a:${g.id}`, g.name, g.description))));
+/** The same three, where they're paid for. */
+const stock = computed(() => (beat.value, GIFTS.map((g) => item(`d:${g.id}`, g.name, g.description))));
 const { rules } = props.game.match;
 const powers = computed(() => (beat.value, POWERS.map((e) => item(e.id, e.name, e.description))));
 const builds = computed(() => (beat.value, BUILDS.filter((e) => (e.id === 'wall' ? rules.walls : rules.turrets)).map((e) => item(e.id, e.name, e.description))));
@@ -146,6 +149,14 @@ onBeforeUnmount(() => {
           </div>
         </section>
       </template>
+      <template v-else-if="tab === 'depot'">
+        <p class="dim">Se compran junto a la caja verde de {{ gates!.nameOf(gates!.zoneAt(depot!)) }}. Una por ronda para todo el equipo.</p>
+        <div class="cards">
+          <button v-for="i in stock" :key="i.id" :disabled="!!i.no || i.price > points" @click="buy(i)">
+            <b>{{ i.name }}</b><small>{{ i.about }}</small><em :class="{ short: !i.no && i.price > points }">{{ i.no ?? i.price }}</em>
+          </button>
+        </div>
+      </template>
       <template v-else-if="tab === 'powers' || tab === 'builds'">
         <p class="dim">{{ tab === 'powers' ? `Son para toda la partida, aunque caigas.${lab ? '' : ` Cada una que compras sube ${DEARER} puntos las siguientes.`}` : `Se levantan delante de ti. Caben ${rules.walls} barricadas y ${rules.turrets} torretas en total, y se gastan al usarse. ${lab ? '' : 'Si las quitas, recuperas la mitad de lo que les quede.'}` }}</p>
         <div class="cards">
@@ -176,7 +187,7 @@ onBeforeUnmount(() => {
   left: 50%;
   bottom: max(12px, env(safe-area-inset-bottom));
   translate: -50% 0;
-  width: min(900px, calc(100vw - 24px));
+  width: min(1010px, calc(100vw - 24px));
   max-height: min(58dvh, 520px);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);

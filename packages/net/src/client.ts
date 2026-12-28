@@ -119,7 +119,10 @@ export class OnlineMatch {
     }
     [match.teamScore.a, match.teamScore.b] = s.s;
     match.zone = s.z;
-    if (s.h) match.horde = s.h;
+    if (s.h) {
+      match.horde = s.h;
+      match.openGates(s.h.gates);
+    }
     if (s.b) match.setWalls(s.b);
     if (s.o) match.hunt = s.o;
     Object.assign(match.weather, s.w);
@@ -172,6 +175,7 @@ export class OnlineMatch {
         return e.attacker === id;
       case 'power':
       case 'boost':
+      case 'gate':
         return true;
       case 'spawn':
       case 'pickup':

@@ -48,6 +48,8 @@ export class Lift {
   /** How open the doors are, 0…1, on the floor the cabin is at. */
   open = 1;
   readonly boxes: BoxCollider[] = [];
+  /** Floors where it doesn't stop: they're in a closed zone. */
+  barred: readonly boolean[] = [];
   private cabin: BoxCollider[] = [];
   private doors: BoxCollider[] = [];
   /** When it stopped and when a floor was last chosen. */
@@ -198,14 +200,15 @@ export class Lift {
     if (this.holds(p)) {
       if (!this.waiting) return;
       const n = this.floors.length;
-      let k = ((s.pick ?? s.at) + 1) % n;
-      if (k === s.at) k = (k + 1) % n;
-      s.pick = k === s.at ? null : k;
+      let k = s.pick ?? s.at;
+      // The next one it may go to.
+      for (let i = 0; i < n && (!i || k === s.at || this.barred[k]); i++) k = (k + 1) % n;
+      s.pick = k === s.at || this.barred[k] ? null : k;
       this.picked = t;
       return;
     }
     const floor = this.callableFrom(p);
-    if (floor === null) return;
+    if (floor === null || this.barred[floor]) return;
     if (this.waiting && s.at === floor) this.stopped = t;
     else if (!s.calls.includes(floor) && !(s.shut !== null && s.to === floor)) s.calls.push(floor);
   }

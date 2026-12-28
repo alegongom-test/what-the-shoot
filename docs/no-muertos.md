@@ -100,7 +100,7 @@ Desde la ronda 2, cada ronda tiene un 40 % de probabilidad de que aparezca un ba
 
 ### Caja de refuerzos
 
-Desde la ronda 3, al acabar cada ronda hay un 35 % de probabilidad de que llegue una caja verde con antena. Cuesta **2000**, se ve qué trae antes de pagar y desaparece si nadie la compra antes del siguiente descanso.
+En los mapas con [puertas de pago](#puertas-de-pago) está fija tras una de ellas. En los demás, desde la ronda 3, al acabar cada ronda hay un 35 % de probabilidad de que llegue una caja verde con antena. Cuesta **2000**, se ve qué trae antes de pagar y desaparece si nadie la compra antes del siguiente descanso.
 
 | Trae | Qué es |
 | --- | --- |
@@ -111,6 +111,23 @@ Desde la ronda 3, al acabar cada ronda hay un 35 % de probabilidad de que llegue
 - Mientras se conduce, el cuerpo queda a salvo dentro de la caja. El botón de acción sirve para volver antes.
 - Si rompen el vehículo, explota y se vuelve al cuerpo con la vida que se tenía.
 - Los ayudantes no reviven, no cuentan para la dificultad y no salen en la clasificación. Si solo quedan ellos, la partida termina.
+
+### Puertas de pago
+
+En la **Base Lunar**, el **Castillo del Cuervo** y **La Plaza**, partes del mapa empiezan cerradas con persianas. Paga quien pulsa el botón de acción delante de la puerta, en cualquier momento, y se abre para todos hasta el final de la partida.
+
+| Mapa | 750 | 1250 | 2000 |
+| --- | --- | --- | --- |
+| Base Lunar | Hábitat, Invernadero | Laboratorio | Refuerzos (Hangar) |
+| Castillo del Cuervo | Capilla, Caballerizas | Campanario | Refuerzos (Gran salón, cocinas y salón del trono) |
+| La Plaza | Casa pequeña | Casa grande | Refuerzos (Taller) |
+
+- Un solo pago abre todas las puertas con el mismo nombre, y las ventanas de esa parte.
+- De una sala cerrada no se usa nada y en ella no aparece nadie, ni los no muertos.
+- En «Refuerzos», la caja verde vende las tres cosas a elegir por 2000 puntos, **una por ronda para todo el equipo**.
+- Los bots solo abren puertas si no queda ninguna persona en pie.
+
+El plan y las decisiones: [puertas.md](puertas.md).
 
 ### Accesorios locos
 
@@ -212,6 +229,6 @@ En el modo **Práctica**, la tienda da gratis las armas locas, los accesorios, l
 
 ## Dónde está cada cosa
 
-En `packages/sim/src`: armas en `crazy.ts`, sus efectos en `havoc.ts`, mejoras y potenciadores en `powers.ts`, defensas en `turrets.ts`, vehículos y ayudantes en `rides.ts`, precios en `shop.ts` y enemigos en `foes.ts`. El aspecto está en `locuras.ts` y `hordeView.ts`, en `packages/render/src`.
+En `packages/sim/src`: armas en `crazy.ts`, sus efectos en `havoc.ts`, mejoras y potenciadores en `powers.ts`, defensas en `turrets.ts`, vehículos y ayudantes en `rides.ts`, puertas de pago en `gates.ts`, precios en `shop.ts` y enemigos en `foes.ts`. El aspecto está en `locuras.ts`, `hordeView.ts` y `gateView.ts`, en `packages/render/src`.
 
 El orden de `POWERS` y `BUILDS` viaja por la red: lo nuevo se añade al final y se sube `PROTOCOL`.

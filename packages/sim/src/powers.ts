@@ -1,5 +1,6 @@
 import { eyeAt, forwardOf, type Match, type Player } from './match';
 import { mendable, type Mendable } from './mend';
+import type { GateDef } from './gates';
 import type { Lift } from './lifts';
 import { AID, type Aid } from './rides';
 import { refundOf } from './turrets';
@@ -70,9 +71,19 @@ export type Use =
   | { kind: 'lift'; lift: Lift; inside: boolean; floor: number }
   | { kind: 'crate'; crate: Crate }
   | { kind: 'aid'; aid: Aid }
+  /** A door to pay for. */
+  | { kind: 'gate'; gate: GateDef }
+  /** The box that never leaves: one chooses in the shop. */
+  | { kind: 'depot'; at: Vec3 }
   /** `whose`: the mate who built it, and has to be asked. */
   | { kind: 'built'; wall: Wall; refund: number; whose: Player | null }
   | { kind: 'mend'; what: Mendable };
+
+/** Whether somebody is next to the box that never leaves, in the same room. */
+export function byDepot(m: Match, p: Vec3, more = 0): boolean {
+  const { depot } = m;
+  return !!depot && Math.abs(depot.y - p.y) < 1.4 && Math.hypot(depot.x - p.x, depot.z - p.z) < AID.reach + more && !m.shut(depot);
+}
 
 export function useOf(m: Match, p: Player): Use | null {
   if (p.ride) return null;
@@ -84,6 +95,9 @@ export function useOf(m: Match, p: Player): Use | null {
   if (aid && p.down <= 0 && Math.abs(aid.y - p.y) < 1.4 && Math.hypot(aid.x - p.x, aid.z - p.z) < AID.reach) return { kind: 'aid', aid };
   if (lift) return { kind: 'lift', ...lift };
   if (p.down > 0) return null;
+  const gate = m.horde && m.gates?.near(p);
+  if (gate) return { kind: 'gate', gate };
+  if (byDepot(m, p)) return { kind: 'depot', at: m.depot! };
   let wall: Wall | null = null;
   for (const w of m.walls) {
     // One has to look at it, from close up.

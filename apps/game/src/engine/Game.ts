@@ -2,7 +2,7 @@ import { listLevels } from '@wts/core';
 import { BUILTIN_MAPS, type GameMap, type Team } from '@wts/maps';
 import { botProfiles, OnlineMatch, type MatchStart, type RosterEntry } from '@wts/net';
 import {
-  autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, HordeView, isTouch, Lighting, MapView, Pickups, PRESETS, QUALITY, REACH, roomFor, Sight, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality, type Rider,
+  autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, GateView, HordeView, isTouch, Lighting, MapView, Pickups, PRESETS, QUALITY, REACH, roomFor, Sight, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality, type Rider,
 } from '@wts/render';
 import {
   aimedThing, AID, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeAt, eyeOf, forwardOf, giftById, RIDES, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, unseen, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally,
@@ -40,6 +40,8 @@ export interface GameOptions {
   onProgress?: (r: MatchResult | null) => void;
   /** Online: the match is over. */
   onEnd?: () => void;
+  /** Filmed instead of played (src/film): the match comes made, `me` isn't in it, and each frame says where it's seen from. It moves only when it's told to. */
+  film?: { match: Match; me: Player; skins: ReadonlyMap<string, CharacterSkin>; view: (dt: number) => { at: Vec3; look: Vec3; fov: number } | null };
 }
 
 export interface FeedLine {
@@ -115,7 +117,7 @@ const newHud = () => ({
   /** A lift within reach: whether it's inside it, and its floors. */
   lift: null as null | { inside: boolean; moving: boolean; here: boolean; called: boolean; at: number; pick: number; floors: string[] },
   /** What the "use" button would do besides lifts: take what's in the crate, or take away something built. `loses`: the weapon it would replace. `ready`: the pad's button isn't busy reloading. */
-  use: null as null | { kind: 'crate' | 'aid' | 'ride' | 'built' | 'mend'; name: string; points: number; loses: string; no: string; ready: boolean; /** The mate it belongs to, who has to be asked. */ whose: string },
+  use: null as null | { kind: 'crate' | 'aid' | 'ride' | 'built' | 'mend' | 'gate' | 'depot'; name: string; points: number; loses: string; no: string; ready: boolean; /** The mate it belongs to, who has to be asked. */ whose: string },
   /** 0…1: how far the repair it's making has got. */
   mending: 0,
   /** Powers bought. */
@@ -135,6 +137,8 @@ const newHud = () => ({
   /** Points just earned. */
   gains: [] as { id: number; n: number }[],
   shop: false,
+  /** It was opened from the box of reinforcements. */
+  atDepot: false,
   /** There's a shop in this mode; in practice everything in it is free. */
   sells: false,
   lab: false,
@@ -246,6 +250,7 @@ export class Game {
   private zone = new ZoneMarker();
   private walls = new WallsView();
   private crazy: HordeView;
+  private gates: GateView | null = null;
   private disguises: Disguises | null = null;
   private hands: ViewModel;
   private actors: Actor[] = [];
@@ -286,18 +291,19 @@ export class Game {
     private opts: GameOptions,
   ) {
     this.quality = QUALITY[settings.quality === 'auto' ? autoQuality() : settings.quality];
-    const { online } = opts;
+    const { online, film } = opts;
     if (online) this.online = new OnlineMatch(online.start, online.link.state.id, opts.name, (i) => online.link.send({ t: 'i', i }));
-    const prepared = this.online?.prepared ?? prepareMap(opts.map);
+    const prepared = this.online?.prepared ?? film?.match.prepared ?? prepareMap(opts.map);
     this.floors = listLevels(prepared.map.plan).map((l) => l.name);
-    this.match = this.online?.match ?? new Match(prepared, { mode: opts.mode, rules: opts.rules, seed: (Math.random() * 2 ** 31) | 0, hunter: opts.role === 'hunter' ? 'me' : opts.role === 'prop' ? 'bot-0' : undefined });
+    this.match = this.online?.match ?? film?.match ?? new Match(prepared, { mode: opts.mode, rules: opts.rules, seed: (Math.random() * 2 ** 31) | 0, hunter: opts.role === 'hunter' ? 'me' : opts.role === 'prop' ? 'bot-0' : undefined });
 
     // Players.
     const { teams } = this.match.mode;
-    const me = (this.me = this.online?.me ?? this.match.add({ id: 'me', name: opts.name || 'Yo', loadout: opts.loadout, team: teams ? 'a' : undefined }));
+    const me = (this.me = this.online?.me ?? film?.me ?? this.match.add({ id: 'me', name: opts.name || 'Yo', loadout: opts.loadout, team: teams ? 'a' : undefined }));
     Object.assign(me.loadout, opts.loadout);
     this.skins.set(me.id, opts.skin);
-    if (online) for (const p of online.start.players) this.skins.set(p.id, p.skin);
+    if (film) for (const [id, skin] of film.skins) this.skins.set(id, skin);
+    else if (online) for (const p of online.start.players) this.skins.set(p.id, p.skin);
     else {
       const profile = botProfiles();
       const dummies = opts.mode === 'practice';
@@ -332,15 +338,18 @@ export class Game {
     if (this.match.mode.hide) this.scene.add((this.disguises = new Disguises(this.view)).root);
     this.crazy = new HordeView(this.effects);
     this.scene.add(this.crazy.root);
+    if (this.match.gates) this.scene.add((this.gates = new GateView(this.match.gates)).root);
     for (const p of this.match.players) this.addActor(p);
-    this.mine = this.actor(me.id)!;
+    this.mine = this.actor(me.id) ?? this.addActor(me);
     this.mine.body.object.visible = false;
+    // It only lends its eyes.
+    if (film) this.actors.splice(this.actors.indexOf(this.mine), 1);
     this.hands = new ViewModel(this.mine.body.skin);
     this.hands.setLight(this.light.sunDir, this.light.look.sun, this.light.look.sunPower * 0.8, this.light.look.hemi, this.scene.environment);
     this.look.yaw = me.yaw;
     this.step.y = me.y;
 
-    if (!this.touch) {
+    if (!this.touch && !film) {
       this.input = new DesktopInput(canvas, this.controls, () => this.pause());
       this.wakeMouse();
     }
@@ -451,6 +460,7 @@ export class Game {
     this.warmUp();
     if (this.opts.online) this.listen(this.opts.online);
     this.hud.ready = true;
+    if (this.opts.film) return;
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
   }
@@ -502,7 +512,7 @@ export class Game {
 
   // ---------- flow ----------
   private onHide = () => {
-    if (document.hidden) this.pause();
+    if (document.hidden && !this.opts.film) this.pause();
   };
 
   /** Whether the player is on the field, with nothing on top. */
@@ -585,11 +595,12 @@ export class Game {
     this.input?.lock().catch(() => this.pause());
   }
   /** What points buy: the mouse is needed there, and the match goes on. */
-  openShop() {
+  openShop(atDepot = false) {
     const { hud, me } = this;
     if (!this.match.horde || hud.paused || hud.over || !me.alive || me.down > 0 || me.ride) return;
     this.controls.release();
     this.input?.free();
+    hud.atDepot = atDepot;
     hud.shop = true;
   }
   closeShop() {
@@ -680,6 +691,7 @@ export class Game {
     device.playing = false;
     this.walls.dispose();
     this.crazy.dispose();
+    this.gates?.dispose();
     this.disguises?.dispose();
     if (this.opts.online) this.opts.online.link.listener = null;
     cancelAnimationFrame(this.raf);
@@ -803,6 +815,8 @@ export class Game {
   private readInput(): Input {
     const c = this.controls;
     const b = c.takeButtons();
+    // There one chooses, so the button opens the list.
+    if (b.use && this.hud.use?.kind === 'depot' && !this.hud.use.no && !this.hud.shop) this.openShop(true);
     const i: Input = {
       ...idleInput(), ...b, forward: c.forward, right: c.right, yaw: this.look.yaw, pitch: this.look.pitch, crouch: c.crouch, sprint: c.sprint, slot: c.slot,
       fire: b.fire || (!this.match.hunt && this.touch && !device.pad && settings.autoFire && this.hud.onEnemy), ads: c.ads,
@@ -1027,6 +1041,13 @@ export class Game {
           sound.chime();
           this.notice('Ha llegado una caja de refuerzos', `${giftById(this.match.horde?.aid?.gift ?? '')?.name ?? 'Un regalo'} por ${AID.price}, hasta que acabe la próxima ronda`, 5200);
           break;
+        case 'gate': {
+          for (const s of this.match.gates?.shutters ?? []) if (s.gate === e.gate) sound.shutter({ x: s.box.cx, y: s.box.y0 + 1.2, z: s.box.cz });
+          const { depot, gates } = this.match;
+          const here = !!depot && !!gates!.shutters.find((s) => s.gate === e.gate)?.zones.includes(gates!.zoneAt(depot));
+          this.notice(`Puerta abierta: ${e.name}`, here ? `Dentro hay refuerzos: elige uno por ${AID.price}, una vez por ronda` : e.player === me.id ? '' : `La paga ${this.match.player(e.player)?.name ?? 'el equipo'}`, here ? 5200 : 2800);
+          break;
+        }
         case 'ride':
           effects.poof(e.at);
           sound.power(e.on);
@@ -1416,7 +1437,8 @@ export class Game {
     if (puff) this.puffs = 0;
 
     this.walls.update(match.walls);
-    this.crazy.update(step, match.horde, match.walls, match.gadgets, this.riders(k));
+    this.gates?.update(step);
+    this.crazy.update(step, match.horde, match.walls, match.gadgets, this.riders(k), match.depot && { ...match.depot, on: !match.horde?.sold && !match.shut(match.depot) });
     this.moans(step);
     for (const [i, a] of this.actors.entries()) {
       const { p, prev, body } = a;
@@ -1655,6 +1677,18 @@ export class Game {
   private low = 0;
   private placeCamera(dt: number, k: number) {
     const { me, camera, match } = this;
+    const { film } = this.opts;
+    if (film) {
+      const v = film.view(dt);
+      if (!v) return;
+      camera.position.set(v.at.x, v.at.y, v.at.z);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(v.look.x, v.look.y, v.look.z);
+      camera.fov = v.fov;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      return;
+    }
     const { prev } = this.mine;
     this.shake *= Math.exp(-dt * 5);
     let fov = verticalFov(settings.fov);
@@ -1865,7 +1899,9 @@ export class Game {
     else if (u?.kind === 'aid') {
       const no = noSale(match, me, 'x:aid') ?? (me.points < AID.price ? 'No te llega' : '');
       next = { kind: 'aid', name: giftById(u.aid.gift)!.name, points: AID.price, loses: '', no, ready, whose: '' };
-    } else if (u?.kind === 'crate') {
+    } else if (u?.kind === 'gate') next = { kind: 'gate', name: u.gate.name, points: u.gate.price, loses: '', no: me.points < u.gate.price ? 'No te llega' : '', ready, whose: '' };
+    else if (u?.kind === 'depot') next = { kind: 'depot', name: 'Refuerzos', points: AID.price, loses: '', no: match.horde!.sold ? 'Vuelve en el próximo descanso' : me.points < AID.price ? 'No te llega' : '', ready, whose: '' };
+    else if (u?.kind === 'crate') {
       const no = noSale(match, me, 'x:crate') ?? (me.points < CRATE_PRICE ? 'No te llega' : '');
       next = { kind: 'crate', name: weaponName(u.crate.weapon), points: CRATE_PRICE, loses: me.weapons.length >= carryOf(me) ? def.name : '', no, ready, whose: '' };
     } else if (u?.kind === 'built') next = { kind: 'built', name: buildById(u.wall.kind).name, points: u.refund, loses: '', no: '', ready, whose: u.whose?.name ?? '' };
@@ -1966,6 +2002,9 @@ export class Game {
       if (c && me.alive) add('crate', 'zone', `${weaponName(c.weapon)} · ${Math.round(Math.hypot(c.x - me.x, c.z - me.z))} m`, '#c79bff', c.x, c.y + 1.9, c.z, true);
       const { aid } = match.horde;
       if (aid && me.alive && !me.ride) add('aid', 'zone', `${giftById(aid.gift)!.name} · ${Math.round(Math.hypot(aid.x - me.x, aid.z - me.z))} m`, '#a6e86a', aid.x, aid.y + 1.9, aid.z, true);
+      const { depot } = match;
+      // In a break it's pointed at from anywhere; in the middle of a round, only when looking its way.
+      if (depot && me.alive && !me.ride && !match.horde.sold && !match.shut(depot)) add('depot', 'zone', `Refuerzos · ${Math.round(Math.hypot(depot.x - me.x, depot.z - me.z))} m`, '#a6e86a', depot.x, depot.y + 1.9, depot.z, match.horde.phase === 'break');
       if (this.asked && (this.asked.until < this.clock || !match.walls.some((w) => Math.hypot(w.x - this.asked!.at.x, w.z - this.asked!.at.z) < 0.1))) this.asked = null;
       if (this.asked) add('asked', 'zone', `${this.asked.name}: quita esto`, '#ffb02e', this.asked.at.x, this.asked.at.y + 1.2, this.asked.at.z, true);
       for (const d of match.horde.drops) add(`drop${d.id}`, 'zone', boostById(d.kind).name, BOOST_COLORS[d.kind], d.x, d.y + 1.7, d.z, true);

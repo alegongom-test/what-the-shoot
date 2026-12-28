@@ -13,7 +13,7 @@ const ASIDE = 0.28;
 const HOP = { up: 1.02, down: 1.9, cells: 6, cost: 2 };
 /** Boxes one can climb onto. */
 const TOP = { min: 0.43, max: 2.9, half: 0.24 };
-const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+export const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 
 /** A point of a path. `lift`: it's reached riding that lift from one floor to another; `hop`: jumping from the one before. */
 export type Waypoint = Vec3 & { hop?: boolean; lift?: { index: number; from: number; to: number } };
@@ -43,7 +43,14 @@ export class Nav {
   /** Connected component of each node; `main` is the playable one. */
   readonly comp: Int32Array;
   readonly main: number;
-  readonly mainNodes: number[] = [];
+  /** Those one can get to right now: all of the playable ones, but for closed zones. */
+  mainNodes: number[] = [];
+  /** Nodes in closed zones, and under closed doors (see gates.ts). Null: everything is open. */
+  shut: Uint8Array | null = null;
+  /** Jumps over a closed door, as `from-to`. */
+  cut: ReadonlySet<string> | null = null;
+  /** Whether a point is in a closed zone, however close it is to an open one. */
+  closedAt: ((p: Vec3) => boolean) | null = null;
   private cols: number;
   /** Node in front of the doors of each lift, by floor; -1: there's no way out. */
   readonly stops: number[][];
@@ -155,7 +162,7 @@ export class Nav {
     const w = this.world;
     const list: Ledge[] = [];
     // Without glass, and with the railings as low as they look.
-    const panes = w.boxes.filter((b) => b.pane);
+    const panes = w.boxes.filter((b) => b.pane || b.shutter);
     const gone = panes.map((b) => b.gone);
     const tops = w.rails.map((r) => r.box.y1);
     for (const b of panes) b.gone = true;
@@ -371,6 +378,7 @@ export class Nav {
         for (let i = i0 - r; i <= i0 + r; i++) {
           if (Math.max(Math.abs(i - i0), Math.abs(j - j0)) !== r || i < 0 || i >= this.cols) continue;
           for (const n of this.cells.get(j * this.cols + i) ?? []) {
+            if (this.shut?.[n]) continue;
             const q = this.nodes[n]!;
             const d = Math.hypot(q.x - p.x, q.z - p.z) + Math.abs(q.y - p.y) * 2 + (any || this.comp[n] === this.main ? 0 : 50);
             if (Math.abs(q.y - p.y) < 1.4 && d < bestD) {
@@ -382,14 +390,14 @@ export class Nav {
     return best;
   }
 
-  /** From a place out of the paths (the roof of something): the closest point of them further down. */
-  wayDown(p: Vec3, maxR = 8): Vec3 | null {
+  /** From a place out of the paths (the roof of something): the closest point of them further down, at least `minR` away. */
+  wayDown(p: Vec3, maxR = 8, minR = 0): Vec3 | null {
     let best: Vec3 | null = null;
     let far = maxR;
     for (const i of this.mainNodes) {
       const q = this.nodes[i]!;
       const d = Math.hypot(q.x - p.x, q.z - p.z);
-      if (q.y > p.y + 0.4 || d >= far) continue;
+      if (q.y > p.y + 0.4 || d >= far || d < minR) continue;
       far = d;
       best = q;
     }
@@ -397,6 +405,7 @@ export class Nav {
   }
 
   reachable(p: Vec3): boolean {
+    if (this.closedAt?.(p)) return false;
     const n = this.nearest(p, 0.7);
     return n >= 0 && this.comp[n] === this.main;
   }
@@ -441,7 +450,7 @@ export class Nav {
       const p = this.nodes[cur]!;
       for (let k = 0; k < 8; k++) {
         const nb = this.links[cur * 8 + k]!;
-        if (nb < 0 || closed[nb] === run) continue;
+        if (nb < 0 || closed[nb] === run || this.shut?.[nb]) continue;
         const q = this.nodes[nb]!;
         const cost = g[cur]! + Math.hypot(p.x - q.x, p.z - q.z) * (1 + this.tight[nb]!);
         if (stamp[nb] === run && cost >= g[nb]!) continue;
@@ -452,6 +461,7 @@ export class Nav {
       }
       if (hop)
         for (const nb of this.hops.get(cur) ?? []) {
+          if (this.shut?.[nb] || this.cut?.has(`${cur}-${nb}`)) continue;
           if (this.world.guarded && this.fenced.has(`${cur}-${nb}`)) continue;
           const q = this.nodes[nb]!;
           const cost = g[cur]! + Math.hypot(p.x - q.x, p.z - q.z) + HOP.cost;
@@ -464,7 +474,7 @@ export class Nav {
       if (ride)
         for (const { index, floor } of this.rides.get(cur) ?? [])
           this.stops[index]!.forEach((nb, to) => {
-            if (nb < 0 || to === floor || closed[nb] === run) return;
+            if (nb < 0 || to === floor || closed[nb] === run || this.shut?.[nb]) return;
             const cost = g[cur]! + Math.max(ride(index, floor, to), Math.abs(this.nodes[nb]!.y - p.y));
             if (!Number.isFinite(cost) || (stamp[nb] === run && cost >= g[nb]!)) return;
             stamp[nb] = run;

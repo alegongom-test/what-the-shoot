@@ -6,7 +6,8 @@ import { freshHorde, Horde, POINTS, type HordeState } from './horde';
 import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, tollOf, type Form, type HuntState } from './props';
 import { land, PETARDO, puddle, stepHavoc, throughPortal, touched, unleash } from './havoc';
 import { type BoostKind, fullHealth, POWER, useOf } from './powers';
-import { deliver, noSale, priceOf } from './shop';
+import { deliver, noSale, priceIn } from './shop';
+import { GATE_ITEM, type Gates } from './gates';
 import { buildById, refundOf, stepTurrets, turretSpec } from './turrets';
 import { Wall, WALL, type BuiltKind, type WallRow } from './walls';
 import { modeById, ZONE_TIME, type ModeDef, type ModeId } from './modes';
@@ -304,6 +305,8 @@ export type GameEvent =
   | { type: 'roar'; player: string; at: Vec3 }
   | { type: 'slam'; at: Vec3; radius: number }
   | { type: 'wall'; at: Vec3; gone: boolean }
+  /** A door that has been paid for goes up. */
+  | { type: 'gate'; player: string; gate: number; name: string; at: Vec3 }
   | { type: 'zone'; index: number }
   /** Hide and seek: the hunt starts or ends; somebody takes a shape or finds no room for it, makes a noise (and gets points), hits, or shoots a real object. */
   | { type: 'hunt' }
@@ -397,6 +400,8 @@ export class Match {
   horde: HordeState | null = null;
   readonly brain: Horde | null = null;
   readonly walls: Wall[] = [];
+  /** Doors to pay for: null wherever everything is open. */
+  readonly gates: Gates | null;
   /** Hide and seek: how it's going, and who runs it (not on a client's copy). */
   hunt: HuntState | null = null;
   readonly keeper: Hunt | null = null;
@@ -427,6 +432,9 @@ export class Match {
     const { map, world, nav } = prepared;
     this.world = world;
     this.mode = modeById(opts.mode);
+    this.gates = this.mode.id === 'horde' ? prepared.gates : null;
+    // (Another match may have left them closed, and what comes next looks at the whole map.)
+    prepared.gates?.reset(false);
     // Up on a railing one would get to places the undead can't reach.
     world.guard(!!this.mode.coop);
     this.scoreLimit = opts.scoreLimit ?? 0;
@@ -451,6 +459,7 @@ export class Match {
       return { at: { ...n }, yaw: s.yaw, team: s.team };
     });
     if (!this.spawns.length) this.spawns = nav.mainNodes.filter((_, i) => i % 97 === 0).map((i) => ({ at: { ...nav.nodes[i]! }, yaw: 0 }));
+    this.gates?.reset(true);
     this.pickups = this.mode.pickups && (!this.calm || this.replica) ? map.pickups.filter((p) => !p.weapon || (!this.locked.has(p.weapon) && !this.mode.coop)).filter((p) => !this.mode.hide || p.kind === 'health' || p.kind === 'weapon').map((p) => ({ id: p.id, kind: p.kind, weapon: p.weapon, backIn: 0, spot: -1, home: at(p), ...at(p) })) : [];
     // What a map says is how many there are of each; where, only for weapons.
     if (!this.replica) for (const u of this.pickups) this.scatter(u);
@@ -472,6 +481,7 @@ export class Match {
     this.calm = this.over = false;
     this.time = 0;
     for (const l of this.world.lifts) l.reset();
+    this.gates?.reset(true);
     if (this.mode.coop || this.mode.lab) this.horde = freshHorde();
     if (this.mode.hide) this.hunt = freshHunt();
   }
@@ -591,7 +601,9 @@ export class Match {
     }
     const own = this.spawns.filter((s) => this.mode.teams && s.team === p.team);
     // Team spawns count while the match starts; later the safest point anywhere wins.
-    const list = this.time < 1 && own.length ? own : this.spawns;
+    const every = this.time < 1 && own.length ? own : this.spawns;
+    const open = this.gates ? every.filter((s) => !this.shut(s.at)) : every;
+    const list = open.length ? open : every;
     let best = list[0]!;
     let bestScore = -Infinity;
     for (const s of list) {
@@ -799,12 +811,33 @@ export class Match {
     if (p.alive) this.arm(p, dt);
   }
 
+  /** Whether a place is behind a door nobody has paid for: nothing there can be used, bought, taken or broken. */
+  shut(at: Vec3): boolean {
+    return !!this.prepared.nav.closedAt?.(at);
+  }
+  /** The same for a pane: it's in the wall, so what matters is what it has at each side. */
+  private shutPane(b: BoxCollider): boolean {
+    return !!this.prepared.nav.shut && [0.4, -0.4].some((d) => this.shut({ x: b.cx - b.uz * d, y: (b.y0 + b.y1) / 2, z: b.cz + b.ux * d }));
+  }
+  /** On whoever decides it, or on a copy that's told so: which doors are open. */
+  openGates(bits: number) {
+    if (!this.gates || this.gates.bits === bits) return;
+    this.gates.set(bits);
+    if (this.horde) this.horde.gates = bits;
+    this.brain?.wallsChanged();
+  }
+  /** Where the box of reinforcements stays, in the maps that have a place for it. */
+  get depot(): Vec3 | null {
+    return this.horde && this.gates ? this.gates.depot : null;
+  }
+
   /** The "use" button: whatever is closest at hand. */
   private use(p: Player) {
     const u = useOf(this, p);
     if (u?.kind === 'lift') u.lift.press(p, this.time);
     else if (u?.kind === 'crate') this.buy(p, 'x:crate');
     else if (u?.kind === 'aid') this.buy(p, 'x:aid');
+    else if (u?.kind === 'gate') this.buy(p, `${GATE_ITEM}${u.gate.index}`);
     else if (u?.kind === 'built') {
       const owner = this.player(u.wall.owner);
       if (!owner || owner === p) return this.sell(u.wall, p);
@@ -861,6 +894,12 @@ export class Match {
     this.events.push({ type: 'piece', piece: p.index, state });
   }
   private wearCell(cell: number, damage: number) {
+    // No holes to look or shoot into a closed room.
+    if (this.gates && this.prepared.nav.shut) {
+      const { at, n, thick } = this.world.breaks!.place(cell);
+      const d = thick / 2 + 0.2;
+      if ([1, -1].some((s) => this.shut({ x: at.x + n.x * d * s, y: at.y + n.y * d * s, z: at.z + n.z * d * s }))) return;
+    }
     const state = this.world.breaks!.wear(cell, damage);
     if (state !== null) this.events.push({ type: 'hole', cell, state });
   }
@@ -878,7 +917,7 @@ export class Match {
     };
     const reach = radius * 0.6;
     const cells = breaks.closest(at, reach, 3).filter((c) => reaches(c.on));
-    const pieces = breaks.pieces.map((p) => ({ p, d: Math.max(0, far(p.at, at) - p.size / 2) })).filter(({ p, d }) => d < radius && p.state < 2 && reaches(p.at, p));
+    const pieces = breaks.pieces.map((p) => ({ p, d: Math.max(0, far(p.at, at) - p.size / 2) })).filter(({ p, d }) => d < radius && p.state < 2 && !this.shut(p.at) && reaches(p.at, p));
     for (const { cell, d } of cells) this.wearCell(cell, damage * 4 * (1 - d / reach));
     for (const { p, d } of pieces) this.wearPiece(p, damage * 2 * (1 - d / radius));
   }
@@ -1078,6 +1117,8 @@ export class Match {
       const q = w.resolve(x1, z1, p.y + step, p.y + height - 0.02);
       // Nothing moves a body further than it walked: that would take it to the other side of a wall.
       if (Math.hypot(q.x - x1, q.z - z1) > LEAP && !w.resolve(x0, z0, p.y + step, p.y + height - 0.02).hit) continue;
+      // Over a wall or down from somewhere: that's not a way into a closed room either.
+      if (this.prepared.nav.shut && this.shut({ x: q.x, y: p.y, z: q.z }) && !this.shut({ x: x0, y: p.y, z: z0 })) continue;
       p.x = q.x;
       p.z = q.z;
       if (p.grounded) {
@@ -1529,7 +1570,7 @@ export class Match {
       if (b.gone || (!b.pane && !b.loose)) continue;
       const c = { x: b.cx, y: (b.y0 + b.y1) / 2, z: b.cz };
       const d = Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z);
-      if (d > R) continue;
+      if (d > R || (b.pane ? this.shutPane(b) : this.shut(c))) continue;
       const dir = d > 1e-3 ? { x: (c.x - at.x) / d, y: (c.y - at.y) / d, z: (c.z - at.z) / d } : { x: 0, y: 1, z: 0 };
       if (b.loose) this.events.push({ type: 'prop', id: b.loose, at: c, dir, force: 3 * (1 - d / R) + 1 });
       else if (this.world.breakPane(b.pane!)) this.events.push({ type: 'glass', id: b.pane!, at: c, dir });
@@ -1911,7 +1952,7 @@ export class Match {
 
   /** Spends points. False if it can't be. */
   buy(p: Player, item: string): boolean {
-    const price = this.mode.lab ? 0 : priceOf(item, p);
+    const price = this.mode.lab ? 0 : priceIn(this, item, p);
     if (this.replica || this.over || !this.brain || !p.alive || p.down > 0 || p.ride || price === null || p.points < price || noSale(this, p, item)) return false;
     p.points -= price;
     deliver(this, p, item);
@@ -1936,7 +1977,7 @@ export class Match {
     const aside = r < room ? r - room : l < room ? room - l : 0;
     if (half < (turret ? room : 0.35)) return null;
     const at = turret ? { x: c.x + side.x * aside, y: p.y, z: c.z + side.z * aside, yaw: p.yaw, half: 0.3, kind, aim: p.yaw } : { x: c.x + (side.x * (r - l)) / 2, y: p.y, z: c.z + (side.z * (r - l)) / 2, yaw: p.yaw, half };
-    if (this.walls.some((w) => far(w, at) < 0.8) || this.players.some((q) => q.alive && q !== p && new Wall({ ...at, id: 0, health: 1 }).gap(q) < BODY_RADIUS)) return null;
+    if (this.walls.some((w) => far(w, at) < 0.8) || this.players.some((q) => q.alive && q !== p && new Wall({ ...at, id: 0, health: 1 }).gap(q) < BODY_RADIUS) || this.shut(at)) return null;
     return at;
   }
   raiseWall(p: Player, kind: BuiltKind = 'wall') {
@@ -1975,7 +2016,7 @@ export class Match {
   // ---------- pickups ----------
   private collect(p: Player) {
     for (const u of this.pickups) {
-      if (u.backIn > 0 || Math.abs(u.y - p.y) > 1.2 || Math.hypot(u.x - p.x, u.z - p.z) > 0.75) continue;
+      if (u.backIn > 0 || Math.abs(u.y - p.y) > 1.2 || Math.hypot(u.x - p.x, u.z - p.z) > 0.75 || this.shut(u)) continue;
       if (!this.take(p, u)) continue;
       u.backIn = PICKUP_BACK[u.kind];
       this.events.push({ type: 'pickup', player: p.id, id: u.id, kind: u.kind, weapon: u.weapon });
@@ -1993,7 +2034,7 @@ export class Match {
       const k = Math.floor(this.lots.next() * spots.length);
       at = spots[k]!;
       // Not in the hole where there was a floor, nor inside a barricade.
-      if (Math.abs(this.world.groundHeight(at.x, at.z, at.y + 0.3) - at.y) > 0.1 || this.walls.some((w) => w.gap(at) < 0.5)) continue;
+      if (Math.abs(this.world.groundHeight(at.x, at.z, at.y + 0.3) - at.y) > 0.1 || this.walls.some((w) => w.gap(at) < 0.5) || this.shut(at)) continue;
       const near = (list: readonly Vec3[], far: number) => list.reduce((n, o) => Math.min(n, gap(o) / far), 1);
       const s = near(this.pickups.filter((o) => o !== u), PICKUP_FAR.others) + near(this.players.filter((p) => p.alive && !p.foe), PICKUP_FAR.people) + near([u], PICKUP_FAR.before);
       if (s > score) [best, score] = [k, s];

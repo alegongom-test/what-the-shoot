@@ -1,4 +1,4 @@
-import { addLevel, emptyPlanContent, levelExists, levelView, newId, removeLevel, renameLevel, type LevelId, type PlanContent, type WallKind } from '@wts/core';
+import { addLevel, emptyPlanContent, levelExists, levelIndex, levelView, newId, removeLevel, renameLevel, type LevelId, type PlanContent, type WallKind } from '@wts/core';
 import { BUILTIN_MAPS, deleteUserMap, loadMap, newMap, parseMapFile, saveUserMap, type GameMap, type Pickup, type Spawn } from '@wts/maps';
 import { checkMap } from '@wts/sim';
 import { computed, reactive, ref, shallowRef, watch } from 'vue';
@@ -19,7 +19,7 @@ export const options = reactive({
   object: 'crate',
   /** Angle of the next object, radians. */
   turn: 0,
-  spot: { kind: 'spawns' as ops.SpotKind, team: undefined as Spawn['team'], pickup: 'health' as Pickup['kind'], weapon: 'shotgun' },
+  spot: { kind: 'spawns' as ops.SpotKind, team: undefined as Spawn['team'], pickup: 'health' as Pickup['kind'], weapon: 'shotgun', gate: 'Puerta 1', price: 750 },
   grid: 0.1,
 });
 /** Messages at the bottom of the plan. */
@@ -115,7 +115,9 @@ export function nudge(dx: number, dy: number) {
   if (!s) return;
   const key = `${s.id}.nudge`;
   if (ops.isSpot(s.kind)) {
-    const p = map.value![s.kind].find((x) => x.id === s.id)!.p;
+    // It stays in its way through.
+    if (s.kind === 'gates') return;
+    const { p } = ops.spotOf(map.value!, s)!;
     return edit((m) => ops.patch(m, level.value, s, { p: [p[0] + dx, p[1] + dy] }), { key });
   }
   editFloor((c) => {
@@ -219,6 +221,18 @@ watch(map, (m) => {
   if (!m) return void (check.value = null);
   checkTimer = window.setTimeout(() => (check.value = checkMap(m)), 450);
 });
+/** Colours of the parts doors divide the map into, by room, while they're being placed or looked at. */
+export const zoneColors = computed<Map<string, string> | null>(() => {
+  const gates = check.value?.prepared?.gates;
+  const about = (k?: ops.SelKind) => k === 'gates' || k === 'depot';
+  if (!gates || !view.value || !(about(sel.value?.kind) || (tool.value === 'spot' && about(options.spot.kind)))) return null;
+  const at = levelIndex(map.value!.plan, level.value);
+  return new Map(view.value.rooms.flatMap((r) => {
+    const z = gates.zoneOfRoom(at, r.id);
+    return z === undefined ? [] : [[r.id, z === gates.start ? '#dfe6ec' : ZONES[(z - +(z > gates.start)) % ZONES.length]!] as const];
+  }));
+});
+const ZONES = ['#3aa0ff', '#ff7ac0', '#4fd07a', '#ff9a3a', '#a987ff', '#38d6d0', '#ff5f57', '#d9d04a'];
 /** Writes down the spots the game would choose by itself, to adjust them from there. */
 export function fillSpots() {
   const r = checkMap({ ...map.value!, spawns: [], pickups: [], zones: [] });

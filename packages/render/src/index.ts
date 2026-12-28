@@ -12,6 +12,7 @@ export * from './mapView';
 export * from './holes';
 export * from './wreckage';
 export * from './liftView';
+export * from './gateView';
 export * from './disguise';
 export * from './borderView';
 export * from './lighting';

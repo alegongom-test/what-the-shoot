@@ -16,6 +16,7 @@ npm run dev
 | `npm run dev` | Arranca el juego, el editor, las cuentas y las partidas en línea |
 | `npm run dev:remote` | Arranca el juego y el editor de aquí con las cuentas y las partidas de lo publicado (`WTS_REMOTE` en `.env`) |
 | `npm run build` | Genera `dist/` (juego y editor) y `dist-server/` (servidor) |
+| `npm run film` | Graba un vídeo de cada mapa con bots jugando ([docs/tomas.md](docs/tomas.md)) |
 | `npm run build:vercel` | Genera `.vercel/output/`: el juego, el editor y las cuentas |
 | `npm start` | Sirve lo construido, con partidas en línea, en el puerto 4173 (otro con la variable `PORT`) |
 | `npm test` | Pruebas de todos los paquetes |
@@ -62,6 +63,7 @@ El modo **No muertos** es para entre 1 y 10 personas, en línea o sin conexión,
 - Los puntos se gastan en la tienda (B, o su botón en móvil): armas, accesorios, munición, chaleco, granadas, mejoras para uno mismo, barricadas y torretas. Se puede abrir en cualquier momento, pero la partida no se detiene.
 - Solo aquí hay doce **armas locas** (lanzallamas, agujero negro, gallinas que explotan…), con sus propios accesorios. Cuestan 5000 puntos, o 1500 en el baúl que aparece algunas rondas. La Traca, 25.000 y solo en la tienda.
 - Desde la ronda 3 puede llegar una **caja de refuerzos** por 2000 puntos: un dron o un minitanque para conducir, o dos ayudantes.
+- En la Base Lunar, el Castillo y La Plaza, partes del mapa empiezan **cerradas** y se abren pagando. Tras la puerta más cara, la caja de refuerzos está fija y se elige qué trae.
 - A veces un no muerto deja un potenciador para todo el grupo: baja instantánea, munición infinita, ver a través de las paredes…
 - Quien cae tiene 20 segundos para que alguien se quede a su lado y le levante. Si no llega nadie, vuelve en la ronda siguiente. Si caen todos, se acaba.
 

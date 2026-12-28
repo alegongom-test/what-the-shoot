@@ -8,6 +8,7 @@ export * from './weapons';
 export * from './mods';
 export * from './streaks';
 export * from './nav';
+export * from './gates';
 export * from './rooms';
 export * from './setup';
 export * from './modes';

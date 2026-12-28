@@ -2,7 +2,7 @@
 import { catalogById, dist, nodeMap, pointInRing, projectOnWall, snapToWalls, wallKindInfo, wallLength, type Vec2 } from '@wts/core';
 import { TEAM_COLORS } from '@wts/render';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { draw, handles, PICKUP_LOOK, toPlan, toScreen, type Ghost, type Handle, type Viewport } from '../draw';
+import { DEPOT_INK, GATE_INK, draw, handles, PICKUP_LOOK, toPlan, toScreen, type Ghost, type Handle, type Viewport } from '../draw';
 import * as ops from '../ops';
 import * as st from '../store';
 import { ready } from '../thumbs';
@@ -24,10 +24,10 @@ function redraw() {
     const k = Math.min(2, devicePixelRatio);
     const ctx = c.getContext('2d')!;
     ctx.setTransform(k, 0, 0, k, 0, 0);
-    draw(ctx, W, H, vp, st.map.value, st.level.value, st.view.value, st.sel.value, hover, ghost, st.tool.value === 'select' || st.tool.value === 'wall');
+    draw(ctx, W, H, vp, st.map.value, st.level.value, st.view.value, st.sel.value, hover, ghost, st.tool.value === 'select' || st.tool.value === 'wall', st.zoneColors.value);
   });
 }
-watch([st.map, st.level, st.sel, ready], redraw);
+watch([st.map, st.level, st.sel, st.zoneColors, ready], redraw);
 watch(st.tool, () => {
   chain = null;
   corner = null;
@@ -63,6 +63,9 @@ function pick(p: Vec2): ops.Sel | null {
   const [m, c, level] = [st.map.value!, st.view.value!, st.level.value];
   const near = <T extends { id: string }>(list: T[], at: (t: T) => Vec2, r: number) => list.filter((t) => dist(at(t), p) < px(r)).sort((a, b) => dist(at(a), p) - dist(at(b), p))[0];
   const here = <T extends { level: string | null }>(l: T[]) => l.filter((s) => s.level === level);
+  const g = near(here(m.gates), (x) => x.p, 13);
+  if (g) return { kind: 'gates', id: g.id };
+  if (m.depot?.level === level && dist(m.depot.p, p) < px(14)) return { kind: 'depot', id: 'depot' };
   const u = near(here(m.pickups), (s) => s.p, 12);
   if (u) return { kind: 'pickups', id: u.id };
   const s = near(here(m.spawns), (x) => x.p, 11);
@@ -148,6 +151,10 @@ function hoverAt(p: Vec2, free: boolean) {
       break;
     case 'spot':
       if (o.spot.kind === 'lifts') ghost.lift = ops.makeLift(c, snap(p, free), o.turn);
+      else if (o.spot.kind === 'gates') {
+        const at = ops.wayAt(c, p, Math.max(1, px(24)));
+        ghost.spot = at && { p: at, color: GATE_INK };
+      } else if (o.spot.kind === 'depot') ghost.spot = { p: snap(p, free), color: DEPOT_INK };
       else ghost.spot = { p: snap(p, free), color: o.spot.kind === 'zones' ? '#c38bff' : o.spot.kind === 'pickups' ? PICKUP_LOOK[o.spot.pickup][0] : o.spot.team ? TEAM_COLORS[o.spot.team] : '#f4f7f9' };
   }
   redraw();
@@ -222,6 +229,19 @@ function press(p: Vec2, free: boolean, at: Vec2) {
       break;
     case 'spot': {
       const { kind, team, pickup, weapon } = o.spot;
+      if (kind === 'gates') {
+        const way = ops.wayAt(c, p, Math.max(1, px(24)));
+        const made = way && ops.addGate(st.map.value!, st.level.value, way, o.spot.gate.trim() || 'Puerta', o.spot.price);
+        if (!way) st.say('Pulsa sobre un hueco de puerta: es lo que se cierra.');
+        else if (!made) st.say('Ese hueco ya tiene su puerta de pago.');
+        else if (st.map.value!.gates.length >= 30) st.say('Un mapa puede tener hasta 30 puertas de pago.');
+        else st.edit(() => made.map);
+        break;
+      }
+      if (kind === 'depot') {
+        st.edit((m) => ({ ...m, depot: { p: snap(p, free), level: st.level.value } }));
+        break;
+      }
       if (kind === 'lifts') {
         if (st.map.value!.lifts.length >= 8) st.say('Un mapa puede tener hasta 8 ascensores.');
         else st.edit((m) => ops.addLift(m, ops.makeLift(c, snap(p, free), o.turn)).map);
@@ -235,7 +255,7 @@ function press(p: Vec2, free: boolean, at: Vec2) {
 
 function origin(s: ops.Sel): Vec2 {
   const c = st.view.value!;
-  if (ops.isSpot(s.kind)) return st.map.value![s.kind].find((x) => x.id === s.id)!.p;
+  if (ops.isSpot(s.kind)) return ops.spotOf(st.map.value!, s)!.p;
   if (s.kind === 'node') return c.walls.nodes.find((n) => n.id === s.id)!.p;
   if (s.kind === 'wall') return c.walls.nodes.find((n) => n.id === c.walls.edges.find((e) => e.id === s.id)!.a)!.p;
   const x = s.kind === 'furniture' ? c.furniture.find((f) => f.id === s.id) : c.lights.find((l) => l.id === s.id);
@@ -279,6 +299,12 @@ function dragTo(p: Vec2, at: Vec2, free: boolean) {
     const l = st.map.value!.lifts.find((x) => x.id === sel.id)!;
     const s = free ? { p: to, rot: l.rot } : ops.makeLift(st.view.value!, to, l.rot, { w: l.w, d: l.d });
     return st.edit((m) => ops.patch(m, st.level.value, sel, { p: s.p, rot: s.rot }), live);
+  }
+  if (sel.kind === 'gates') {
+    // From one way through to another that's free.
+    const way = ops.wayAt(st.view.value!, p, Math.max(1, px(24)));
+    if (way && !st.map.value!.gates.some((g) => g.id !== sel.id && g.level === st.level.value && dist(g.p, way) < 0.3)) st.edit((m) => ops.patch(m, st.level.value, sel, { p: way }), live);
+    return;
   }
   if (ops.isSpot(sel.kind)) return st.edit((m) => ops.patch(m, st.level.value, sel, { p: to }), live);
   st.editFloor((c) => {
