@@ -11,7 +11,7 @@ import { isOutdoor, type FurnitureItem, type PlanContent, type Ring, type Room, 
  */
 export const isStair = (f: Pick<FurnitureItem, 'catalogId'>) => !!catalogById(f.catalogId)?.toNextFloor;
 /** Straight flights can be walked up and down (a ramp under the steps). */
-export const isStraightStair = (f: Pick<FurnitureItem, 'catalogId'>) => f.catalogId === 'stairs';
+export const isStraightStair = (f: Pick<FurnitureItem, 'catalogId'>) => f.catalogId === 'stairs' || f.catalogId === 'ramp';
 export const stairsOf = (c: Pick<PlanContent, 'furniture'>) => c.furniture.filter(isStair);
 
 /** Plan direction a staircase climbs towards (its back). */

@@ -95,6 +95,7 @@ Todos se pueden cambiar en Ajustes: las teclas y botones del ratón en ordenador
 | Correr | Mayús | Llevar el joystick más allá de su borde |
 | Disparar y apuntar | Clic izquierdo y derecho | Botones |
 | Saltar, agacharse | Espacio, C | Botones |
+| Escalera de mano: subir, bajar, soltarse | Andar hacia ella, hacia atrás, saltar | Igual, con el joystick |
 | Recargar, granada, cuchillo | R, G, V | Botones |
 | Activar una recompensa | F | Botón |
 | Llamar al ascensor o elegir planta, comprar del baúl, quitar una torreta o barricada, reparar (mantener) | E | Botón, al acercarse |
@@ -109,7 +110,7 @@ Con un mando de Xbox, PlayStation o compatible se juega y se manejan los menús 
 
 Al caer se pueden cambiar las armas. A los 3 segundos se puede volver, con el botón o la tecla de saltar, y a los 10 se vuelve solo. Durante 1,5 segundos no se recibe daño, salvo que se ataque antes.
 
-En No muertos, quien se queda fuera hasta la ronda siguiente ve a los que siguen: con el botón de disparar pasa de uno a otro, con el de saltar ve lo que ve esa persona, y moviendo el ratón, la palanca o el dedo gira la cámara.
+En No muertos, quien se queda fuera hasta la ronda siguiente ve a los que siguen: ve lo que ve esa persona, y con el botón de disparar pasa de una a otra.
 
 ## Mensajes rápidos
 
@@ -152,4 +153,4 @@ packages/render          Gráficos: personajes, armas, mapa, luces, efectos
 - **Objeto nuevo**: ficha en `packages/core/src/objects.ts` y modelo en `packages/three-builder/src/objects.ts`. Después, `npm run gen:hitboxes` para que las balas choquen con su forma.
 - **Pieza o estampado del personaje**: `packages/render/src/skin.ts`, `body.ts` y `patterns.ts`.
 
-Decisiones: [docs/plan.md](docs/plan.md). Mejoras hechas y pendientes: [docs/mejoras.md](docs/mejoras.md) y [docs/mando.md](docs/mando.md). Modo Objetos: [docs/objetos.md](docs/objetos.md). Escenario destructible: [docs/destruccion.md](docs/destruccion.md).
+Decisiones: [docs/plan.md](docs/plan.md). Mejoras hechas y pendientes: [docs/mejoras.md](docs/mejoras.md) y [docs/mando.md](docs/mando.md). Modo Objetos: [docs/objetos.md](docs/objetos.md). Escenario destructible: [docs/destruccion.md](docs/destruccion.md). Objetos nuevos y los que faltan: [docs/objetos-nuevos.md](docs/objetos-nuevos.md).

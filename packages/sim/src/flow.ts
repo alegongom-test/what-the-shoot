@@ -62,7 +62,7 @@ export class FlowField {
         const b = links[a * 8 + k]!;
         if (b < 0 || nav.shut?.[b]) continue;
         const toll = this.toll.size ? Math.min(200, ((this.toll.get(b) ?? 0) / CELL) * 10) : 0;
-        const cost = this.at + (k < 4 ? 10 : 14) + Math.round(tight[b]! * 10 + toll);
+        const cost = this.at + (k < 4 ? 10 : 14) + Math.round(tight[b]! * 10 + Math.min(220, toll + (nav.toil(a, b) / CELL) * 10));
         if (cost < next[b]!) this.put(b, cost);
       }
     }

@@ -34,6 +34,38 @@ export const CONTACT_EPS = 2e-3;
 export const isPassable = (o: Pick<Opening, 'kind' | 'sillHeight' | 'height'>) =>
   o.kind === 'door' && o.sillHeight < 0.3 && o.height > 1.4;
 
+/** Longest pane of a glass wall. */
+const PANE = 1.5;
+/** A pane of a glass wall: where it is along the wall and up it. */
+export interface GlassPanel {
+  id: string;
+  from: number;
+  to: number;
+  y0: number;
+  y1: number;
+}
+/** The panes a glass wall is made of: side by side, and one over each door. */
+export function glassPanels(edge: string, length: number, height: number, openings: readonly Opening[]): GlassPanel[] {
+  const out: GlassPanel[] = [];
+  const add = (from: number, to: number, y0: number) => {
+    if (to - from > 0.02 && height - y0 > 0.05) out.push({ id: `${edge}:${out.length}`, from, to, y0, y1: height });
+  };
+  const stretch = (from: number, to: number) => {
+    const n = Math.max(1, Math.ceil((to - from) / PANE - 0.05));
+    for (let i = 0; i < n; i++) add(from + ((to - from) * i) / n, from + ((to - from) * (i + 1)) / n, 0);
+  };
+  let cursor = 0;
+  for (const o of openings.filter((x) => x.edgeId === edge && isPassable(x)).sort((a, b) => a.offset - b.offset)) {
+    const [s0, s1] = [Math.max(cursor, o.offset - o.width / 2), Math.min(length, o.offset + o.width / 2)];
+    if (s1 <= s0) continue;
+    stretch(cursor, s0);
+    add(s0, s1, o.sillHeight + o.height);
+    cursor = s1;
+  }
+  stretch(cursor, length);
+  return out;
+}
+
 /** Wall segments minus passable door openings (curved walls: one segment per chord). */
 export function wallColliders(content: PlanContent): WallCollider[] {
   const pos = new Map(content.walls.nodes.map((n) => [n.id, n.p]));

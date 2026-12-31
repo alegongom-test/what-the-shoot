@@ -328,6 +328,8 @@ const GRAVITY = 16;
 export const JUMP = 5.5;
 /** Furthest a step can be pushed by what it bumps into. */
 const LEAP = 0.25;
+/** By a ladder, in m/s: how fast up and down, and the push of letting go with a jump. */
+const CLIMB = { up: 2.6, down: 3, leap: 3, off: 3.6 };
 const REGEN = { delay: 6, rate: 14 };
 /** Seconds to come back: alone, and the least for whoever asks. Bots take something in between, or matches would be empty. */
 export const RESPAWN = { auto: 10, least: 3, bots: [3, 6], dummies: 1.5 } as const;
@@ -540,7 +542,7 @@ export class Match {
     const d = foeById(kind);
     const p = this.create(id, d.name, null, { primary: 'rifle', secondary: 'pistol' });
     p.foe = {
-      kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, thrown: 0, aloft: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, from: { x: 0, z: 0 },
+      kind, act: 'walk', t: 0, max: d.health, speed: 0, pace: 1, force: 1, done: false, thrown: 0, aloft: false, wait: 0, special: 0, think: 0, to: null, target: null, wall: null, pane: null, from: { x: 0, z: 0 },
       best: Infinity, idle: 0, hatch: 0, killer: null, chill: 0, frozen: 0, cold: 0, dance: 0, float: 0, toss: 0, shrunk: 0, veiled: 0, climb: null, tossedBy: null,
     };
     Object.assign(p, { alive: true, size: d.size, health: d.health });
@@ -819,7 +821,7 @@ export class Match {
     return !!this.prepared.nav.closedAt?.(at);
   }
   /** The same for a pane: it's in the wall, so what matters is what it has at each side. */
-  private shutPane(b: BoxCollider): boolean {
+  shutPane(b: BoxCollider): boolean {
     return !!this.prepared.nav.shut && [0.4, -0.4].some((d) => this.shut({ x: b.cx - b.uz * d, y: (b.y0 + b.y1) / 2, z: b.cz + b.ux * d }));
   }
   /** On whoever decides it, or on a copy that's told so: which doors are open. */
@@ -1090,6 +1092,36 @@ export class Match {
     p.vx += (tx - p.vx) * k;
     p.vz += (tz - p.vz) * k;
 
+    // Ladders: towards it goes up, away from it goes down, and a jump lets go.
+    const ladder = !p.ride && p.down <= 0 && !(p.foe && p.foe.aloft) && w.ladders.length ? w.ladderAt(p) : null;
+    let held = false;
+    if (ladder) {
+      const go = Math.hypot(tx, tz);
+      const to = go > 0.3 ? -(tx * ladder.nx + tz * ladder.nz) / go : 0;
+      held = p.grounded ? to > 0.35 && ladder.y1 > p.y + STEP : p.vy <= (to > 0.35 ? 0.5 : 0) || p.vy === CLIMB.up;
+      if (held && i.jump && !p.prevJump && !p.grounded) {
+        held = false;
+        p.vy = CLIMB.leap;
+        p.vx = ladder.nx * CLIMB.off;
+        p.vz = ladder.nz * CLIMB.off;
+        this.events.push({ type: 'jump', player: p.id, at: pos(p) });
+      } else if (held) {
+        p.grounded = false;
+        p.vy = to > 0.35 ? CLIMB.up : to < -0.35 ? -CLIMB.down : 0;
+        // Close to it: not pushed out by going down, nor sideways in a hurry.
+        const out = (p.x - ladder.x) * ladder.nx + (p.z - ladder.z) * ladder.nz;
+        const pull = Math.min(p.vx * ladder.nx + p.vz * ladder.nz, out > 0.45 ? -1.5 : 0);
+        const side = (p.vx * -ladder.nz + p.vz * ladder.nx) * 0.7;
+        p.vx = ladder.nx * pull - ladder.nz * side;
+        p.vz = ladder.nz * pull + ladder.nx * side;
+        p.stride += Math.abs(p.vy) * dt;
+        if (p.stride > 0.75) {
+          p.stride = 0;
+          if (!p.foe) this.events.push({ type: 'step', player: p.id, at: pos(p), loud: false });
+        }
+      }
+    }
+
     if (i.jump && !p.prevJump && p.grounded && p.crouch < 0.7) {
       // In front of a low fence, as much as it takes to get over it.
       const go = Math.hypot(tx, tz);
@@ -1135,7 +1167,7 @@ export class Match {
     if (p.foe && p.foe.toss > 0) this.brain?.crash(p, Math.hypot(p.x - startX, p.z - startZ) / dt);
 
     if (!p.grounded) {
-      p.vy -= this.gravity * dt;
+      if (!held) p.vy -= this.gravity * dt;
       let y = p.y + p.vy * dt;
       if (p.vy > 0) {
         const c = w.ceilingHeight(p.x, p.z, p.y + height - 0.3);
@@ -1809,7 +1841,7 @@ export class Match {
         const foes = this.players.filter((q) => q.alive && q.protectedFor <= 0 && this.enemies(owner, q)).sort((a, b) => far(a, g) - far(b, g));
         t = foes.find(seen) ?? foes[0];
         g.target = t?.id ?? null;
-        g.path = t && !seen(t) ? (this.prepared.nav.path({ x: g.x, y: w.groundHeight(g.x, g.z, g.y), z: g.z }, t) ?? []) : [];
+        g.path = t && !seen(t) ? (this.prepared.nav.path({ x: g.x, y: w.groundHeight(g.x, g.z, g.y), z: g.z }, t, undefined, false, false) ?? []) : [];
       }
       g.wait -= dt;
       let to: Vec3 | undefined = g.path[0];

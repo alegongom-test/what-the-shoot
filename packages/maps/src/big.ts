@@ -1,4 +1,4 @@
-import { buildPlan, nodeMap, rect, roomAt, wallPoint, type FloorSpec, type PlanContent, type Vec2 } from '@wts/core';
+import { buildPlan, nodeMap, rect, roomAt, SLAB_THICKNESS, wallPoint, type FloorSpec, type PlanContent, type Vec2 } from '@wts/core';
 import type { BuiltinMap, Extras } from './builtin';
 import type { Lift } from './schema';
 
@@ -101,13 +101,17 @@ function tower(): PlanContent {
       { c: 'metal-shelf', at: [27, 21.6], face: 'E', w: 2 },
       { c: 'storage-box', at: [23.2, 20.4], z: 1.8 },
       { c: 'vending-machine', at: [28.6, 23.4], wall: true },
+      { c: 'shopping-cart', at: [22, 19] },
+      { c: 'shopping-cart', at: [25.4, 23], face: 'E' },
+      { c: 'photocopier', at: [13.3, 22.6], wall: true },
+      { c: 'luggage-cart', at: [20.4, 3.4], face: 'E' },
     ],
     lights: ([[6, 4], [17, 3.5], [28, 4], [4, 13], [30, 12], [9, 21], [25, 21], [17, 20]] as P[]).map((p) => ({ at: p, lumens: 2200 })),
   };
   const offices: FloorSpec = {
     outline: [[0, 0, 34, 24]],
     facade: 'metal',
-    walls: [shell, hole, { pts: [[5, 24], [5, 18], [13, 18], [13, 24]], t: 0.12 }, { pts: [[25, 24], [25, 18], [34, 18]], t: 0.12 }],
+    walls: [shell, hole, { pts: [[5, 24], [5, 18], [13, 18], [13, 24]], kind: 'glass-wall' }, { pts: [[25, 24], [25, 18], [34, 18]], t: 0.12 }],
     rooms: [
       { at: [17, 4], name: 'Oficinas', floor: 'carpet' },
       { at: [17, 12], name: 'Hueco', kind: 'void' },
@@ -120,7 +124,6 @@ function tower(): PlanContent {
       { at: [29.5, 24], type: 'window', w: 2.8, h: 1.9 },
       { at: [7, 18], type: 'door', w: 1.1 },
       { at: [13, 21], type: 'door', w: 1.1 },
-      { at: [10.4, 18], type: 'window', w: 2.4, h: 1.6 },
       { at: [25, 21], type: 'door', w: 1.1 },
       { at: [29, 18], type: 'door', w: 1.1 },
     ],
@@ -146,6 +149,10 @@ function tower(): PlanContent {
       { c: 'dining-table', at: [9, 21.2], w: 3.6, d: 1.3 },
       ...at([[8, 20.1], [10, 20.1]], { c: 'office-chair', face: 'N' }),
       ...at([[8, 22.3], [10, 22.3]], { c: 'office-chair' }),
+      { c: 'photocopier', at: [24.6, 19.2], wall: true },
+      { c: 'water-cooler', at: [15.4, 23.7], wall: true },
+      { c: 'globe', at: [5.5, 8.95], z: 0.75 },
+      { c: 'trophy', at: [27.85, 13.5], z: 0.75 },
       ...at([[27, 21], [28.4, 21], [31, 21], [32.4, 21]], { c: 'locker', w: 0.8, d: 1.6, h: 2.1, color: '#23282e' }),
       { c: 'air-conditioner', at: [30, 23.8] },
       { c: 'generator', at: [33.2, 23.2], wall: true },
@@ -218,6 +225,7 @@ function tower(): PlanContent {
 // ---------------------------------------------------------------- El Carguero
 /** A cargo ship in a dry dock: its hold below, and on deck the containers and the bridge. */
 function freighter(): PlanContent {
+  const RUNGS = 3 + SLAB_THICKNESS;
   const hold: FloorSpec = {
     outline: [[0, 6, 50, 12]],
     facade: 'metal',
@@ -250,6 +258,9 @@ function freighter(): PlanContent {
       { c: 'stairs', at: [42, 3.3], w: 2, d: 4.2 },
       { c: 'stairs', at: [10.4, 16.9], w: 1.9, d: 4.4, face: 'W' },
       { c: 'stairs', at: [50.4, 12], w: 1.8, d: 4.6, face: 'W' },
+      // And two ladders: up the hull and out of the aft hatch.
+      { c: 'wall-ladder', at: [34.4, 5.8], h: RUNGS },
+      { c: 'wall-ladder', at: [25.2, 14.5], wall: false, h: RUNGS },
       // Dock
       { c: 'container', at: [28.6, 1.6], face: 'E', color: '#b5482f' },
       { c: 'container', at: [8, 1.7], face: 'E', color: '#2f6f8f' },
@@ -263,7 +274,19 @@ function freighter(): PlanContent {
       { c: 'tires', at: [2, 4.6] },
       { c: 'traffic-cone', at: [20.6, 4.8] },
       { c: 'traffic-cone', at: [25.4, 4.8] },
+      ...at([[3.6, 0.7], [15.4, 0.7], [24, 0.7], [33.4, 0.7], [39.8, 0.7]], { c: 'bollard' }),
+      { c: 'rope-coil', at: [32.4, 1.1] },
+      { c: 'rope-coil', at: [44.6, 1.2] },
+      { c: 'anchor', at: [46.4, 1.2] },
+      { c: 'fishing-net', at: [1, 1.4], face: 'E' },
+      ...at([[12.6, 5.7], [30, 5.7]], { c: 'lifebuoy' }),
+      { c: 'puddle', at: [20.6, 1.6] },
+      { c: 'puddle', at: [36.4, 4.6], w: 2.2 },
+      { c: 'wet-ground', at: [12.8, 4.2] },
+      { c: 'wet-ground', at: [31.6, 3.6] },
       // Engine room
+      { c: 'oxygen-tanks', at: [13.7, 12], wall: true },
+      { c: 'puddle', at: [6, 12], color: '#3a3a36' },
       { c: 'generator', at: [4, 15], w: 2.6, d: 1.4, h: 1.5 },
       { c: 'generator', at: [4, 9.6], w: 2.6, d: 1.4, h: 1.5 },
       { c: 'pipes', at: [9, 10.4] },
@@ -287,6 +310,10 @@ function freighter(): PlanContent {
       { c: 'military-crate', at: [26.8, 13.4] },
       { c: 'pallet-goods', at: [40.4, 8.2] },
       { c: 'barrel', at: [33.6, 13.2] },
+      { c: 'weapon-crate', at: [39.4, 16.9] },
+      { c: 'ammo-box', at: [39.2, 16.9], z: 0.5 },
+      { c: 'hand-truck', at: [38.8, 11.4] },
+      { c: 'puddle', at: [27, 11.4] },
       // Bow
       { c: 'crate', at: [54, 9.9] },
       { c: 'crate', at: [54.4, 14] },
@@ -318,6 +345,9 @@ function freighter(): PlanContent {
     openings: [
       { at: [18, 6], type: 'balcony', w: 2.4 },
       { at: [42, 6], type: 'balcony', w: 2.4 },
+      // Where the ladders arrive.
+      { at: [34.4, 6], type: 'balcony', w: 1 },
+      { at: [25.2, 14.6], type: 'balcony', w: 1 },
       { at: [14, 8], type: 'balcony', w: 1.6 },
       { at: [14, 16], type: 'balcony', w: 1.6 },
       { at: [14, 12], type: 'window', w: 4, h: 1.7 },
@@ -362,6 +392,12 @@ function freighter(): PlanContent {
       { c: 'sandbags', at: [53.6, 10.4] },
       { c: 'barrel', at: [55, 14] },
       { c: 'barrel', at: [36, 7.6], color: '#8a2c2c' },
+      ...at([[14.3, 9.4], [14.3, 14.6]], { c: 'lifebuoy' }),
+      { c: 'anchor', at: [57, 12], face: 'E' },
+      { c: 'rope-coil', at: [51.6, 8.4] },
+      ...at([[49.6, 6.9], [49.6, 17.1]], { c: 'bollard' }),
+      { c: 'puddle', at: [32, 11.4] },
+      { c: 'puddle', at: [17.4, 8.2] },
     ],
     lights: ([[11, 9.6], [4, 14]] as P[]).map((p) => ({ at: p, lumens: 2000 })),
   };
@@ -395,7 +431,7 @@ function station(): PlanContent {
     walls: [
       rect(0, 0, 50, 36),
       { pts: [[0, 14], [50, 14]], t: 0.3 },
-      { pts: [[9, 0], [9, 4], [16, 4], [16, 0]], t: 0.12, h: 2.8 },
+      { pts: [[9, 0], [9, 4], [16, 4], [16, 0]], kind: 'armor-glass', h: 2.8 },
       { pts: [[34, 0], [34, 4], [41, 4], [41, 0]], t: 0.12, h: 2.8 },
       train(...A),
       train(...B),
@@ -415,7 +451,6 @@ function station(): PlanContent {
       { at: [28, 0], type: 'balcony', w: 3, h: 2.6 },
       ...([[8, 14], [18, 14], [32, 14], [42, 14]] as P[]).map((p) => ({ at: p, type: 'balcony' as const, w: 4, h: 2.9 })),
       { at: [25, 14], type: 'window', w: 4, h: 1.8 },
-      { at: [12.5, 4], type: 'window', w: 4, h: 1.2 },
       { at: [9, 2], type: 'door', w: 1 },
       { at: [37.5, 4], type: 'balcony', w: 2.6 },
       { at: [41, 2], type: 'door', w: 1 },
@@ -452,7 +487,12 @@ function station(): PlanContent {
       { c: 'desk', at: [14, 3.4], face: 'N' },
       { c: 'office-chair', at: [11, 2.4], face: 'N' },
       { c: 'office-chair', at: [14, 2.4], face: 'N' },
+      { c: 'typewriter', at: [11.4, 3.4], z: 0.75, face: 'S' },
       { c: 'filing-cabinet', at: [15.6, 0.6], wall: true },
+      ...at([[24.5, 0.5], [25.5, 0.5]], { c: 'ticket-machine', wall: true }),
+      { c: 'luggage-cart', at: [16.8, 9.4], face: 'E' },
+      { c: 'pram', at: [28.6, 9.8], face: 'E' },
+      ...at([[36.2, 13.4], [37.2, 13.4]], { c: 'arcade', wall: true }),
       { c: 'bookshelf', at: [34.4, 1.6], wall: true },
       { c: 'bookshelf', at: [36, 0.4], wall: true },
       { c: 'metal-shelf', at: [38.6, 0.4], wall: true },
@@ -474,6 +514,9 @@ function station(): PlanContent {
       { c: 'planter-box', at: [2.2, 17], face: 'E', w: 2, d: 0.8, h: 1 },
       { c: 'suitcase', at: [9.4, 24.8], color: '#c9992e' },
       { c: 'barrel', at: [22.4, 34.4] },
+      { c: 'weapon-crate', at: [19.8, 34.8] },
+      { c: 'luggage-cart', at: [33.4, 25.8], face: 'E' },
+      { c: 'puddle', at: [26, 16.6] },
     ],
     lights: ([[12, 9], [25, 5], [38, 9], [12.5, 2], [37.5, 2], [12, 16.6], [38, 16.6], [12, 26], [38, 24.6], [25, 21], [12, 20.5], [37, 28.5], [37, 20.5]] as P[]).map((p) => ({ at: p, lumens: 2400 })),
   };

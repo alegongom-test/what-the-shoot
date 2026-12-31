@@ -11,7 +11,7 @@ import { buildById, BUILDS } from './turrets';
 import type { Wall } from './walls';
 import { AID, GIFTS, type Aid, type Gift } from './rides';
 import { weaponById, type ProjectileSpec } from './weapons';
-import type { Vec3 } from './world';
+import type { BoxCollider, Vec3 } from './world';
 
 /** What everybody knows about how the match against the undead is going. */
 export interface HordeState {
@@ -520,6 +520,7 @@ export class Horde {
   // ---------- thinking ----------
   /** Decides what a foe does in this step: leaves it in its input. */
   think(p: Player, dt: number) {
+    const { m } = this;
     const f = p.foe!;
     const d = foeById(f.kind);
     const i = p.input;
@@ -558,9 +559,14 @@ export class Horde {
     if (f.kind === 'chameleon' && target && f.special <= 0) this.vanish(p, f);
     if (target && this.special(p, f, target)) return;
     const near = target && Math.abs(target.y - p.y) < REACH_UP ? flat(p, target) : Infinity;
-    if (near < d.reach && f.wait <= 0 && this.clear(p, target!)) {
-      f.wall = null;
-      return this.act(f, 'hit');
+    if (near < d.reach && f.wait <= 0) {
+      const way = this.reaches(p, target!);
+      if (way) {
+        f.wall = null;
+        // Glass or a curtain in between: that goes first.
+        f.pane = way === 'free' ? null : way.pane!;
+        return this.act(f, 'hit');
+      }
     }
     if (d.jumps) {
       const to = this.jumpTo(p, f, target);
@@ -579,11 +585,21 @@ export class Horde {
     if (!f.to) return;
     const l = flat(p, f.to);
     if (l > 0.05) this.turn(p, yawTo(p, f.to), dt, 7);
+    if (l > 0.05 && f.wait <= 0) {
+      const shut = m.world.paneAhead(p, (f.to.x - p.x) / l, (f.to.z - p.z) / l, Math.min(l, 0.75));
+      if (shut && !m.shutPane(shut)) {
+        f.wall = null;
+        f.pane = shut.pane!;
+        return this.act(f, 'hit');
+      }
+    }
     const hold = f.kind === 'spitter' && near < 7 && near > d.reach && this.clear(p, target!) ? 0 : 1;
-    f.speed = d.speed * f.pace * (near < d.reach * 0.6 ? 0 : hold) * (f.shrunk > 0 ? SHRUNK.speed : 1);
-    if (l > 0.12 && f.speed > 0) {
+    const rungs = p.grounded ? null : m.world.ladderAt(p);
+    f.speed = d.speed * f.pace * (rungs ? 1 : near < d.reach * 0.6 ? 0 : hold) * (f.shrunk > 0 ? SHRUNK.speed : 1);
+    if ((l > 0.12 || rungs) && f.speed > 0) {
       // Straight to the point, whatever way it's still facing.
-      const off = wrap(yawTo(p, f.to) - p.yaw);
+      const up = rungs && (f.to.y > p.y + 0.1 ? 1 : -1);
+      const off = wrap((up ? Math.atan2(rungs!.nx * up, rungs!.nz * up) : yawTo(p, f.to)) - p.yaw);
       i.forward = Math.cos(off);
       i.right = -Math.sin(off);
     } else i.right = 0;
@@ -603,9 +619,21 @@ export class Horde {
     const a = wrap(yaw - p.yaw);
     p.input.yaw = wrap(p.yaw + Math.max(-speed * dt, Math.min(speed * dt, a)));
   }
-  /** Nothing solid between two bodies. */
+  /** Nothing solid between two bodies. (What they throw breaks the panes on its way.) */
   private clear(p: Player, q: Player) {
-    return this.m.world.sees(chestAt(p), chestAt(q)) || this.m.world.sees(eyeAt(p), eyeAt(q));
+    const { world } = this.m;
+    return [chestAt, eyeAt].some((at) => world.sees(at(p), at(q)) && world.between(at(p), at(q)) !== null);
+  }
+  /** Whether a blow gets to somebody, or the pane or curtain that's in its way. */
+  private reaches(p: Player, q: Player): BoxCollider | 'free' | null {
+    const ways = [chestAt, eyeAt].map((at) => this.m.world.between(at(p), at(q)));
+    if (ways.includes('free')) return 'free';
+    return ways.find((w) => w && w !== 'free' && !this.m.shutPane(w)) ?? null;
+  }
+  private smash(p: Player, id: string, at?: Vec3) {
+    const { m } = this;
+    const [ux, uz] = [-Math.sin(p.yaw), -Math.cos(p.yaw)];
+    if (m.world.breakPane(id)) m.events.push({ type: 'glass', id, at: at ?? { x: p.x + ux * 0.5, y: p.y + 0.9, z: p.z + uz * 0.5 }, dir: { x: ux, y: 0, z: uz } });
   }
 
   /** Ten times per second: whom it's after and which way. True: it isn't there any more. */
@@ -623,9 +651,12 @@ export class Horde {
     // (Those that fly look for their way on the floor under them.)
     const feet = f.aloft ? { x: p.x, y: m.world.groundHeight(p.x, p.z, p.y + 0.3), z: p.z } : p;
     const way = field.ahead(feet);
+    // Halfway up a ladder it doesn't change its mind.
+    const rung = !p.grounded && !f.aloft && m.world.ladderAt(p) ? f.to : null;
     if (q && best < 6 && Math.abs(q.y - feet.y) < 0.6 && m.prepared.nav.straight(feet, q)) f.to = { x: q.x, y: q.y, z: q.z };
     else f.to = way?.to ?? (q && best < 10 ? { x: q.x, y: q.y, z: q.z } : f.to);
-    if (foeById(f.kind).climbs) this.upTheWall(p, f, q ?? null, way?.left ?? Infinity);
+    if (rung) f.to = rung;
+    else if (foeById(f.kind).climbs) this.upTheWall(p, f, q ?? null, way?.left ?? Infinity);
     // A dancing puppet is worth going out of one's way.
     const bait = m.walls.find((w) => w.kind === 'bait' && w.gap(p) < buildById('bait').range && best > 2 && m.prepared.nav.straight(p, w));
     if (bait && !foeById(f.kind).boss) {
@@ -723,22 +754,27 @@ export class Horde {
     const i = p.input;
     i.right = 0;
     const once = (at: number) => !f.done && f.t >= at && (f.done = true);
-    if (f.act !== 'charge' && f.act !== 'stunned' && t && f.wall === null && f.act !== 'leap' && f.act !== 'climb') this.turn(p, yawTo(p, t), dt, f.act === 'windup' && f.t > 0.55 ? 0.6 : 5);
+    if (f.act !== 'charge' && f.act !== 'stunned' && t && f.wall === null && !(f.act === 'hit' && f.pane) && f.act !== 'leap' && f.act !== 'climb') this.turn(p, yawTo(p, t), dt, f.act === 'windup' && f.t > 0.55 ? 0.6 : 5);
     f.speed = 0;
     switch (f.act) {
       case 'hit': {
         // It leans forward: walking backwards is enough for the slow ones.
         f.speed = d.speed * f.pace * 0.45;
-        i.forward = t && f.wall === null && flat(p, t) > d.reach * 0.6 ? 1 : 0;
+        i.forward = t && f.wall === null && !f.pane && flat(p, t) > d.reach * 0.6 ? 1 : 0;
         if (!once(0.36)) return;
         f.wait = d.every - 0.36;
+        if (f.pane) {
+          this.smash(p, f.pane);
+          f.pane = null;
+          return;
+        }
         if (f.wall !== null) {
           const w = m.walls.find((x) => x.id === f.wall);
           f.wall = null;
           if (w) m.hitWall(w, d.damage * f.force * (d.boss ? 4 : 1));
           return;
         }
-        if (!t || flat(p, t) > d.reach + 0.3 || Math.abs(t.y - p.y) > REACH_UP || !this.clear(p, t)) return;
+        if (!t || flat(p, t) > d.reach + 0.3 || Math.abs(t.y - p.y) > REACH_UP || this.reaches(p, t) !== 'free') return;
         this.strike(p, t, d.damage * f.force, 'claw', d.boss ? 5 : 1.5);
         return;
       }
@@ -788,8 +824,10 @@ export class Horde {
         f.from = { x: p.x, z: p.z };
         const w = m.walls.find((x) => x.gap(p) < 0.6);
         if (w) return m.hitWall(w, 1e4);
+        const shut = m.world.paneAhead(p, -Math.sin(p.yaw), -Math.cos(p.yaw), 0.8);
+        if (shut && !m.shutPane(shut)) this.smash(p, shut.pane!);
         for (const q of this.prey)
-          if (flat(p, q) < 1.35 && Math.abs(q.y - p.y) < 1.5) {
+          if (flat(p, q) < 1.35 && Math.abs(q.y - p.y) < 1.5 && this.reaches(p, q) === 'free') {
             this.strike(p, q, 52 * f.force, 'charge', 11);
             f.wait = 1.2;
             return this.act(f, 'walk');
@@ -882,7 +920,7 @@ export class Horde {
       }
       const s = 14 * quick;
       const free = this.glide(p, f.from.x * s, f.best * s, f.from.z * s, dt);
-      const hit = this.prey.find((q) => flat(p, q) < 1.25 && Math.abs(q.y - p.y) < 1.5);
+      const hit = this.prey.find((q) => flat(p, q) < 1.25 && Math.abs(q.y - p.y) < 1.5 && this.reaches(p, q) === 'free');
       if (hit) {
         this.strike(p, hit, d.damage * 1.3 * f.force, 'swoop', 9);
         Object.assign(f, { special: 4, wait: 1.2, best: Infinity });
@@ -979,7 +1017,7 @@ export class Horde {
     }
     if (!f.done) {
       f.done = true;
-      if (ledge.pane && m.world.breakPane(ledge.pane)) m.events.push({ type: 'glass', id: ledge.pane, at: { x: (foot.x + to.x) / 2, y: ledge.y + 0.5, z: (foot.z + to.z) / 2 }, dir: { x: -Math.sin(p.yaw), y: 0, z: -Math.cos(p.yaw) } });
+      if (ledge.pane) this.smash(p, ledge.pane, { x: (foot.x + to.x) / 2, y: ledge.y + 0.5, z: (foot.z + to.z) / 2 });
     }
     this.shove(p);
     const l = flat(p, to);
@@ -998,7 +1036,7 @@ export class Horde {
     const { m } = this;
     const [ux, uz] = [-Math.sin(p.yaw), -Math.cos(p.yaw)];
     const pane = m.world.raycast({ x: p.x, y: p.y + 0.9, z: p.z }, { x: ux, y: 0, z: uz }, 0.7, 'shot', (b) => !b.pane)?.box?.pane;
-    if (pane && m.world.breakPane(pane)) m.events.push({ type: 'glass', id: pane, at: { x: p.x + ux * 0.5, y: p.y + 0.9, z: p.z + uz * 0.5 }, dir: { x: ux, y: 0, z: uz } });
+    if (pane) this.smash(p, pane);
     for (const q of m.crew) {
       const [dx, dz] = [q.x - p.x, q.z - p.z];
       if (!q.alive || Math.hypot(dx, dz) > 1 || Math.abs(q.y - p.y) > 1.5 || dx * ux + dz * uz < -0.1) continue;

@@ -43,7 +43,7 @@ describe.each(BUILTIN_MAPS.map((m) => [m.id, m] as const))('map %s', (_id, def) 
         const [ux, uy] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
         const at = (s: number) => [a[0] + ux * o.offset - uy * s, a[1] + uy * o.offset + ux * s] as const;
         const sides = [0.7, -0.7].map(at);
-        if (!sides.every(([x, z]) => content.rooms.some((r) => r.kind !== 'void' && inRing([x, z], r.polygon)))) continue;
+        if (!sides.every(([x, z]) => content.rooms.some((r) => r.kind !== 'void' && inRing([x, z], r.polygon)) && !content.rooms.some((r) => r.kind === 'void' && inRing([x, z], r.polygon)))) continue;
         // (Really on that side: not still under the lintel.)
         const near = sides.map(([x, z]) => nav.mainNodes.map((i) => nav.nodes[i]!).filter((n) => Math.abs(n.y - y) < 0.3 && Math.hypot(n.x - x, -n.z - z) < 0.55 && Math.abs((n.x - a[0]) * -uy + (-n.z - a[1]) * ux) > 0.4));
         if (!near[0]!.some((p) => near[1]!.some((q) => nav.straight(p, q)))) shut.push(`${info.name}: ${at(0).map((v) => v.toFixed(1))}`);

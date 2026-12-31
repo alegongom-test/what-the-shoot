@@ -21,7 +21,7 @@ const ACCENT = '#ffc247';
 export const GATE_INK = '#e0a21c';
 export const DEPOT_INK = '#5f7a42';
 const INK: Record<WallKind, string> = {
-  wall: '#dfe6ec', parapet: '#b9b4aa', railing: '#8f9aa5', glass: '#7cc4ea', fence: '#b58a5f', hedge: '#5f9a47', 'brick-wall': '#c06a4c', 'stone-wall': '#a79c8d', picket: '#e8e4da', mesh: '#7fa58a', reed: '#c4a45e',
+  wall: '#dfe6ec', parapet: '#b9b4aa', railing: '#8f9aa5', glass: '#7cc4ea', fence: '#b58a5f', hedge: '#5f9a47', 'brick-wall': '#c06a4c', 'stone-wall': '#a79c8d', picket: '#e8e4da', mesh: '#7fa58a', reed: '#c4a45e', 'glass-wall': '#9fd8f5', 'armor-glass': '#5f9fb8',
 };
 
 /** What's being drawn or placed right now. */

@@ -1,5 +1,6 @@
 import {
   allLevelViews,
+  BRIDGE,
   catalogById,
   furnitureObb,
   isLow,
@@ -14,6 +15,8 @@ import {
   SLAB_THICKNESS,
   stairRing,
   stairUp,
+  glassPanels,
+  isGlassWall,
   wallKindInfo,
   wallLength,
   wallPieces,
@@ -68,7 +71,7 @@ export interface BoxCollider {
   surface: Surface;
   /** Bullets go through, but grenades bounce off it. */
   bounces?: boolean;
-  /** Window pane: opening id. Breaks when hit. */
+  /** Window pane, curtain or glass screen: id of the opening, the piece of furniture or the stretch of wall. Breaks when hit. */
   pane?: string;
   /** Loose object: furniture id. Bullets go through and knock it. */
   loose?: string;
@@ -119,6 +122,22 @@ export interface Ramp {
   y1: number;
 }
 
+/** Something climbed by its front, up to `y1`. */
+export interface Ladder {
+  /** Middle of its front, and the way out of it. */
+  x: number;
+  z: number;
+  nx: number;
+  nz: number;
+  hw: number;
+  y0: number;
+  y1: number;
+  /** From its front to its back. */
+  deep: number;
+}
+/** How far from a ladder one can hold on to it. */
+const GRASP = 0.75;
+
 export interface RayHit {
   t: number;
   n: Vec3;
@@ -159,14 +178,21 @@ const FRAIL = new Set(['railing', 'glass', 'fence', 'picket', 'mesh']);
 const METALLIC = new Set([
   'fridge', 'oven', 'dishwasher', 'washer', 'dryer', 'boiler', 'radiator', 'hood', 'metal-shelf', 'filing-cabinet', 'car', 'barrel', 'container',
   'dumpster', 'generator', 'pipes', 'locker', 'vending-machine', 'bbq', 'spiral-stairs', 'towel-radiator', 'air-conditioner', 'desktop-pc', 'bicycle',
+  'motorbike', 'moped', 'street-lamp', 'hand-truck', 'wheelbarrow', 'anchor', 'bollard', 'shopping-cart', 'shelf-cart', 'photocopier', 'arcade', 'ticket-machine', 'luggage-cart', 'ammo-box', 'radio-set',
+  'cannon', 'cannonballs', 'armour', 'torpedo', 'periscope', 'oxygen-tanks', 'wall-ladder',
 ]);
-const CLOTH = new Set(['sofa', 'sofa-chaise', 'armchair', 'bed-double', 'bed-single', 'outdoor-sofa', 'lounger', 'sandbags', 'cushions', 'bunk-bed', 'crib']);
-const surfaceOf = (id: string): Surface => (METALLIC.has(id) ? 'metal' : CLOTH.has(id) ? 'soft' : 'wood');
+/** Stone: it sounds and chips like a wall. */
+const STONY = new Set(['rock-small', 'rock', 'boulder', 'fountain', 'stone-bridge', 'ramp']);
+const CLOTH = new Set(['sofa', 'sofa-chaise', 'armchair', 'bed-double', 'bed-single', 'outdoor-sofa', 'lounger', 'sandbags', 'cushions', 'bunk-bed', 'crib', 'hay-bale', 'pram', 'rope-coil', 'camp-tent', 'space-suit']);
+const surfaceOf = (id: string): Surface => (METALLIC.has(id) ? 'metal' : CLOTH.has(id) ? 'soft' : STONY.has(id) ? 'wall' : 'wood');
 
 export class World {
   readonly boxes: BoxCollider[] = [];
   readonly slabs: Slab[] = [];
   readonly ramps: Ramp[] = [];
+  readonly ladders: Ladder[] = [];
+  /** Whether it has glass that doesn't break. */
+  private armoured = false;
   readonly lifts: Lift[];
   /** Low railings, with the height they're drawn at (see `guard`). */
   guarded = false;
@@ -295,6 +321,14 @@ export class World {
         see: !open,
         surface: (kind === 'fence' ? 'wood' : 'wall') as Surface,
       };
+      if (isGlassWall(kind)) {
+        // Each pane on its own; the armoured ones never break.
+        const armor = kind === 'armor-glass';
+        if (armor) this.armoured = true;
+        for (const p of glassPanels(e.id, len, top - elev, c.openings))
+          for (const [q0, q1] of wallPieces(a, b, e.sagitta, p.from, p.to)) this.segment(q0, q1, half, elev + p.y0, elev + p.y1, { move: true, shot: true, see: false, surface: 'glass', ...(armor ? {} : { pane: p.id }) });
+        continue;
+      }
       const side = (s: number) => roomAt(c.rooms, wallPoint(a, b, e.sagitta, len / 2, s * (half + 0.05)));
       const outer = [side(1), side(-1)].some((r) => !r || isOutdoor(r));
       const run = (t0: number, t1: number, y0: number, y1: number, kk: typeof k & { pane?: string } = k, h = half) => {
@@ -377,10 +411,33 @@ export class World {
     const whole = (k = 1): Part[] => [[(-w / 2) * k, (w / 2) * k, 0, h, (-d / 2) * k, (d / 2) * k]];
     const thing: Thing = {
       index: item, id: f.id, kind: f.catalogId, name: cat?.name ?? 'Objeto', x: at.cx, y: y0, z: at.cz, yaw: f.rotationY, w, d, h,
-      solid: !cat?.loose && !flat && frac > 0, hides: canHide(f), structure: cat?.fullHeight || cat?.toNextFloor || f.catalogId === 'concrete-barrier', parts: whole(cat?.soft ? Math.max(0.5, frac) : 1),
+      solid: !cat?.loose && !flat && frac > 0, hides: canHide(f), structure: cat?.fullHeight || cat?.toNextFloor || cat?.sturdy || f.catalogId === 'concrete-barrier', parts: whole(cat?.soft ? Math.max(0.5, frac) : 1),
     };
     this.things.push(thing);
-    if (stairs && isStraightStair(f)) {
+    if (cat?.screen) {
+      // It works like a window pane, so it isn't furniture that wears down.
+      this.box({ ...at, hx: o.hw, hz: o.hd, y0, y1, move: true, shot: true, see: cat.screen === 'cloth', surface: cat.screen === 'cloth' ? 'soft' : 'glass', pane: f.id });
+      return;
+    }
+    if (cat?.leafy) this.box({ ...at, hx: o.hw * 0.72, hz: o.hd * 0.72, y0, y1: y0 + h * 0.85, move: false, shot: false, see: true, surface: 'soft' });
+    if (cat?.ladder) {
+      const n = { nx: -uz, nz: ux };
+      this.ladders.push({ x: at.cx + (n.nx * d) / 2, z: at.cz + (n.nz * d) / 2, ...n, hw: w / 2, y0, y1, deep: d });
+    }
+    if (cat?.slope && !cat.toNextFloor) {
+      const u = stairUp(f);
+      const from = (t: number, len: number, s: 1 | -1, top: number) =>
+        this.ramps.push({ x: f.position[0] + u[0] * d * (t - 0.5), z: -(f.position[1] + u[1] * d * (t - 0.5)), ux: u[0] * s, uz: -u[1] * s, len: d * len, hw: w / 2 - (cat.slope === 'bridge' ? 0.12 : 0), y0, y1: y0 + top });
+      if (cat.slope === 'ramp') from(0, 1, 1, h);
+      else {
+        from(0, BRIDGE.ramp, 1, h * BRIDGE.deck);
+        from(1, BRIDGE.ramp, -1, h * BRIDGE.deck);
+        const body = { ...at, move: true, shot: false, see: false, surface, item, coarse: true };
+        this.box({ ...body, hx: w / 2, hz: d * (0.5 - BRIDGE.ramp), y0, y1: y0 + h * BRIDGE.deck });
+        // Its railings.
+        for (const s of [-1, 1]) this.box({ ...body, cx: at.cx + ux * s * (w / 2 - 0.05), cz: at.cz + uz * s * (w / 2 - 0.05), hx: 0.05, hz: d / 2, y0, y1: Math.max(y1, cap) });
+      }
+    } else if (stairs && isStraightStair(f)) {
       const u = stairUp(f);
       this.ramps.push({
         x: f.position[0] - (u[0] * f.size.d) / 2,
@@ -393,7 +450,7 @@ export class World {
         y1: elev + f.size.h,
       });
     } else if (!cat?.loose && !flat && frac > 0) {
-      this.box({ ...at, hx: o.hw * frac, hz: o.hd * frac, y0, y1: y1 - elev > PERCH ? Math.max(y1, cap) : y1, move: true, shot: false, see: false, surface, item, coarse: !cat?.soft });
+      this.box({ ...at, hx: o.hw * frac, hz: o.hd * frac, y0, y1: y1 - elev > PERCH && !cat?.ladder ? Math.max(y1, cap) : y1, move: true, shot: false, see: false, surface, item, coarse: !cat?.soft });
     }
     if (flat && !cat?.loose) return;
     if (cat?.soft) {
@@ -488,6 +545,8 @@ export class World {
   private index(b: BoxCollider) {
     if (b.move) this.file(this.grid, b);
     // (Loose objects don't stop anybody.)
+    // (And whoever is the size of an object slips under a curtain.)
+    if (b.pane && b.surface === 'soft') return;
     if (b.move ? !b.coarse : b.item !== undefined && b.shot && !b.loose) this.file(this.fine, b);
   }
   private file(grid: Map<number, BoxCollider[]>, b: BoxCollider) {
@@ -530,6 +589,32 @@ export class World {
     this.solid.push(box);
     this.shutters.push(box);
     return box;
+  }
+
+  /** Whether there's armoured glass between two points: one sees, but it's no use shooting. */
+  armour(a: Vec3, b: Vec3): boolean {
+    if (!this.armoured) return false;
+    const [x, y, z] = [b.x - a.x, b.y - a.y, b.z - a.z];
+    const l = Math.hypot(x, y, z) || 1;
+    return this.raycast(a, { x: x / l, y: y / l, z: z / l }, l, 'shot', (o) => !!o.pane || o.surface !== 'glass')?.surface === 'glass';
+  }
+  /** The first pane or curtain between two points, if there's nothing that hides one from the other but that; null: something else does, or glass that doesn't break. */
+  between(a: Vec3, b: Vec3): BoxCollider | 'free' | null {
+    const d = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+    const l = Math.hypot(d.x, d.y, d.z);
+    if (l < 1e-6) return 'free';
+    const u = { x: d.x / l, y: d.y / l, z: d.z / l };
+    if (this.raycast(a, u, l, 'see', (x) => !!x.pane)) return null;
+    const box = this.raycast(a, u, l, 'shot', (x) => !x.pane && !(x.move && x.surface === 'glass'))?.box;
+    return !box ? 'free' : box.pane ? box : null;
+  }
+  /** Pane or curtain that stops a body at `p` going that way (a unit vector), closer than `far`. */
+  paneAhead(p: Vec3, ux: number, uz: number, far: number): BoxCollider | null {
+    for (const y of [1.1, 0.5]) {
+      const box = this.raycast({ x: p.x, y: p.y + y, z: p.z }, { x: ux, y: 0, z: uz }, far, 'shot', (b) => !b.pane)?.box;
+      if (box?.pane) return box;
+    }
+    return null;
   }
 
   breakPane(id: string): boolean {
@@ -581,6 +666,17 @@ export class World {
     const t = (dx * r.ux + dz * r.uz) / r.len;
     const s = Math.abs(dx * r.uz - dz * r.ux);
     return t >= 0 && t <= 1 && s <= r.hw + pad ? r.y0 + (r.y1 - r.y0) * t : null;
+  }
+
+  /** The ladder somebody at `p` can hold on to. */
+  ladderAt(p: Vec3): Ladder | null {
+    for (const l of this.ladders) {
+      if (p.y < l.y0 - 0.1 || p.y > l.y1 - 0.02) continue;
+      const [dx, dz] = [p.x - l.x, p.z - l.z];
+      const out = dx * l.nx + dz * l.nz;
+      if (out > 0 && out < GRASP && Math.abs(dx * l.nz - dz * l.nx) < l.hw + 0.15) return l;
+    }
+    return null;
   }
 
   /** Height of the stairs at (x, z) if it's between `minY` and `maxY`. */

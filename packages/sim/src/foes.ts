@@ -109,6 +109,8 @@ export interface FoeState {
   target: string | null;
   /** Barricade it's hitting, and where it was a step ago, charging. */
   wall: number | null;
+  /** Pane or curtain it's hitting, to get through. */
+  pane: string | null;
   from: { x: number; z: number };
   /** Closest it's been to anybody, and for how long it hasn't got any closer. */
   best: number;

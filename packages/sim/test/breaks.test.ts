@@ -1,6 +1,6 @@
 import { BUILTIN_MAPS, loadMap } from '@wts/maps';
 import { describe, expect, it } from 'vitest';
-import { eyeAt, forwardOf, HOLE, idleInput, Match, MEND, modeById, MOST_OPEN, prepareMap, Rng, rulesFor, THROUGH, TICK, World, type ModeId, type Player, type Vec3 } from '../src';
+import { eyeAt, forwardOf, holeEdge, holeShape, inHole, HOLE, idleInput, Match, MEND, modeById, MOST_OPEN, prepareMap, Rng, rulesFor, THROUGH, TICK, World, type ModeId, type Player, type Vec3 } from '../src';
 import { tower } from './tower';
 
 const NONE = { getItem: () => null, setItem() {}, removeItem() {}, length: 0, key: () => null };
@@ -24,6 +24,19 @@ function face(m: Match, p: Player, cell: number, gap = 1) {
 }
 
 describe('huecos en muros y suelos', () => {
+  it('cada hueco tiene su tamaño y no se sale de su celda', () => {
+    const sizes = new Set<number>();
+    for (let c = 0; c < 5000; c++) {
+      const { r, x, y } = holeShape(c);
+      sizes.add(Math.round(r * 200));
+      expect(r).toBeGreaterThanOrEqual(HOLE.least);
+      expect(r).toBeLessThanOrEqual(HOLE.most);
+      expect(inHole(c, 0, 0)).toBe(true);
+      for (let a = 0; a < 6.28; a += 0.2) for (const v of [x + Math.cos(a) * holeEdge(c, a), y + Math.sin(a) * holeEdge(c, a)]) expect(Math.abs(v)).toBeLessThan(0.1501);
+    }
+    expect(sizes.size).toBeGreaterThan(8);
+  });
+
   it.each(BUILTIN_MAPS.map((x) => [x.id, x] as const))('%s: solo pasa lo que entra y sale por un hueco', (_id, x) => {
     const w = new World(x.build().plan);
     w.allowBreaks(2);
@@ -41,16 +54,21 @@ describe('huecos en muros y suelos', () => {
       const { at, n, thick } = b.place(cell);
       const side = k % 2 ? 1 : -1;
       const across: Vec3 = n.y ? { x: 1, y: 0, z: 0 } : { x: n.z, y: 0, z: -n.x };
+      // Which way the cells of a wall are counted.
+      const way = n.y ? 1 : Math.sign(across.x * b.panelOf(cell).box!.ux + across.z * b.panelOf(cell).box!.uz);
       const up: Vec3 = n.y ? { x: 0, y: 0, z: 1 } : { x: 0, y: 1, z: 0 };
-      const spot = (s: number, r: number, a: number) => add(add(add(at, n, s), across, Math.cos(a) * r), up, Math.sin(a) * r);
-      // Clearly inside, clearly outside (still in its cell), and through the middle but too slanted.
-      for (const [r0, r1] of [[0.03, 0.03], [0.07, 0.05], [0.142, 0.142], [0.02, 0.142]] as const) {
+      const h = holeShape(cell);
+      const flat = (r: number, a: number) => [h.x + Math.cos(a) * r, h.y + Math.sin(a) * r] as const;
+      const spot = (s: number, r: number, a: number) => add(add(add(at, n, s), across, flat(r, a)[0] * way), up, flat(r, a)[1]);
+      // Clearly inside, clearly outside, and through the middle but too slanted.
+      for (const [r0, r1] of [[0.03, 0.03], [h.r * 0.55, h.r * 0.45], [h.r * 1.25, h.r * 1.25], [0.02, h.r * 1.25]] as const) {
         const a = rng.next() * 6.28;
         const [from, to] = [spot((side * thick) / 2, r0, a), spot((-side * thick) / 2, r1, a + 0.4)];
         const l = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
         const d = { x: (to.x - from.x) / l, y: (to.y - from.y) / l, z: (to.z - from.z) / l };
         const hit = w.raycast(add(from, d, -0.03), d, l + 0.05, 'shot', solidOnly);
-        const passes = open.has(cell) && Math.max(r0, r1) < HOLE * 0.8;
+        const passes = open.has(cell) && Math.max(r0, r1) < h.r * 0.6;
+        expect([inHole(cell, ...flat(r0, a)), inHole(cell, ...flat(r1, a + 0.4))]).toEqual([r0 < h.r * 0.6, r1 < h.r * 0.6]);
         checked++;
         through += +passes;
         expect(!hit, `celda ${cell} ${JSON.stringify(at)} r ${r0}→${r1}`).toBe(passes);

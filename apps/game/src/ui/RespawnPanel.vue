@@ -19,20 +19,6 @@ const lost = computed(() => !!hunt.value?.hunter);
 const watch = computed(() => (horde.value || lost.value ? hud.value.watch : null));
 const touching = computed(() => props.game.touch && !device.pad);
 const fire = computed(() => hint('fire'));
-const see = computed(() => hint('jump'));
-/** A finger over the picture turns the camera. */
-const RAD_PER_PIXEL = 0.0062;
-let finger: { id: number; x: number; y: number } | null = null;
-function drag(e: PointerEvent) {
-  if (e.type === 'pointerdown') {
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    finger ??= { id: e.pointerId, x: e.clientX, y: e.clientY };
-  } else if (finger?.id === e.pointerId) {
-    if (e.type !== 'pointermove') return void (finger = null);
-    props.game.controls.look((e.clientX - finger.x) * RAD_PER_PIXEL, (e.clientY - finger.y) * RAD_PER_PIXEL);
-    Object.assign(finger, { x: e.clientX, y: e.clientY });
-  }
-}
 /** Whoever falls while shooting is still clicking: the first ones don't count. */
 const armed = ref(false);
 const timer = setTimeout(() => (armed.value = true), 450);
@@ -42,7 +28,7 @@ function onKey(e: KeyboardEvent) {
   if (e.type === 'keydown' && e.code === 'Escape') props.game.pause();
   else if (action === 'scoreboard') props.game.controls.scoreboard = e.type === 'keydown';
   else if (action === 'jump') {
-    // (Whoever is out has nothing to come back to, and it's for changing the view.)
+    // (Whoever is out has nothing to come back to.)
     if (e.type === 'keydown' && !e.repeat && armed.value && !horde.value && !lost.value) props.game.comeBack();
   } else return;
   // The space bar would also press whatever has the focus.
@@ -60,16 +46,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="touching && watch" class="drag" @pointerdown="drag" @pointermove="drag" @pointerup="drag" @pointercancel="drag" />
   <div class="respawn" :class="{ armed, watching: watch }" data-pad-scope="go">
     <template v-if="watch">
-      <h2>{{ watch.inside ? 'Ves lo que ve' : 'Viendo a' }} {{ watch.name }}</h2>
-      <div v-if="touching" class="who">
-        <button v-if="watch.many" aria-label="Jugador anterior" @click="game.watchNext(-1)">‹ Anterior</button>
-        <button :aria-pressed="watch.first" @click="game.watchInside()">{{ watch.first ? 'Ver desde fuera' : 'Ver lo que ve' }}</button>
-        <button v-if="watch.many" aria-label="Jugador siguiente" @click="game.watchNext(1)">Siguiente ›</button>
+      <h2>Ves lo que ve {{ watch.name }}</h2>
+      <div v-if="touching && watch.many" class="who">
+        <button aria-label="Jugador anterior" @click="game.watchNext(-1)">‹ Anterior</button>
+        <button aria-label="Jugador siguiente" @click="game.watchNext(1)">Siguiente ›</button>
       </div>
-      <p v-else><template v-if="watch.many"><b>{{ fire }}</b> otro jugador · </template><b>{{ see }}</b> {{ watch.first ? 'ver desde fuera' : 'ver lo que ve' }}</p>
+      <p v-else-if="watch.many"><b>{{ fire }}</b> otro jugador</p>
     </template>
     <h2 v-else-if="horde">Nadie ha llegado a tiempo</h2>
     <h2 v-else-if="hunt">{{ lost ? 'Te has quedado sin vida' : `Te ha encontrado ${hud.killedBy || 'alguien'}` }}</h2>
@@ -112,11 +96,6 @@ onBeforeUnmount(() => {
 }
 .watching h2 {
   font-size: 18px;
-}
-.drag {
-  position: absolute;
-  inset: 0;
-  touch-action: none;
 }
 .who {
   display: flex;

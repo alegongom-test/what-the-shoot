@@ -352,9 +352,17 @@ export class Effects {
     this.throwChip(at, v2.copy(right).multiplyScalar(rnd(1.3, 2.2)).setY(rnd(1.2, 2)), big ? [0.02, 0.02, 0.06] : [0.009, 0.009, 0.026], big ? '#b8352a' : '#d9a94a', 1.6);
   }
 
-  glass(id: string, at: Vec3, dir: Vec3) {
+  /** A pane, or a curtain that comes down: `cloth`, its colour. */
+  glass(id: string, at: Vec3, dir: Vec3, cloth?: string) {
     const pane = this.view.panes.get(id);
     if (pane) pane.visible = false;
+    if (cloth) {
+      for (let i = 0; i < 14; i++) {
+        const p = { x: at.x + rnd(-0.5, 0.5) * (1 - Math.abs(dir.x)), y: at.y + rnd(-0.7, 0.9), z: at.z + rnd(-0.5, 0.5) * (1 - Math.abs(dir.z)) };
+        this.throwChip(p, v2.set(dir.x * rnd(0.2, 1.2) + rnd(-0.4, 0.4), rnd(-0.2, 0.6), dir.z * rnd(0.2, 1.2) + rnd(-0.4, 0.4)), [rnd(0.12, 0.34), rnd(0.12, 0.4), 0.006], cloth, rnd(1.6, 2.6));
+      }
+      return;
+    }
     for (let i = 0; i < 22; i++) {
       const p = { x: at.x + rnd(-0.35, 0.35) * (1 - Math.abs(dir.x)), y: at.y + rnd(-0.4, 0.4), z: at.z + rnd(-0.35, 0.35) * (1 - Math.abs(dir.z)) };
       this.throwChip(p, v2.set(dir.x * rnd(0.3, 2.4) + rnd(-0.6, 0.6), rnd(-0.4, 1.2), dir.z * rnd(0.3, 2.4) + rnd(-0.6, 0.6)), [rnd(0.02, 0.09), rnd(0.02, 0.09), 0.004], '#cfe9f2', rnd(1.2, 2.2));

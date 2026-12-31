@@ -424,6 +424,13 @@ export class Sound {
     this.hiss(out, { type: 'highpass', from: 3800, time: 0.3, gain: 0.7 });
     for (let i = 0; i < 7; i++) this.tone(out, { from: 2600 + Math.random() * 4200, time: 0.1 + Math.random() * 0.16, gain: 0.1, delay: Math.random() * 0.35 });
   }
+  /** Cloth that tears and falls. */
+  cloth(at: Vec3) {
+    const out = this.out({ at, gain: 0.5 }, 16, 0.5);
+    if (!out) return;
+    this.hiss(out, { type: 'bandpass', from: 1900, q: 1.2, time: 0.16, gain: 0.8 });
+    this.hiss(out, { type: 'lowpass', from: 420, time: 0.32, gain: 0.7 });
+  }
   bounce(at: Vec3) {
     const out = this.out({ at, gain: 0.35 }, 14, 0.1);
     if (!out) return;

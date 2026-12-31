@@ -1,8 +1,8 @@
-import { listLevels } from '@wts/core';
+import { catalogById, listLevels } from '@wts/core';
 import { BUILTIN_MAPS, type GameMap, type Team } from '@wts/maps';
 import { botProfiles, OnlineMatch, type MatchStart, type RosterEntry } from '@wts/net';
 import {
-  autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, GateView, HordeView, isTouch, Lighting, MapView, Pickups, PRESETS, QUALITY, REACH, roomFor, Sight, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality, type Rider,
+  autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, flowWater, GateView, HordeView, isTouch, Lighting, MapView, Pickups, PRESETS, QUALITY, REACH, roomFor, Sight, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality, type Rider,
 } from '@wts/render';
 import {
   aimedThing, AID, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeAt, eyeOf, forwardOf, giftById, RIDES, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, unseen, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, sayable, STREAK_LEVELS, type Phrase, type PhraseId, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally,
@@ -107,8 +107,8 @@ const newHud = () => ({
   /** Can't be hurt yet. */
   shielded: false,
   killedBy: '',
-  /** Out, until the next round or for good: who's being watched, whether through their eyes, and how many there are to choose from. */
-  watch: null as null | { id: string; name: string; first: boolean; inside: boolean; many: boolean },
+  /** Out, until the next round or for good: whose eyes one is looking through, and whether there are more to choose from. */
+  watch: null as null | { id: string; name: string; many: boolean },
   mag: 0,
   reserve: 0 as number | null,
   weapon: '',
@@ -281,13 +281,15 @@ export class Game {
   private clock = 0;
   /** 0…1, eases the wider view of sprinting. */
   private rush = 0;
-  private frames = { n: 0, t: 0, bad: 0 };
+  private frames = { n: 0, t: 0, bad: 0, good: 0, most: Infinity, raised: false };
   private ratio = 1;
   private sunlit = 1;
-  private death = { at: new Vector3(), yaw: 0, t: 0, killer: null as Player | null };
+  private death = { at: new Vector3(), yaw: 0, pitch: 0, eye: 1.6, t: 0, killer: null as Player | null };
   private deaf = false;
+  /** Curtains of the map, with their colour. */
+  private curtains = new Map<string, string>();
   /** Whom one watches after falling, and what was held a moment ago. */
-  private watch = { id: '', first: false, turn: { x: 0, y: 0 }, held: { fire: true, jump: true, side: 0 } };
+  private watch = { id: '', held: { fire: true, side: 0 } };
   private spectator = new Spectator();
   /** Whose sleeves the hands on screen wear. */
   private sleeves = '';
@@ -345,6 +347,7 @@ export class Game {
     if (this.match.mode.coop) void prepared.nav.ledges;
     this.view = new MapView(prepared.map, this.quality, !!this.match.mode.hide, prepared.world);
     this.scene.add(this.view.root);
+    for (const l of [prepared.map.plan, ...prepared.map.plan.levels]) for (const f of l.furniture) if (catalogById(f.catalogId)?.screen === 'cloth') this.curtains.set(f.id, f.color ?? catalogById(f.catalogId)!.color);
     this.light = new Lighting(r, this.scene, prepared.map.sky, this.quality, this.view.lamps, prepared.world.bounds);
     this.effects = new Effects(prepared.world, this.view, this.light, this.quality);
     this.pickups = new Pickups(this.match.pickups);
@@ -827,9 +830,6 @@ export class Game {
     const { me, look } = this;
     const t = this.controls.takeTurn();
     if (!me.alive) {
-      const [k, up] = device.pad ? [settings.pad.sensitivity, settings.pad.invertY] : [this.touch ? settings.touchSensitivity : settings.sensitivity, settings.invertY];
-      this.watch.turn.x += t.x * k;
-      this.watch.turn.y += t.y * k * (up ? -1 : 1);
       return;
     }
     const { pad } = device;
@@ -866,8 +866,7 @@ export class Game {
       const side = Math.abs(c.right) > 0.6 ? Math.sign(c.right) : 0;
       const step = (b.fire && !held.fire ? 1 : 0) || c.cycle || (side !== held.side ? side : 0);
       if (step) this.watchNext(step);
-      if (b.jump && !held.jump) this.watchInside();
-      this.watch.held = { fire: b.fire, jump: b.jump, side };
+      this.watch.held = { fire: b.fire, side };
       return { ...idleInput(), yaw: this.look.yaw, pitch: this.look.pitch };
     }
     // There one chooses, so the button opens the list.
@@ -915,31 +914,22 @@ export class Game {
     if (next) this.watch.id = next.id;
     death.t = Math.max(death.t, 2.5);
   }
-  /** Through their eyes, or from behind. */
-  watchInside() {
-    if (this.watched) this.watch.first = !this.watch.first;
-  }
-  /** Whoever's eyes the picture is seen through: one's own or, once out, those of somebody else. Driving or on the ground, from outside. */
+  /** Whoever's eyes and hands the picture has: one's own or, once out, those of somebody else. Driving or on the ground, there are no hands. */
   private get eyes(): Actor | null {
     if (this.me.alive) return this.mine;
-    const p = this.watch.first ? this.watched : undefined;
+    const p = this.watched;
     return p && !p.ride && p.down <= 0 ? (this.actor(p.id) ?? null) : null;
   }
   private follow(p: Player, dt: number, k: number): Shot {
-    const { watch, spectator, match } = this;
-    watch.id = p.id;
+    this.watch.id = p.id;
     const a = this.actor(p.id);
     // Between the last two steps of the simulation: following only the steps is what makes a camera shake.
     const smooth = !!a && !this.online && Math.hypot(p.x - a.prev.x, p.z - a.prev.z) < 1;
     const at = (q: 'x' | 'y' | 'z') => (smooth ? a.prev[q] + (p[q] - a.prev[q]) * k : p[q]);
     const t = { id: p.id, x: at('x'), y: at('y'), z: at('z'), yaw: p.yaw, pitch: p.pitch, eye: eyeOf(p) - (p.down > 0 ? 0.5 : 0) };
-    const { turn } = watch;
-    watch.turn = { x: 0, y: 0 };
-    const inside = !!this.eyes;
-    const shot = inside ? spectator.through(t, dt) : spectator.behind(match.world, t, turn, dt);
     // Its body would be in the way.
-    if (a && (inside || spectator.boom < 0.75)) a.body.object.visible = false;
-    return shot;
+    if (a) a.body.object.visible = false;
+    return this.spectator.through(t, dt);
   }
 
   // ---------- events ----------
@@ -1215,8 +1205,9 @@ export class Game {
           this.onPower(e);
           break;
         case 'glass':
-          effects.glass(e.id, e.at, e.dir);
-          sound.glass(e.at);
+          effects.glass(e.id, e.at, e.dir, this.curtains.get(e.id));
+          if (this.curtains.has(e.id)) sound.cloth(e.at);
+          else sound.glass(e.at);
           break;
         case 'hole':
           cells.push(e.cell);
@@ -1382,7 +1373,7 @@ export class Game {
     for (const c of cells) {
       const { breaks } = this.match.world;
       const { at, n } = breaks!.place(c);
-      if (breaks!.state[c] === 2) effects.unmark(at, HOLE + 0.03, n);
+      if (breaks!.state[c] === 2) effects.unmark(at, HOLE.most + 0.02, n);
     }
     // Only now is it known what colour they are.
     for (const id of new Set(pieces)) this.onPiece(id);
@@ -1473,8 +1464,8 @@ export class Game {
     }
     if (helpers.includes(me) && !victim.foe) this.notice('Asistencia', `En la baja de ${victim.name}`);
     if (victim === me) {
-      this.death = { at: new Vector3(me.x, me.y, me.z), yaw: this.look.yaw, t: 0, killer: own ? null : killer };
-      this.watch = { id: '', first: this.watch.first, turn: { x: 0, y: 0 }, held: { fire: true, jump: true, side: Math.sign(this.controls.right) } };
+      this.death = { at: new Vector3(me.x, me.y, me.z), yaw: this.look.yaw, pitch: this.look.pitch, eye: eyeOf(me), t: 0, killer: own ? null : killer };
+      this.watch = { id: '', held: { fire: true, side: Math.sign(this.controls.right) } };
       hud.killedBy = own ? '' : `${killer.name} · ${weaponName(e.weapon)}`;
       this.recoil = { pitch: 0, yaw: 0 };
       hud.shop = false;
@@ -1607,6 +1598,7 @@ export class Game {
     this.placeCamera(step, k);
     this.watchHunt(step);
     this.effects.setScale(this.canvas.height, camera.fov);
+    flowWater(step);
     this.effects.update(step, match.projectiles);
     this.effects.gadgets(match.gadgets, step, (id) => {
       const o = match.player(id);
@@ -1672,7 +1664,7 @@ export class Game {
       const own = a === this.mine;
       const smooth = (!this.online || own) && Math.hypot(p.x - prev.x, p.z - prev.z) < 1;
       const at = (q: 'x' | 'y' | 'z') => (smooth ? prev[q] + (p[q] - prev[q]) * k : p[q]) + (own ? this.slip[q] : 0);
-      list.push({ id: p.id, kind: p.ride.kind, x: at('x'), y: at('y'), z: at('z'), yaw: own ? this.look.yaw : p.yaw, pitch: own ? this.look.pitch : p.pitch, vx: p.vx, vz: p.vz, hidden: own && this.boom < 0.7 });
+      list.push({ id: p.id, kind: p.ride.kind, x: at('x'), y: at('y'), z: at('z'), yaw: own ? this.look.yaw : p.yaw, pitch: own ? this.look.pitch : p.pitch, vx: p.vx, vz: p.vz, hidden: own ? this.boom < 0.7 : p === this.watched });
     }
     return list;
   }
@@ -1849,21 +1841,16 @@ export class Game {
         this.zoomTo(fov);
         return;
       }
-      // From behind and above the body, turning towards whoever did it.
+      // Through one's own eyes: down to the floor, on one side, turning towards whoever did it.
       const t = Math.min(1, g.t / 0.9);
       const e = t * t * (3 - 2 * t);
       if (g.killer?.alive) {
         const want = Math.atan2(-(g.killer.x - g.at.x), -(g.killer.z - g.at.z));
         g.yaw += wrap(want - g.yaw) * (1 - Math.exp(-dt * 2.5));
       }
-      const back = { x: Math.sin(g.yaw), y: 0.55, z: Math.cos(g.yaw) };
-      const l = Math.hypot(back.x, back.y, back.z);
-      const dir = { x: back.x / l, y: back.y / l, z: back.z / l };
-      const o = { x: g.at.x, y: g.at.y + 1.1, z: g.at.z };
-      const free = this.match.world.raycast(o, dir, 2.8, 'shot', (q) => !!q.loose || !!q.pane)?.t ?? 2.8;
-      const far = Math.max(0.1, free - 0.2) * e;
-      camera.position.set(o.x + dir.x * far, o.y + dir.y * far, o.z + dir.z * far);
-      camera.rotation.set(-0.35 * e, g.yaw, 0, 'YXZ');
+      this.mine.body.object.visible = false;
+      camera.position.set(g.at.x, g.at.y + g.eye + (0.32 - g.eye) * e, g.at.z);
+      camera.rotation.set(g.pitch + (0.12 - g.pitch) * e, g.yaw, 0.35 * e, 'YXZ');
     }
     this.zoomTo(fov);
   }
@@ -1904,7 +1891,7 @@ export class Game {
     const seer = this.eyes?.p;
     hud.scoped = !!seer && !!match.weapon(seer).def.scope && seer.ads > 0.92;
     const other = this.watched;
-    const next = other ? { id: other.id, name: other.name, first: this.watch.first, inside: !!seer, many: this.others.length > 1 } : null;
+    const next = other ? { id: other.id, name: other.name, many: this.others.length > 1 } : null;
     if (JSON.stringify(next) !== JSON.stringify(hud.watch)) hud.watch = next;
     hud.lock = !!me.lock;
     hud.board = this.controls.scoreboard;
@@ -2165,8 +2152,20 @@ export class Game {
     // Too slow for two seconds in a row: draw fewer pixels.
     f.bad = fps < 45 && !document.hidden ? f.bad + 1 : 0;
     if (f.bad >= 2 && this.ratio > 0.6) {
+      // (If it had just gone back up, it isn't worth trying again.)
+      if (f.raised) f.most = Math.min(f.most, this.ratio * 0.95);
       this.ratio = Math.max(0.6, this.ratio * 0.85);
-      f.bad = 0;
+      f.bad = f.good = 0;
+      f.raised = false;
+      this.resize();
+    }
+    // Fine for a good while: the pixels come back, little by little.
+    f.good = fps > 57 && !document.hidden ? f.good + 1 : 0;
+    const most = Math.min(f.most, devicePixelRatio, this.quality.pixelRatio);
+    if (f.good >= 8 && this.ratio < most - 0.01) {
+      this.ratio = Math.min(most, this.ratio * 1.15);
+      f.good = 0;
+      f.raised = true;
       this.resize();
     }
   }

@@ -30,6 +30,7 @@ import { Holes } from './holes';
 import { LiftView } from './liftView';
 import { mergeChunks, type Chunk } from './merge';
 import type { Quality } from './quality';
+import { waterMaterial } from './water';
 import { Wreckage, type Stretch } from './wreckage';
 
 /**
@@ -89,15 +90,23 @@ class Materials {
     const metal = Math.round((s.metalness ?? 0) * 3) / 3;
     const see = source.transparent;
     const detail = this.q.detail && !basic;
+    // Details of furniture all get the same small pull, whatever their order: one material does for all of them.
+    const [factor, units] = source.polygonOffset ? [source.polygonOffsetFactor, source.polygonOffsetFactor ? source.polygonOffsetUnits : -6] : [0, 0];
+    if (source.userData.water) {
+      const key = `water|${source.opacity}`;
+      const material = this.cache.get(key) ?? waterMaterial(source, this.q.detail);
+      this.cache.set(key, material);
+      return { key, material, color };
+    }
     const key = [
       basic ? 'b' : 's', s.map?.uuid, s.alphaMap?.uuid, detail && s.bumpMap?.uuid, detail && s.roughnessMap?.uuid, detail && rough, detail && metal,
-      glow && `${glow.getHexString()}${s.emissiveIntensity}`, source.side, see && source.opacity.toFixed(2), source.alphaTest, source.depthWrite, source.polygonOffset,
+      glow && `${glow.getHexString()}${s.emissiveIntensity}`, source.side, see && source.opacity.toFixed(2), source.alphaTest, source.depthWrite, factor, units,
     ].join('|');
     let material = this.cache.get(key);
     if (!material) {
       const common = {
         map: s.map ?? null, side: source.side, transparent: see, opacity: source.opacity, alphaTest: source.alphaTest, depthWrite: source.depthWrite, vertexColors: true,
-        polygonOffset: source.polygonOffset, polygonOffsetFactor: source.polygonOffsetFactor, polygonOffsetUnits: source.polygonOffsetUnits,
+        polygonOffset: source.polygonOffset, polygonOffsetFactor: factor, polygonOffsetUnits: units,
       };
       const lit = { ...common, emissive: glow ?? new Color(0), emissiveIntensity: glow ? (s.emissiveIntensity ?? 1) : 0 };
       if (basic) material = new MeshBasicMaterial({ ...common, alphaMap: s.alphaMap ?? null });
@@ -140,7 +149,7 @@ export class MapView {
   readonly lamps: LampSpot[] = [];
   readonly props: LooseProp[] = [];
   readonly lifts: LiftView[];
-  /** Window panes by opening id. */
+  /** Window panes by opening id, and curtains and glass screens by the piece of furniture or the stretch of wall. */
   readonly panes = new Map<string, Object3D>();
   /** Resolves when it's complete. */
   readonly ready: Promise<void>;
@@ -217,7 +226,7 @@ export class MapView {
             const { key, material, color } = this.materials.get(src);
             const part = groups.length > 1 ? subGeometry(geo, gr.start, gr.count) : geo;
             const f = item ? furniture.get(item) : undefined;
-            const chunk: Tagged = { geo: part, matrix, color, thing: f?.id, fence: u.frail, skin: !f || f.size.h < 0.05 };
+            const chunk: Tagged = { geo: part, matrix, color, thing: f?.id, fence: u.frail, skin: (!f || f.size.h < 0.05) && !src.userData.water };
             if (f && this.copying && canHide(f)) {
               let p = this.pieces.get(f.id);
               if (!p) this.pieces.set(f.id, (p = new Map()));
@@ -225,12 +234,15 @@ export class MapView {
               if (c) c.list.push(chunk);
               else p.set(key, { material, cast: o.castShadow || LOOSE(f.catalogId), list: [chunk] });
             }
-            if (u.glass && u.kind === 'opening' && u.id) {
+            const screen = f && catalogById(f.catalogId)?.screen;
+            if ((u.glass && u.kind === 'opening' && u.id) || screen) {
               const m = this.mesh([chunk], material);
-              m.renderOrder = 2;
-              const g = this.panes.get(u.id) ?? new Group();
+              if (src.transparent) m.renderOrder = 2;
+              else m.castShadow = m.receiveShadow = true;
+              const id = screen ? f!.id : u.id!;
+              const g = this.panes.get(id) ?? new Group();
               g.add(m);
-              this.panes.set(u.id, g);
+              this.panes.set(id, g);
               this.root.add(g);
             } else if (f && LOOSE(f.catalogId)) {
               let l = loose.get(f.id);

@@ -1,4 +1,4 @@
-import { CATALOG } from '@wts/core';
+import { BRIDGE, CATALOG } from '@wts/core';
 import { buildFurniture } from '@wts/three-builder';
 import { Box3, Matrix4, Mesh } from 'three';
 
@@ -12,6 +12,14 @@ export function computeHitboxes(): Record<string, Part[]> {
   const out: Record<string, Part[]> = {};
   for (const c of CATALOG) {
     if (c.loose || c.soft || c.size.h < 0.05) continue;
+    if (c.slope) {
+      // Solid under its way, in steps: the box of a slanted part would be the whole thing.
+      const n = 14;
+      const way = (t: number) => (c.slope === 'ramp' ? t : BRIDGE.deck * Math.min(1, t / BRIDGE.ramp, (1 - t) / BRIDGE.ramp));
+      const r = (v: number) => Math.round(v * 1000) / 1000 + 0;
+      out[c.id] = Array.from({ length: n }, (_, i): Part => [-0.5, 0.5, 0, r(Math.max(0.01, way((i + 0.5) / n))), r(0.5 - (i + 1) / n), r(0.5 - i / n)]);
+      continue;
+    }
     const g = buildFurniture({ id: 'x', catalogId: c.id, position: [0, 0, 0], rotationY: 0, size: c.size });
     g.updateMatrixWorld(true);
     const toUnit = new Matrix4().makeScale(1 / c.size.w, 1 / c.size.h, 1 / c.size.d);
