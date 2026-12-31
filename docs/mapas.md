@@ -67,10 +67,10 @@ const planta: FloorSpec = {
 export const casa = () => buildPlan('house', planta, [{ name: 'Primera', floor: otra }], { wallHeight: 3 });
 ```
 
-- **Muros:** se escriben por su línea central. Donde uno toca a otro se unen solos. `t` es el grosor y `h` la altura. Los tipos bajos (`parapet`, `railing`, `fence`, `stone-wall`…) están en `WALL_KINDS`, en `packages/core/src/schema.ts`.
+- **Muros:** se escriben por su línea central. Donde uno toca a otro se unen solos. `t` es el grosor y `h` la altura. Los tipos bajos (`parapet`, `railing`, `fence`, `stone-wall`…) están en `WALL_KINDS`, en `packages/core/src/schema.ts`. `glass-wall` es una pared entera de cristal que se rompe por paneles, y `armor-glass`, una que no se rompe. En las dos valen las puertas, pero no las ventanas.
 - **Salas:** cada recinto cerrado necesita una entrada en `rooms` con un punto que caiga dentro. Si falta o sobra alguna, `buildPlan` da un error que dice dónde.
 - **Huecos:** `at` tiene que estar justo sobre la línea del muro y caber entero en su tramo. Un muro que llega a otro lo parte en dos tramos.
-- **Objetos:** `c` es el identificador del catálogo (`packages/core/src/catalog.ts` y `objects.ts`). `w`, `d`, `h` y `color` lo cambian, `z` lo eleva, `wall: true` lo pega a la pared y `onPrev: true` lo pone sobre el anterior.
+- **Objetos:** `c` es el identificador del catálogo (`packages/core/src/catalog.ts`, `objects.ts` y `themed.ts`). `w`, `d`, `h` y `color` lo cambian, `z` lo eleva, `wall: true` lo pega a la pared y `onPrev: true` lo pone sobre el anterior.
 - **Suelos y acabados:** `FLOOR_TYPES` y `WALL_FINISHES`, en `catalog.ts`. Para pintar las salas por su nombre está `paint(plano, { Salón: '#e3d6bf' })`.
 
 ### Al aire libre
@@ -95,6 +95,22 @@ Una escalera (`c: 'stairs'`) sube a la planta siguiente y abre sola el hueco en 
 - Pégala al muro (a 5 cm) o deja 90 cm entre los dos: por una rendija más estrecha no se cabe, pero se cae.
 - En la planta de arriba, no pongas nada sobre el hueco.
 - Pon dos o más por planta y lejos entre sí. Con una sola, quien la guarda gana.
+
+### Escaleras de mano
+
+`wall-ladder` (de pared) y `tree-ladder` (de cuerda) unen dos alturas sin abrir hueco en el suelo.
+
+- `h` es la altura entre plantas: la de los muros más `SLAB_THICKNESS`.
+- Arriba hace falta por dónde salir: un hueco `balcony` de 1 m en la barandilla o el murete, justo detrás de la escalera.
+- Se pega sola al muro. Para dejarla suelta, por ejemplo al borde de una escotilla, ponle `wall: false`.
+- Deja 1 metro libre delante, y también detrás en la planta de arriba.
+- Que sea un atajo: quien va por ella no se cubre. Pon además escaleras normales.
+
+### Rampas, puentes y agua
+
+- `ramp` sube a la planta siguiente, como una escalera. `wood-ramp` sube a una caja o a un escalón alto.
+- `wood-bridge` y `stone-bridge` se cruzan a lo largo. Van sobre `stream` o `moat`, que se alargan con `d`.
+- El agua es solo un dibujo sobre el suelo: no frena ni corta el paso.
 
 ## Que se juegue bien
 

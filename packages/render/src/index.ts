@@ -10,6 +10,7 @@ export * from './clearance';
 export * from './viewmodel';
 export * from './mapView';
 export * from './holes';
+export { flowWater } from './water';
 export * from './wreckage';
 export * from './liftView';
 export * from './gateView';

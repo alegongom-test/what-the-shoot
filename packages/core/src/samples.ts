@@ -605,6 +605,11 @@ function house(): PlanContent {
       { c: 'planter-box', at: [10.6, 10.5], wall: true },
       { c: 'garden-hose', at: [10.7, 9.5], wall: true },
       { c: 'planter', at: [6.8, 9.5] },
+      { c: 'gnome', at: [0.6, 11.6] },
+      { c: 'pram', at: [8.2, 9.8], face: 'E' },
+      { c: 'thick-book', at: [1.7, 7.4], z: 0.42 },
+      { c: 'teapot', at: [5, 6.6], z: 0.75 },
+      { c: 'puddle', at: [4, 13.4], w: 1.4, d: 1 },
     ],
     lights: [
       { at: [1.8, 7.6], lumens: 1200 },
@@ -824,6 +829,9 @@ function office(): PlanContent {
       { c: 'coffee-table', at: [12.3, 4.6], face: 'W' },
       { c: 'plant', at: [0.5, 5.5] },
       { c: 'plant', at: [13.5, 0.5] },
+      { c: 'photocopier', at: [10.7, 0.35], wall: true },
+      { c: 'water-cooler', at: [10.25, 5.75], wall: true },
+      { c: 'trophy', at: [6.3, 7.6], z: 0.75 },
       { c: 'filing-cabinet', at: [0.3, 4.8], wall: true },
       { c: 'filing-cabinet', at: [0.3, 1.6], wall: true },
       // Sala de reuniones
@@ -1047,6 +1055,14 @@ function curvedGarden(): PlanContent {
       { c: 'tree', at: [3.5, 10] },
       { c: 'lounger', at: [9, 10] },
       { c: 'planter', at: [6, 8.6] },
+      // A brook, with its bridge on the way to the gate.
+      { c: 'stream', at: [6, 11.1], face: 'E', w: 1.2, d: 6.2 },
+      { c: 'wood-bridge', at: [6, 11.1], w: 1.4, d: 2.6, h: 1.2 },
+      { c: 'rock-small', at: [2.4, 9] },
+      { c: 'rock-small', at: [7.6, 9.6], face: 'E' },
+      { c: 'fern', at: [1.4, 8.9] },
+      { c: 'tall-grass', at: [10.6, 9] },
+      { c: 'gnome', at: [4.6, 12.1] },
     ],
   });
 }

@@ -9,6 +9,9 @@ const meshes = (o: { traverse: (fn: (x: unknown) => void) => void }) => {
   return out;
 };
 
+/** Nothing but leaves or water: there's no surface to give a finish to. */
+const BARE = ['puddle', 'wet-ground', 'fern', 'tall-grass'];
+
 describe('high-definition mode', () => {
   afterEach(() => setHighDetail(false));
 
@@ -36,7 +39,7 @@ describe('high-definition mode', () => {
       const mat = m.material as Material & { map?: unknown; bumpMap?: unknown };
       if (mat.userData.finish && (mat.map || mat.bumpMap)) expect(m.geometry.getAttribute('uv'), m.name).toBeTruthy();
     }
-    expect(meshes(g).some((m) => (m.material as Material).userData.finish)).toBe(true);
+    expect(meshes(g).some((m) => (m.material as Material).userData.finish)).toBe(!BARE.includes(c.id));
   });
 
   it('builds the sample plans with plaster walls', () => {

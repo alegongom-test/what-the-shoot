@@ -32,7 +32,9 @@ export function submarine(): PlanContent {
       { c: 'barrel', at: [9.8, 8.3], color: '#c9992e' },
       { c: 'workbench', at: [8.8, 0.5], wall: true, w: 1.3 },
       { c: 'toolbox', at: [0, 0], onPrev: true, z: 0.9 },
+      { c: 'puddle', at: [8.6, 6.2], w: 1.3, d: 1 },
       // Batteries
+      { c: 'oxygen-tanks', at: [11.3, 4.1], wall: true },
       ...at([[13.4, 3.4], [13.4, 5.6], [16.4, 3.4], [16.4, 5.6], [19.4, 3.4], [19.4, 5.6]], { c: 'locker', w: 1.7, d: 1, h: 1.5, color: '#4a555f' }),
       ...at([[13.4, 8.5], [19, 0.5]], { c: 'locker', wall: true, h: 1.8, color: '#5d6a45' }),
       // Stores
@@ -43,7 +45,7 @@ export function submarine(): PlanContent {
       { c: 'fridge', at: [30.6, 0.5], wall: true },
       { c: 'cardboard-boxes', at: [23, 0.8] },
       // Torpedoes, on their racks and in their tubes.
-      ...at([[37.4, 3.7], [37.4, 5.5]], { c: 'pipes', face: 'E', w: 0.9, d: 4.4, h: 1, color: '#5d6a45' }),
+      ...at([[37.4, 3.7], [37.4, 5.5]], { c: 'torpedo', face: 'E' }),
       ...at([[43.6, 3.5], [43.6, 5.5]], { c: 'column-round', w: 0.9, d: 0.9, h: 1.7, color: '#c9992e' }),
       { c: 'military-crate', at: [34, 8.2] },
       { c: 'military-crate', at: [40.6, 6.9] },
@@ -88,7 +90,7 @@ export function submarine(): PlanContent {
       ...at([[23.4, 0.6], [25.2, 0.6], [27, 0.6]], { c: 'desk', w: 1.6, face: 'N', color: '#36424d' }),
       ...at([[23.4, 0.5], [25.2, 0.5], [27, 0.5]], { c: 'monitor', z: 0.75, face: 'N' }),
       ...at([[23.4, 1.6], [27, 1.6]], { c: 'office-chair' }),
-      { c: 'column-round', at: [29.2, 4.5], w: 0.35, d: 0.35, color: '#c4c8cc' },
+      { c: 'periscope', at: [29.2, 4.5], h: 2.6 },
       { c: 'desk', at: [22.6, 8.4], w: 1.6, color: '#36424d' },
       { c: 'monitor', at: [22.6, 8.5], z: 0.75 },
       { c: 'locker', at: [30.4, 8.5], wall: true },
@@ -132,6 +134,9 @@ export function submarine(): PlanContent {
       { c: 'barrel', at: [10.7, 7.6], color: '#8a2c2c' },
       { c: 'sandbags', at: [3.2, 6], face: 'E' },
       { c: 'military-crate', at: [37.6, 3] },
+      ...at([[22, 2.3], [26.6, 6.7]], { c: 'lifebuoy' }),
+      { c: 'rope-coil', at: [43, 4.5] },
+      ...at([[14.2, 1], [14.2, 8]], { c: 'bollard' }),
       { c: 'locker', at: [23, 1.2], w: 1.6, d: 0.6, h: 1.1, color: '#c9642e' },
       { c: 'locker', at: [25.4, 7.9], w: 1.6, d: 0.6, h: 1.1, color: '#c9642e' },
     ],

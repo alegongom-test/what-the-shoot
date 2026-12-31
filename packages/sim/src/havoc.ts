@@ -339,7 +339,7 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
         g.think = 0.4;
         const t = foes.sort((a, b) => gap(a, g) - gap(b, g)).find((q) => Math.abs(q.y - g.y) < 5);
         g.target = t?.id ?? null;
-        g.path = t ? (m.prepared.nav.path(g, t)?.filter((w) => !w.lift) ?? []) : [];
+        g.path = t ? (m.prepared.nav.path(g, t, undefined, false, false)?.filter((w) => !w.lift) ?? []) : [];
       }
       const t = m.player(g.target);
       if (g.left <= 0 || (t?.alive && Math.hypot(t.x - g.x, t.z - g.z) < 1 && Math.abs(t.y - g.y) < 1.6)) return end();
@@ -381,7 +381,7 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
         g.think = 0.5;
         const t = list.sort((a, b) => gap(a, g) - gap(b, g))[0];
         g.target = t?.id ?? null;
-        g.path = t ? (m.prepared.nav.path(g, t)?.filter((w) => !w.lift) ?? []) : [];
+        g.path = t ? (m.prepared.nav.path(g, t, undefined, false, false)?.filter((w) => !w.lift) ?? []) : [];
       }
       while (g.path[0] && Math.hypot(g.path[0].x - g.x, g.path[0].z - g.z) < 0.25) g.path.shift();
       const to = g.path[0] ?? m.player(g.target);

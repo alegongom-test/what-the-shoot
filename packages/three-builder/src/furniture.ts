@@ -1,6 +1,7 @@
 import { catalogById, type FurnitureItem } from '@wts/core';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { OBJECT_MODELS } from './objects';
+import { THEMED_MODELS } from './themed';
 import { finishMaterial, finishTile, isHighDetail, metricUVs, type Finish } from './finish';
 import {
   BoxGeometry,
@@ -167,7 +168,8 @@ export class Builder {
    * on an appliance, handles on a door): coplanar faces that z-fight and flicker as the camera moves.
    * Each part is pulled a little towards the camera in depth, more the later it was added, so a
    * detail always wins over the body it sits on. The offset is a few depth-buffer steps: it only
-   * decides between surfaces in the same plane, never between parts that are really apart.
+   * decides between surfaces in the same plane, never between parts that are really apart. It mustn't
+   * depend on the slope: a shelf seen edge-on would be pulled right through the wall behind it.
    */
   private layer(m: Mesh) {
     if (Array.isArray(m.material)) return;
@@ -178,8 +180,8 @@ export class Builder {
     this.used.add(mat);
     if (k === 0) return;
     mat.polygonOffset = true;
-    mat.polygonOffsetFactor = -1;
-    mat.polygonOffsetUnits = -k;
+    mat.polygonOffsetFactor = 0;
+    mat.polygonOffsetUnits = -2 * Math.min(k, 12);
   }
   private used = new Set<Material>();
 }
@@ -219,6 +221,13 @@ const BODY_FINISH: Record<string, Finish> = {
   ...Object.fromEntries(['slippers', 'basketball', 'traffic-cone', 'headphones', 'keyboard', 'game-console', 'dumbbells'].map((id) => [id, 'plastic'])),
   ...Object.fromEntries(['can', 'radio', 'barrel', 'container', 'dumpster', 'generator', 'locker', 'vending-machine', 'fire-extinguisher', 'alarm-clock'].map((id) => [id, 'appliance'])),
   ...Object.fromEntries(['concrete-barrier'].map((id) => [id, 'stone'])),
+  // Of some places (themed.ts).
+  ...Object.fromEntries(['ramp', 'stone-bridge', 'rock-small', 'rock', 'boulder', 'fountain', 'gnome', 'pumpkin'].map((id) => [id, 'stone'])),
+  ...Object.fromEntries(['bush', 'fern', 'tall-grass', 'bamboo', 'palm', 'jungle-tree', 'mangrove', 'cactus'].map((id) => [id, 'leaf'])),
+  ...Object.fromEntries(['hay-bale', 'rope-coil', 'pram', 'camp-tent'].map((id) => [id, 'fabric'])),
+  ...Object.fromEntries(['wall-ladder', 'anchor', 'bollard', 'shopping-cart', 'shelf-cart', 'cannon', 'cannonballs', 'armour', 'periscope', 'luggage-cart', 'trophy', 'street-lamp'].map((id) => [id, 'metal'])),
+  ...Object.fromEntries(['motorbike', 'moped', 'hand-truck', 'wheelbarrow', 'ticket-machine', 'arcade', 'photocopier', 'water-cooler', 'torpedo', 'oxygen-tanks', 'typewriter', 'toy-robot'].map((id) => [id, 'appliance'])),
+  ...Object.fromEntries(['teapot'].map((id) => [id, 'ceramic'])),
 };
 
 /** Warm, mid-saturated browns read as wood. */
@@ -330,6 +339,7 @@ function mat(b: Builder, c: string, inner: number) {
 /** Model builders by catalog id (see the unit-box convention at the top). The size is available as `b.s`. */
 export const MODELS: Record<string, (b: Builder, c: string) => void> = {
   ...OBJECT_MODELS,
+  ...THEMED_MODELS,
   'bed-double': (b, c) => bed(b, c, true),
   'bed-single': (b, c) => bed(b, c, false),
   sofa: (b, c) => sofa(b, c, 0.12),

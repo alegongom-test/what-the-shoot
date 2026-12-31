@@ -1,5 +1,6 @@
 import { SLAB_THICKNESS } from './levels';
 import { GAME_OBJECTS } from './objects';
+import { THEMED_OBJECTS } from './themed';
 
 export type CatalogCategory =
   | 'estructura'
@@ -15,7 +16,9 @@ export type CatalogCategory =
   | 'trastero'
   | 'decoracion'
   | 'objetos'
-  | 'cobertura';
+  | 'cobertura'
+  | 'naturaleza'
+  | 'tematicos';
 
 /** Palette order and labels of the catalog categories. */
 export const CATALOG_CATEGORIES: { id: CatalogCategory; name: string }[] = [
@@ -33,6 +36,8 @@ export const CATALOG_CATEGORIES: { id: CatalogCategory; name: string }[] = [
   { id: 'decoracion', name: 'Decoración' },
   { id: 'objetos', name: 'Objetos cotidianos' },
   { id: 'cobertura', name: 'Coberturas y exteriores' },
+  { id: 'naturaleza', name: 'Naturaleza y agua' },
+  { id: 'tematicos', name: 'Objetos temáticos' },
 ];
 
 /** Predefined furniture. `model` is a GLB path under the web app's /models; size is the default W×D×H in metres. */
@@ -60,6 +65,16 @@ export interface CatalogItem {
   loose?: boolean;
   /** Leaves or cloth: only the solid part (solidFrac) stops bullets; 0 lets everything through. */
   soft?: boolean;
+  /** Hangs or stands across a way: nobody goes through until a shot, a blow or a blast brings it down. */
+  screen?: 'cloth' | 'glass';
+  /** Walked up: from the floor at its front to its height at the back, or over it (see BRIDGE). */
+  slope?: 'ramp' | 'bridge';
+  /** Climbed by its front, up to its height. */
+  ladder?: boolean;
+  /** Leaves thick enough to hide behind: they stop neither bodies nor bullets, only sight. */
+  leafy?: boolean;
+  /** Stone, thick iron or something that leads somewhere: never breaks. */
+  sturdy?: boolean;
 }
 
 const W = '#8a6a4a'; // wood
@@ -193,13 +208,14 @@ export const CATALOG: CatalogItem[] = [
   { id: 'rug', name: 'Alfombra', category: 'decoracion', size: { w: 2.0, d: 1.4, h: 0.01 }, color: '#a36b4f' },
   { id: 'round-rug', name: 'Alfombra redonda', category: 'decoracion', size: { w: 1.6, d: 1.6, h: 0.01 }, color: '#7c8f9e' },
   { id: 'plant', name: 'Planta de interior', category: 'decoracion', size: { w: 0.45, d: 0.45, h: 1.2 }, color: '#4f7a3a', solidFrac: 0.6, soft: true },
-  { id: 'curtains', name: 'Cortinas / estores', category: 'decoracion', size: { w: 1.6, d: 0.12, h: 2.4 }, color: '#e6dccb', wallMounted: true, solidFrac: 0, soft: true },
+  { id: 'curtains', name: 'Cortinas / estores', category: 'decoracion', size: { w: 1.6, d: 0.12, h: 2.4 }, color: '#e6dccb', wallMounted: true, solidFrac: 0, soft: true, screen: 'cloth' },
   { id: 'wall-art', name: 'Cuadro / lámina', category: 'decoracion', size: { w: 0.7, d: 0.03, h: 0.5 }, color: '#c98c5a', elevation: 1.3, wallMounted: true },
   { id: 'wall-mirror', name: 'Espejo de pared', category: 'decoracion', size: { w: 0.6, d: 0.03, h: 0.9 }, color: '#c9b79c', elevation: 1.0, wallMounted: true },
   { id: 'cushions', name: 'Cojines', category: 'decoracion', size: { w: 0.45, d: 0.45, h: 0.15 }, color: '#d9a441', elevation: 0.45, loose: true },
   { id: 'wall-shelf', name: 'Estante de pared', category: 'decoracion', size: { w: 0.9, d: 0.22, h: 0.04 }, color: W, elevation: 1.4, wallMounted: true },
   // ---- Objetos del juego (objects.ts) ----
   ...GAME_OBJECTS,
+  ...THEMED_OBJECTS,
 ];
 
 /** Initial size and elevation of a catalog item for a plan (full-height items follow the wall height). */

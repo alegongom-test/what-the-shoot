@@ -116,6 +116,14 @@ export class Wreckage {
     return s.geo.boundingBox!.distanceToPoint(v.set(p.at.x, p.at.y, p.at.z)) < p.size;
   }
 
+  /** What a broken fence no longer holds up: its handrail and top rails and, unless it's made of boards, its panes and meshes. */
+  private falls(part: Part, p: Piece): boolean {
+    if (!p.fence) return false;
+    const size = part.box.getSize(v);
+    if (Math.hypot(size.x, size.z) < 0.3) return false;
+    return size.y > 0.3 ? p.surface !== 'wood' : part.centre.y > p.boxes[0]!.fence!.top - 0.42;
+  }
+
   /** `k` and `lead`: the part it moves with, usually itself. */
   private draw(part: Part, p: Piece, k: number, lead: Part, of: number): Color {
     const { geo, shadow, v0 } = part.of;
@@ -128,7 +136,7 @@ export class Wreckage {
     const { was } = part;
     const r = (n: number) => chance(p.index * 131 + k, n);
     const s = p.state as BreakState;
-    const gone = !p.metal && s > 0 && k > 0 && of > 2 && r(1) < (s === 1 ? 0.14 : 0.42);
+    const gone = (s === 2 && this.falls(part, p)) || (!p.metal && s > 0 && k > 0 && of > 2 && r(1) < (s === 1 ? 0.14 : 0.42));
     const much = s === 0 ? 0 : (s === 1 ? 0.07 : 0.2) * (p.metal ? 0.35 : 1) * (lead.long > 1.2 ? 0.35 : 1);
     q.setFromEuler(new Euler((r(2) - 0.5) * 2 * much, (r(3) - 0.5) * 2 * much, (r(4) - 0.5) * 2 * much));
     m.makeRotationFromQuaternion(q);

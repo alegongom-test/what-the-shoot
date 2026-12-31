@@ -1,4 +1,4 @@
-import { isPassable, normalize, sub, wallPoint, type Vec2, type WallKind } from '@wts/core';
+import { glassPanels, isGlassWall, isPassable, normalize, sub, wallPoint, type Vec2, type WallKind } from '@wts/core';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -29,6 +29,8 @@ export const BARRIER_COLORS: Record<Exclude<WallKind, 'wall' | 'parapet'>, strin
   picket: '#f2efe8',
   mesh: '#3f6a45',
   reed: '#dcc58e',
+  'glass-wall': '#c3cbd1',
+  'armor-glass': '#4b545c',
 };
 
 /** Finish (WALL_FINISHES) of the body of garden walls, unless the wall sets its own. */
@@ -190,7 +192,18 @@ export function buildBarrierMesh(w: WallDescriptor): Mesh {
   for (const ch of w.edge.id) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
   const seed = Math.abs(hash) % 8;
   const jitter = (Math.abs(hash >> 3) % 7) * 0.0015;
-  for (const [s0, s1] of spans(w, len)) {
+  // Glass from floor to ceiling: a frame, and each pane apart, so that they can break one by one.
+  const full = isGlassWall(kind);
+  const panels = full ? glassPanels(w.edge.id, len, H, w.openings) : [];
+  const armor = kind === 'armor-glass';
+  if (full) {
+    const f = armor ? 0.045 : 0.025;
+    for (const { from, to, y0, y1 } of panels) {
+      accent.push([from, to, y0, y0 + f * 1.6, -T / 2, T / 2], [from, to, y1 - f * 1.6, y1, -T / 2, T / 2]);
+      for (const x of [from, to]) accent.push([Math.max(0, x - f / 2), Math.min(len, x + f / 2), y0 + f * 1.6, y1 - f * 1.6, -T / 2 + 0.004, T / 2 - 0.004]);
+    }
+  }
+  for (const [s0, s1] of full ? [] : spans(w, len)) {
     if (kind === 'railing') {
       const post = Math.min(0.05, T);
       // Posts stop under the handrail: tops at the same height would be coplanar (flicker).
@@ -291,8 +304,8 @@ export function buildBarrierMesh(w: WallDescriptor): Mesh {
     }
   }
 
-  if (cut && !bend && kind !== 'hedge' && kind !== 'brick-wall' && kind !== 'stone-wall') for (const list of [solid, accent, glass, panel]) list.splice(0, Infinity, ...pieced(list));
-  const ud = { kind: 'wall', id: w.edge.id, roomIds: [undefined, undefined, undefined], frail: true };
+  if (cut && !bend && !full && kind !== 'hedge' && kind !== 'brick-wall' && kind !== 'stone-wall') for (const list of [solid, accent, glass, panel]) list.splice(0, Infinity, ...pieced(list));
+  const ud = { kind: 'wall', id: w.edge.id, roomIds: [undefined, undefined, undefined], frail: !full };
   const group = new Group();
   if (!bend) {
     group.position.set(w.a[0], 0, -w.a[1]);
@@ -307,6 +320,11 @@ export function buildBarrierMesh(w: WallDescriptor): Mesh {
     m.receiveShadow = !extra.pick;
     group.add(m);
   };
+  if (full) {
+    const clear = new MeshStandardMaterial({ color: armor ? '#a9cfc9' : '#d3e9f2', transparent: true, opacity: armor ? 0.3 : 0.2, roughness: 0.05, side: DoubleSide, depthWrite: false });
+    const h = armor ? 0.02 : 0.006;
+    for (const p of panels) add([[p.from + 0.01, p.to - 0.01, p.y0 + 0.02, p.y1 - 0.02, -h, h]], clear, 'Pared de cristal', armor ? { glass: true } : { glass: true, kind: 'opening', id: p.id });
+  }
   const metal = kind === 'railing' || kind === 'glass' || kind === 'mesh';
   const bodyFinish = w.edge.materialLeft?.id ?? BODY_FINISH[kind];
   const solidMat = () =>
@@ -316,8 +334,8 @@ export function buildBarrierMesh(w: WallDescriptor): Mesh {
   add(solid, solidMat(), 'Barrera');
   if (tips.length) add(tips, solidMat(), 'Barrera - puntas', {}, mergeTips(tips, bend));
   const accentColor =
-    kind === 'fence' || kind === 'picket' || kind === 'mesh' ? color : kind === 'brick-wall' ? COPING_COLOR : kind === 'reed' ? '#7a5b3d' : '#a9adb2';
-  const accentMetal = kind === 'railing' || kind === 'glass' || kind === 'mesh';
+    kind === 'fence' || kind === 'picket' || kind === 'mesh' || full ? color : kind === 'brick-wall' ? COPING_COLOR : kind === 'reed' ? '#7a5b3d' : '#a9adb2';
+  const accentMetal = full || kind === 'railing' || kind === 'glass' || kind === 'mesh';
   add(
     accent,
     new MeshStandardMaterial({ color: accentColor, roughness: accentMetal ? 0.4 : 0.85, metalness: accentMetal ? 0.5 : 0 }),

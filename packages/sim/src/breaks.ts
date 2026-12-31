@@ -10,8 +10,8 @@ import type { BoxCollider, Slab, Surface, Vec3, World } from './world';
  *   stop fewer bullets.
  */
 export const CELL = 0.3;
-/** Radius of a hole, more or less: its edge is ragged. */
-export const HOLE = 0.11;
+/** Smallest and biggest radius of a hole, more or less: its edge is ragged. */
+export const HOLE = { least: 0.07, most: 0.127 } as const;
 /** Cells on each side of a stretch, and how many of them may open. */
 export const STRETCH = 5;
 export const MOST_OPEN = 5;
@@ -63,10 +63,25 @@ export interface Piece {
 }
 
 const TAU = Math.PI * 2;
-/** Where the edge of a hole is, in that direction. The renderer has the same sum (see holes.ts there). */
-export function holeEdge(cell: number, angle: number): number {
+/** Every cell has its own hole: how big, and how far from the middle. It never gets out of the cell. */
+export function holeShape(cell: number): { r: number; x: number; y: number; p: number } {
   const p = (((cell % 64) * 0.618034) % 1) * TAU;
-  return HOLE * (0.93 + 0.08 * Math.sin(3 * angle + p) + 0.06 * Math.sin(5 * angle + 2 * p));
+  const k = ((cell % 61) * 0.7548777) % 1;
+  // (Most are middling; a few, really small or really big.)
+  const r = HOLE.least + (HOLE.most - HOLE.least) * (0.5 + 4 * (k - 0.5) ** 3);
+  const off = Math.min(0.35 * r, CELL / 2 - 1.18 * r);
+  const a = (((cell % 59) * 0.5698403) % 1) * TAU;
+  return { r, x: Math.cos(a) * off, y: Math.sin(a) * off, p };
+}
+/** Where the edge of a hole is from its own centre, in that direction. The renderer has the same sums (see holes.ts there). */
+export function holeEdge(cell: number, angle: number): number {
+  const { r, p } = holeShape(cell);
+  return r * (0.92 + 0.12 * Math.sin(2 * angle + 3 * p) + 0.08 * Math.sin(3 * angle + p) + 0.06 * Math.sin(5 * angle + 2 * p));
+}
+/** Whether a point of a cell, from its middle, falls in its hole. */
+export function inHole(cell: number, u: number, v: number): boolean {
+  const { x, y } = holeShape(cell);
+  return Math.hypot(u - x, v - y) < holeEdge(cell, Math.atan2(v - y, u - x));
 }
 
 export class Breaks {
@@ -222,8 +237,7 @@ export class Breaks {
     if (u < 0 || v < 0 || u >= p.nx || v >= p.ny) return null;
     const c = p.base + Math.floor(v) * p.nx + Math.floor(u);
     if (this.state[c] !== 2) return null;
-    const [du, dv] = [((u % 1) - 0.5) * CELL, ((v % 1) - 0.5) * CELL];
-    return Math.hypot(du, dv) < holeEdge(c, Math.atan2(dv, du)) ? c : null;
+    return inHole(c, ((u % 1) - 0.5) * CELL, ((v % 1) - 0.5) * CELL) ? c : null;
   }
   /** Whether a ray that gets to a wall gets out at the other side: in and out through the same hole. */
   crossesWall(panel: number, o: Vec3, d: Vec3): boolean {

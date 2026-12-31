@@ -16,8 +16,8 @@ De 1 a 10 personas, en línea o sin conexión, con bots para completar el grupo.
 ## Fuera hasta la ronda siguiente
 
 - Tras ver cómo ha caído, uno sigue a quien queda en pie. Si a quien mira cae, pasa solo al siguiente; si no queda nadie en pie, ve a quien espera ayuda.
-- Disparar, la rueda o ir a los lados cambia de jugador. Saltar cambia entre verlo desde fuera y ver lo que ve, con su arma y su mira. Conduciendo o en el suelo, se le ve siempre desde fuera.
-- La cámara se gira a mano y vuelve sola detrás a los 2,5 segundos. No atraviesa paredes, techos, suelos ni escaleras: si no hay sitio detrás, busca un lado con más espacio y, si tampoco lo hay, se acerca y deja de dibujar a esa persona. Está en `apps/game/src/engine/spectator.ts`.
+- Se ve siempre lo que ve esa persona, con su arma y su mira. Disparar, la rueda o ir a los lados cambia de jugador.
+- No hay cámara en tercera persona. Está en `apps/game/src/engine/spectator.ts`.
 
 ## Solo jefes
 

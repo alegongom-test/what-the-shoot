@@ -1,4 +1,4 @@
-import { chance, CELL, HOLE, holeEdge, type Breaks, type Panel, type World } from '@wts/sim';
+import { chance, CELL, HOLE, holeEdge, holeShape, type Breaks, type Panel, type World } from '@wts/sim';
 import {
   BufferAttribute, BufferGeometry, Color, DataTexture, DoubleSide, DynamicDrawUsage, Mesh, MeshDepthMaterial, MeshLambertMaterial, NearestFilter, RedFormat, RGBADepthPacking, UnsignedByteType, Vector3,
   type Material,
@@ -33,9 +33,13 @@ float holeShade() {
   int i = int(id);
   float s = texelFetch(uHoles, ivec2(i % ${WIDE}, i / ${WIDE}), 0).r * 255.0;
   if (s < 0.5) return 1.0;
-  vec2 q = (vHole - c - 0.5) * ${n1(CELL)};
-  float r = length(q), a = atan(q.y, q.x), p = fract(mod(id, 64.0) * 0.618034) * 6.2831853;
-  float e = ${n1(HOLE)} * (0.93 + 0.08 * sin(3.0 * a + p) + 0.06 * sin(5.0 * a + 2.0 * p));
+  float k = fract(float(i % 61) * 0.7548777) - 0.5;
+  float size = ${n1(HOLE.least)} + ${n1(HOLE.most - HOLE.least)} * (0.5 + 4.0 * k * k * k);
+  float turn = fract(float(i % 59) * 0.5698403) * 6.2831853;
+  vec2 mid = (vHole - c - 0.5) * ${n1(CELL)};
+  vec2 q = mid - vec2(cos(turn), sin(turn)) * min(0.35 * size, ${n1(CELL / 2)} - 1.18 * size);
+  float r = length(q), a = atan(q.y, q.x), p = fract(float(i % 64) * 0.618034) * 6.2831853;
+  float e = size * (0.92 + 0.12 * sin(2.0 * a + 3.0 * p) + 0.08 * sin(3.0 * a + p) + 0.06 * sin(5.0 * a + 2.0 * p));
   if (s > 1.5 && r < e) discard;
   // Cracks that run out of the middle, unevenly spread and each as long as it likes, and pieces about to fall between them.
   float w = (a + 0.45 * sin(a + p) + 0.2 * sin(2.0 * a + 2.3 * p)) * 3.0 + p + 0.16 * sin(r * 95.0 + p) + 0.1 * sin(r * 210.0 + 3.0 * a);
@@ -43,7 +47,7 @@ float holeShade() {
   float far = 0.07 + 0.075 * fract(sin(leg * 12.9 + p * 7.0) * 437.58);
   float line = (1.0 - smoothstep(0.0009, 0.0011 + 0.0035 * (1.0 - r / 0.15), abs(sin(w)) * r / (3.0 + 1.35 * cos(a + p) + 1.2 * cos(2.0 * a + 2.3 * p)))) * (1.0 - smoothstep(far * 0.8, far, r));
   float ring = s > 1.5 ? 0.0 : (1.0 - smoothstep(0.0005, 0.0022, abs(r - 0.045 - 0.012 * sin(3.0 * a + p) - 0.006 * sin(7.0 * a)))) * step(0.1, sin(2.0 * a + p * 3.0));
-  float fade = 1.0 - smoothstep(0.125, 0.148, r);
+  float fade = 1.0 - smoothstep(0.125, 0.148, length(mid));
   float dust = s > 1.5 ? 0.35 * (1.0 - smoothstep(e, e + 0.03, r)) : 0.18 * (1.0 - smoothstep(0.02, 0.09, r));
   return 1.0 - max(max(line, ring * 0.8) * 0.72 * fade, dust);
 }
@@ -60,7 +64,7 @@ function pierce(m: Material, texture: { value: DataTexture }, shade: boolean) {
   return m;
 }
 
-const SIDES = 18;
+const SIDES = 22;
 /** Corners of the rim along its section: just outside each face, a crooked lip, and the way through. */
 const SECTION = 4;
 const RUBBLE = [new Color('#c4bbad'), new Color('#d6cfc3'), new Color('#a39a8c')];
@@ -181,6 +185,7 @@ export class Holes {
       const { at, n, thick } = this.breaks.place(cell);
       const box = this.breaks.panelOf(cell).box;
       const [u, v] = box ? [new Vector3(box.ux, 0, box.uz), new Vector3(0, 1, 0)] : [new Vector3(1, 0, 0), new Vector3(0, 0, 1)];
+      const { x: ox, y: oy } = holeShape(cell);
       for (let s = 0; s <= SIDES; s++) {
         const a = ((s % SIDES) / SIDES) * Math.PI * 2;
         const e = holeEdge(cell, a);
@@ -192,9 +197,10 @@ export class Holes {
           // The lip lies over the face; the way through is never narrower than what bullets get.
           const r = lip ? e + 0.012 + rnd * 0.022 : e;
           const z = (k < SECTION / 2 ? -1 : 1) * (thick / 2 + (lip ? 0.002 : 0.004 + rnd * 0.006));
-          const x = u.x * cos * r + v.x * sin * r + n.x * z;
-          const y = u.y * cos * r + v.y * sin * r + n.y * z;
-          const w = u.z * cos * r + v.z * sin * r + n.z * z;
+          const [du, dv] = [ox + cos * r, oy + sin * r];
+          const x = u.x * du + v.x * dv + n.x * z;
+          const y = u.y * du + v.y * dv + n.y * z;
+          const w = u.z * du + v.z * dv + n.z * z;
           pos.setXYZ(i, at.x + x, at.y + y, at.z + w);
           const out = lip ? Math.sign(z) : 0;
           nor.setXYZ(i, lip ? n.x * out : -(u.x * cos + v.x * sin), lip ? n.y * out : -(u.y * cos + v.y * sin), lip ? n.z * out : -(u.z * cos + v.z * sin));

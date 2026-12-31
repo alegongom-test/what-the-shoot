@@ -1,5 +1,5 @@
 import { inRooms } from './rooms';
-import { STEP, VAULT, type Vec3, type World } from './world';
+import { STEP, VAULT, type Ladder, type Vec3, type World } from './world';
 
 /**
  * Walkable grid of a map, over every floor: a cell can hold several nodes, one per surface.
@@ -15,8 +15,8 @@ const HOP = { up: 1.02, down: 1.9, cells: 6, cost: 2 };
 const TOP = { min: 0.43, max: 2.9, half: 0.24 };
 export const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 
-/** A point of a path. `lift`: it's reached riding that lift from one floor to another; `hop`: jumping from the one before. */
-export type Waypoint = Vec3 & { hop?: boolean; lift?: { index: number; from: number; to: number } };
+/** A point of a path. `lift`: it's reached riding that lift from one floor to another; `hop`: jumping from the one before; `climb`: by a ladder, up or down. */
+export type Waypoint = Vec3 & { hop?: boolean; climb?: boolean; lift?: { index: number; from: number; to: number } };
 /** A way up a wall, for those who climb: from the foot, straight up to `y`, and across to a place upstairs. */
 export interface Ledge {
   foot: number;
@@ -27,6 +27,9 @@ export interface Ledge {
 }
 /** Lowest and highest climb, how far the wall may be from the place upstairs, in cells, and room one needs to squeeze through. */
 const CLIMB = { min: 1.7, max: 9, cells: 4, tall: 0.95, sills: [0, 0.3, 0.6, 0.85, 1, 1.15, 1.3] };
+
+/** What a ladder costs, in metres of walking: some for each metre up, and the bother. */
+const RUNGS = { metre: 1.4, extra: 0.8 };
 
 /** What a ride costs, in metres of walking. */
 export type RideCost = (lift: number, from: number, to: number) => number;
@@ -59,11 +62,16 @@ export class Nav {
   readonly hops = new Map<number, number[]>();
   /** Those that go over railings, which not every mode allows (see `World.guard`). */
   private readonly fenced = new Set<string>();
+  /** Both ends of each ladder: they're linked like neighbours, but they aren't a walk away. */
+  readonly climbs = new Map<number, number[]>();
   private found: Ledge[] | null = null;
   /** Components again, jumps included. */
   private readonly far: Int32Array;
 
   constructor(readonly world: World) {
+    // Curtains don't close the way: whoever meets one brings it down.
+    const curtains = world.boxes.filter((b) => b.pane && b.surface === 'soft' && !b.gone);
+    for (const b of curtains) b.gone = true;
     const { minX, maxX, minZ, maxZ } = world.bounds;
     this.cols = Math.ceil((maxX - minX) / CELL);
     const rows = Math.ceil((maxZ - minZ) / CELL);
@@ -91,6 +99,7 @@ export class Nav {
       for (let k = 0; k < 8; k++) if (this.links[a * 8 + k]! >= 0) free++;
       this.tight[a] = (8 - free) * 0.08;
     }
+    for (const l of world.ladders) this.ladder(l);
     // Components. The playable one has the most nodes inside rooms (the street around may be larger).
     this.comp = new Int32Array(n).fill(-1);
     this.stops = world.lifts.map((l, index) =>
@@ -150,6 +159,25 @@ export class Nav {
     const top = (i: number): number => (root[i] === i ? i : (root[i] = top(root[i]!)));
     for (const [a, list] of this.hops) for (const b of list) root[top(this.comp[a]!)] = top(this.comp[b]!);
     this.far = Int32Array.from(this.comp, (k) => top(k));
+    for (const b of curtains) delete b.gone;
+  }
+
+  private ladder(l: Ladder) {
+    const at = (out: number, y: number) => this.nearest({ x: l.x + l.nx * out, y, z: l.z + l.nz * out }, 0.45, true);
+    const foot = at(0.4, l.y0);
+    const top = at(-l.deep - 0.3, l.y1);
+    if (foot < 0 || top < 0 || Math.abs(this.nodes[foot]!.y - l.y0) > STEP || Math.abs(this.nodes[top]!.y - l.y1) > 0.3) return;
+    for (const [a, b] of [[foot, top], [top, foot]] as const) {
+      // In a free place, or instead of a diagonal, which is no loss.
+      let k = 7;
+      while (k > 3 && this.links[a * 8 + k]! >= 0) k--;
+      this.links[a * 8 + (k > 3 ? k : 7)] = b;
+      this.climbs.set(a, [...(this.climbs.get(a) ?? []), b]);
+    }
+  }
+  /** Metres that going from one node to a linked one costs on top of the walk: none, but by a ladder. */
+  toil(a: number, b: number): number {
+    return this.climbs.size && this.climbs.get(a)?.includes(b) ? Math.abs(this.nodes[a]!.y - this.nodes[b]!.y) * RUNGS.metre + RUNGS.extra : 0;
   }
 
   /** Looked for the first time somebody asks: only the undead climb. */
@@ -417,8 +445,8 @@ export class Nav {
   private closed!: Int32Array;
   private run = 0;
 
-  /** A* path as points (start excluded), or null. Without `ride`, lifts aren't used; with `hop`, it may jump. */
-  path(a: Vec3, b: Vec3, ride?: RideCost, hop = false): Waypoint[] | null {
+  /** A* path as points (start excluded), or null. Without `ride`, lifts aren't used; with `hop`, it may jump; without `climb`, no ladders. */
+  path(a: Vec3, b: Vec3, ride?: RideCost, hop = false, climb = true): Waypoint[] | null {
     const s = this.nearest(a, 1.5, hop);
     const t = this.nearest(b, 1.5, hop);
     const part = hop ? this.far : this.comp;
@@ -452,7 +480,9 @@ export class Nav {
         const nb = this.links[cur * 8 + k]!;
         if (nb < 0 || closed[nb] === run || this.shut?.[nb]) continue;
         const q = this.nodes[nb]!;
-        const cost = g[cur]! + Math.hypot(p.x - q.x, p.z - q.z) * (1 + this.tight[nb]!);
+        const toil = this.toil(cur, nb);
+        if (toil && !climb) continue;
+        const cost = g[cur]! + Math.hypot(p.x - q.x, p.z - q.z) * (1 + this.tight[nb]!) + toil;
         if (stamp[nb] === run && cost >= g[nb]!) continue;
         stamp[nb] = run;
         g[nb] = cost;
@@ -494,6 +524,9 @@ export class Nav {
       const before = nodes[i - 1];
       if (before !== undefined && this.hops.get(before)?.includes(n)) {
         out.push(...this.smooth(raw), { ...this.nodes[before]! }, { ...this.nodes[n]!, hop: true });
+        raw = [];
+      } else if (before !== undefined && this.climbs.get(before)?.includes(n)) {
+        out.push(...this.smooth(raw), { ...this.nodes[before]! }, { ...this.nodes[n]!, climb: true });
         raw = [];
       } else if (before !== undefined && Math.abs(this.nodes[n]!.y - this.nodes[before]!.y) > STEP) {
         const one = this.rides.get(before)!.find((r) => this.stops[r.index]!.includes(n))!;

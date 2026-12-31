@@ -374,7 +374,8 @@ describe('las torretas', () => {
   });
   it('el muñeco los atrae y revienta', () => {
     const g = built('bait', 6);
-    g.w.health = 20;
+    // (One blow is enough.)
+    g.w.health = 15;
     g.run(12, () => {
       g.me.health = 100;
       put(g.me, { ...g.a, y: g.a.y });

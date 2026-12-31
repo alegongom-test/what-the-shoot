@@ -223,6 +223,7 @@ export class Bot {
       const aware = q === this.target || (q === this.attacker && me.sinceHurt < 2);
       if (off > skill.fov && !aware && d > 2.5) continue;
       if (!m.world.sees(eye, c) && !m.world.sees(eye, eyeAt(q))) continue;
+      if (m.world.armour(eye, c)) continue;
       const score = d * (q === this.target ? 0.6 : 1) * (aware ? 0.8 : 1);
       if (score < bestScore) {
         bestScore = score;
@@ -556,6 +557,33 @@ export class Bot {
     this.repath = Math.max(this.repath, 0.1);
   }
 
+  /** Up or down a ladder. */
+  private climb(to: Waypoint, dt: number, i: Input) {
+    const { me, m } = this;
+    this.hopping += dt;
+    const [dx, dz] = [to.x - me.x, to.z - me.z];
+    const l = Math.hypot(dx, dz) || 1;
+    if (me.grounded && Math.abs(me.y - to.y) < 0.3) {
+      this.path.shift();
+      this.hopping = 0;
+      return;
+    }
+    if (this.hopping > 8) {
+      this.repath = this.hopping = 0;
+      this.path = [];
+      return;
+    }
+    const on = me.grounded ? null : m.world.ladderAt(me);
+    const up = to.y > me.y ? -1 : 1;
+    const [ux, uz] = on ? [on.nx * up, on.nz * up] : [dx / l, dz / l];
+    // (Going down it keeps facing the rungs.)
+    if (!this.visible) this.turnTo(on ? Math.atan2(on.nx, on.nz) : Math.atan2(-dx, -dz), on ? -up * 0.5 : 0, dt, 6);
+    const [sin, cos] = [Math.sin(this.yaw), Math.cos(this.yaw)];
+    i.forward = -sin * ux - cos * uz;
+    i.right = cos * ux - sin * uz;
+    this.repath = Math.max(this.repath, 0.1);
+  }
+
   /** Walks towards `to`, looking ahead. */
   follow(to: Vec3, dt: number, i: Input, sprint: boolean) {
     const { me, m } = this;
@@ -574,10 +602,11 @@ export class Bot {
         if (down && Math.hypot(down.x - me.x, down.z - me.z) > 0.3) this.path = [{ ...down, y: me.y }];
       }
     }
-    while (this.path.length && Math.hypot(this.path[0]!.x - me.x, this.path[0]!.z - me.z) < 0.28 && Math.abs(this.path[0]!.y - me.y) < 1) this.path.shift();
+    while (this.path.length && !this.path[0]!.climb && Math.hypot(this.path[0]!.x - me.x, this.path[0]!.z - me.z) < 0.28 && Math.abs(this.path[0]!.y - me.y) < 1) this.path.shift();
     const next = this.path[0];
     if (!next) return;
     if (next.hop) return this.hop(next, dt, i);
+    if (next.climb) return this.climb(next, dt, i);
     if (next.lift) {
       this.ride = { ...next.lift, time: 0, wait: 0 };
       this.path = [];
@@ -606,6 +635,12 @@ export class Bot {
     this.was = { x: me.x, z: me.z };
     this.stuck = v < 0.6 ? this.stuck + dt : 0;
     this.jumpTimer -= dt;
+    // Curtains, and glass somebody has put in the way: down they come.
+    if (v < 0.6 && !me.form && this.stuck > 0.1 && m.world.paneAhead(me, dx / l, dz / l, 0.9)) {
+      this.turnTo(Math.atan2(-dx, -dz), 0, dt, 8);
+      if (Math.cos(this.yaw - Math.atan2(-dx, -dz)) > 0.9) i.knife = true;
+      return;
+    }
     if (me.grounded && this.jumpTimer <= 0 && !me.form && (l > 0.6 || this.path.length > 1) && this.lowAhead(dx / l, dz / l)) {
       i.jump = !me.prevJump;
       i.sprint = false;

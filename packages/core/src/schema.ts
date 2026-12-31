@@ -31,7 +31,7 @@ export type WallNode = z.infer<typeof WallNode>;
  * What a wall edge is built as. Low barriers (parapets, railings, fences, hedges) are for
  * terraces, balconies and patios: they enclose rooms like walls but default to ~1 m high.
  */
-export const WallKind = z.enum(['wall', 'parapet', 'railing', 'glass', 'fence', 'hedge', 'brick-wall', 'stone-wall', 'picket', 'mesh', 'reed']);
+export const WallKind = z.enum(['wall', 'parapet', 'railing', 'glass', 'fence', 'hedge', 'brick-wall', 'stone-wall', 'picket', 'mesh', 'reed', 'glass-wall', 'armor-glass']);
 export type WallKind = z.infer<typeof WallKind>;
 export const WALL_KINDS: { id: WallKind; name: string; thickness?: number; height?: number }[] = [
   { id: 'wall', name: 'Muro' },
@@ -45,12 +45,16 @@ export const WALL_KINDS: { id: WallKind; name: string; thickness?: number; heigh
   { id: 'picket', name: 'Valla blanca de estacas', thickness: 0.06, height: 0.95 },
   { id: 'mesh', name: 'Valla de malla metálica', thickness: 0.05, height: 1.5 },
   { id: 'reed', name: 'Cañizo', thickness: 0.05, height: 1.6 },
+  { id: 'glass-wall', name: 'Pared de cristal', thickness: 0.06 },
+  { id: 'armor-glass', name: 'Pared de cristal blindado', thickness: 0.1 },
 ];
 /** Garden kinds: a room closed only by these (and walls) is a patio rather than a terrace. */
 export const GARDEN_KINDS: WallKind[] = ['fence', 'hedge', 'brick-wall', 'stone-wall', 'picket', 'mesh', 'reed'];
 export const wallKindInfo = (k: WallKind | undefined) => WALL_KINDS.find((w) => w.id === (k ?? 'wall'))!;
 /** Kinds that don't reach the ceiling and let light and views through (everything but full walls). */
-export const isLowWall = (k: WallKind | undefined) => !!k && k !== 'wall';
+export const isLowWall = (k: WallKind | undefined) => !!k && k !== 'wall' && !isGlassWall(k);
+/** From floor to ceiling, but of glass. */
+export const isGlassWall = (k: WallKind | undefined) => k === 'glass-wall' || k === 'armor-glass';
 
 export const WallEdge = z.object({
   id: z.string(),
