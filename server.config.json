@@ -1,3 +1,8 @@
 {
-  "locked": []
+  "locked": [],
+  "rewards": {
+    "normal": [3, 5, 8],
+    "horde": [15, 25, 40],
+    "bosses": [3, 5, 8]
+  }
 }

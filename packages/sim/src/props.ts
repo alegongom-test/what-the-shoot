@@ -9,8 +9,8 @@ import { STEP, type BoxCollider, type Vec3 } from './world';
 export const HUNT = {
   /** Seconds to choose and hide, of the hunt itself, and with everything in sight at the end. */
   choose: 30, hunt: 300, reveal: 10,
-  /** Seconds to come back as a hunter: once found, and out of health. */
-  found: 5, fallen: 10,
+  /** Seconds to come back as a hunter, once found. A hunter out of health doesn't come back. */
+  found: 5,
   /** What a hunter gets back with each find, and loses with each shot at nothing (share of its damage, and the least) and each stab at a real object. */
   heal: 35, toll: 0.1, least: 2, blade: 5,
   /** The blow of an object. */
@@ -294,6 +294,11 @@ export class Hunt {
   private get props() {
     return this.m.people.filter((p) => isProp(p) && p.alive);
   }
+  /** Nobody left to seek, nor anybody about to. */
+  private get spent() {
+    const { people } = this.m;
+    return people.some(isHunter) && !people.some((p) => (isHunter(p) ? p.alive : !p.alive));
+  }
   private score(p: Player): Score {
     let s = this.scores.get(p.id);
     if (!s) this.scores.set(p.id, (s = { alive: 0, dared: -99 }));
@@ -336,7 +341,7 @@ export class Hunt {
       }
       this.corner(props, dt);
       if (!props.length) this.end('hunters');
-      else if (s.left <= 0) {
+      else if (s.left <= 0 || this.spent) {
         for (const p of props) p.score += HUNT_POINTS.survive;
         this.end('props');
       }
@@ -415,7 +420,7 @@ export class Hunt {
 
   /** Somebody has been killed. */
   killed(victim: Player, by: Player | null) {
-    victim.respawnIn = isProp(victim) ? HUNT.found : HUNT.fallen;
+    victim.respawnIn = isProp(victim) ? HUNT.found : 9999;
     if (!isProp(victim) || !by || !isHunter(by)) return;
     by.health = Math.min(100, by.health + HUNT.heal);
     by.score += HUNT_POINTS.find;

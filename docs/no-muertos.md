@@ -131,7 +131,8 @@ En la **Base Lunar**, el **Castillo del Cuervo** y **La Plaza**, partes del mapa
 - Un solo pago abre todas las puertas con el mismo nombre, y las ventanas de esa parte.
 - De una sala cerrada no se usa nada y en ella no aparece nadie, ni los no muertos.
 - En «Refuerzos», la caja verde vende las tres cosas a elegir por 2000 puntos, **una por ronda para todo el equipo**.
-- Los bots solo abren puertas si no queda ninguna persona en pie.
+- Los bots solo abren puertas por su cuenta si no queda ninguna persona en pie.
+- **Se les puede pedir**, entre rondas, con **H** o con «Abrid esa puerta» en los mensajes rápidos (así se hace con mando y en móvil). Es para la puerta más cercana a quien lo pide. Si algún bot tiene puntos para pagarla entera, dice que sí, va y la abre; no juntan entre varios. Si a ninguno le llega, dicen que no.
 
 El plan y las decisiones: [puertas.md](puertas.md).
 

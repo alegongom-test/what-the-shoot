@@ -128,15 +128,28 @@ describe('fases y reparto', () => {
     expect(a).toMatchObject({ alive: true, team: 'a', form: null, health: 100, score: 20 });
   });
 
-  it('quien caza y se queda sin vida vuelve, y la partida sigue', () => {
-    const { m, h, run, hunt } = game();
+  it('quien caza y se queda sin vida ya no vuelve: siguen los demás cazadores y, si caen todos, ganan los objetos', () => {
+    const { m, h, a, b, run, hunt } = game();
     hunt('barrel');
+    m.damage(h, a, 500, 'rifle', false, a, { x: 0, y: -1, z: 0 });
     m.damage(null, h, 500, 'toll', false, h, { x: 0, y: -1, z: 0 });
-    run(HUNT.fallen - 0.2);
-    expect(h.alive).toBe(false);
-    run(0.4);
-    expect(h).toMatchObject({ alive: true, team: 'a' });
+    // The one that has just been found is about to seek: it isn't over.
+    run(HUNT.found + 0.2);
     expect(m.hunt!.phase).toBe('hunt');
+    expect(a).toMatchObject({ alive: true, team: 'a' });
+    run(30, { h: { respawn: true } });
+    expect(h.alive).toBe(false);
+    a.protectedFor = 0;
+    m.damage(null, a, 500, 'toll', false, a, { x: 0, y: -1, z: 0 });
+    run(0.1);
+    expect(m.hunt).toMatchObject({ phase: 'reveal', won: 'props' });
+    expect(m.winners()).toEqual([b.id]);
+  });
+
+  it('no hay botiquines: solo las armas del mapa', () => {
+    const { m } = game();
+    expect(m.prepared.map.pickups.some((p) => p.kind === 'health')).toBe(true);
+    expect(m.pickups.every((p) => p.kind === 'weapon')).toBe(true);
   });
 
   it('si se va quien cazaba, otro ocupa su puesto; quien llega tarde, caza', () => {

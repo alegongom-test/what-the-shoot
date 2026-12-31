@@ -5,7 +5,7 @@ import {
   autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, GateView, HordeView, isTouch, Lighting, MapView, Pickups, PRESETS, QUALITY, REACH, roomFor, Sight, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality, type Rider,
 } from '@wts/render';
 import {
-  aimedThing, AID, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeAt, eyeOf, forwardOf, giftById, RIDES, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, unseen, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, PHRASES, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally,
+  aimedThing, AID, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeAt, eyeOf, forwardOf, giftById, RIDES, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, unseen, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, sayable, STREAK_LEVELS, type Phrase, type PhraseId, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally,
 } from '@wts/sim';
 import { ACESFilmicToneMapping, Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { reactive } from 'vue';
@@ -107,7 +107,7 @@ const newHud = () => ({
   /** Can't be hurt yet. */
   shielded: false,
   killedBy: '',
-  /** Out until the next round: who's being watched, whether through their eyes, and how many there are to choose from. */
+  /** Out, until the next round or for good: who's being watched, whether through their eyes, and how many there are to choose from. */
   watch: null as null | { id: string; name: string; first: boolean; inside: boolean; many: boolean },
   mag: 0,
   reserve: 0 as number | null,
@@ -130,7 +130,7 @@ const newHud = () => ({
   /** Powers bought. */
   powers: [] as string[],
   /** Against the undead: the round, the boss there is, and how the player is. `helping`: a mate it's lifting, and how far it's got. */
-  horde: null as null | { round: number; phase: 'break' | 'fight'; left: number; foes: number; points: number; bosses: { id: string; name: string; health: number }[]; down: number; helped: number; alone: boolean; spare: boolean; helping: { name: string; done: number } | null },
+  horde: null as null | { round: number; phase: 'break' | 'fight'; /** There are doors to ask a bot for, and it's the moment. */ asks: boolean; left: number; foes: number; points: number; bosses: { id: string; name: string; health: number }[]; down: number; helped: number; alone: boolean; spare: boolean; helping: { name: string; done: number } | null },
   /** Hide and seek: how it's going, and how the player is doing at it. */
   hunt: null as null | {
     phase: 'choose' | 'hunt' | 'reveal'; left: number; hidden: number; total: number; hunter: boolean; won: 'hunters' | 'props' | null;
@@ -152,6 +152,8 @@ const newHud = () => ({
   /** Quick messages: whether the list is open, the one the pad is on, and what has been said. */
   talk: false,
   talkAt: 0,
+  /** What can be said in this match. */
+  phrases: [] as Phrase[],
   says: [] as Said[],
   /** Effects on the own player. */
   ills: [] as string[],
@@ -627,6 +629,7 @@ export class Game {
     const { hud } = this;
     hud.talk = !hud.talk && this.playing && settings.chat;
     hud.talkAt = 0;
+    hud.phrases = sayable(this.match);
   }
   /** The list of players, in the corner. */
   toggleRoster() {
@@ -638,16 +641,17 @@ export class Game {
     const { hud, controls: c } = this;
     if (c.talk) this.toggleTalk();
     else if (hud.talk && c.talkPick) {
-      const p = PHRASES[hud.talkAt];
+      const p = hud.phrases[hud.talkAt];
       if (p) this.say(p.id);
       else this.toggleRoster();
     } else if (hud.talk && c.talkMove) {
       // After the messages, the list of players.
-      const n = PHRASES.length + 1;
+      const n = hud.phrases.length + 1;
       hud.talkAt = (hud.talkAt + c.talkMove + n * 9) % n;
     }
     if (c.roster) this.toggleRoster();
-    c.talk = c.talkPick = c.roster = false;
+    if (c.gate) this.askGate();
+    c.talk = c.talkPick = c.roster = c.gate = false;
     c.talkMove = 0;
     if (hud.talk && !this.playing) hud.talk = false;
   }
@@ -657,19 +661,31 @@ export class Game {
     if (!n || !this.hud.talk || e.repeat) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    this.say(PHRASES[(Number(n[1]) + 9) % 10]!.id);
+    this.say(this.hud.phrases[(Number(n[1]) + 9) % 10]!.id);
   };
+  /** Whether anybody here is a bot. */
+  private get bots() {
+    return this.online ? !!this.opts.online!.link.start?.players.some((p) => !p.human) : this.match.people.some((p) => p.bot);
+  }
+  /** Asks a bot to open the closest door. */
+  private askGate() {
+    if (!this.playing || !sayable(this.match).some((p) => p.id === 'gate')) return;
+    if (this.bots) this.say('gate');
+    else this.notice('No hay bots a los que pedírselo', 'La puerta se abre desde delante, con el botón de usar');
+  }
   say(phrase: string) {
     this.hud.talk = false;
     // The server would ignore it anyway.
     if (!this.pace.take(performance.now() / 1000)) return this.notice('Espera un momento', 'No se pueden mandar tantos mensajes seguidos');
-    if (this.online) return this.opts.online!.link.send({ t: 'say', phrase: phrase as (typeof PHRASES)[number]['id'] });
+    if (this.online) return this.opts.online!.link.send({ t: 'say', phrase: phrase as PhraseId });
     this.match.chat.say(this.me, phrase);
     this.handle(this.match.drain());
   }
   private hear(by: Player | 'nameless' | null, phrase: string) {
     const p = phraseById(phrase);
-    if (!p || !by || !settings.chat) return;
+    if (!p || !by) return;
+    // (The answer to something one has asked for is always told.)
+    if (!settings.chat) return void (p.bots && by !== 'nameless' && this.notice(by.name, p.text, 3000));
     const { hud } = this;
     const id = this.nextId++;
     hud.says = [...hud.says.slice(-3), { id, text: p.text, ...(by === 'nameless' ? { name: 'Un objeto', color: '#9fe0b4' } : { name: by.name, color: this.color(by) }) }];
@@ -845,7 +861,7 @@ export class Game {
   private readInput(): Input {
     const c = this.controls;
     const b = c.takeButtons();
-    if (!this.me.alive && this.match.mode.coop) {
+    if (this.out) {
       const { held } = this.watch;
       const side = Math.abs(c.right) > 0.6 ? Math.sign(c.right) : 0;
       const step = (b.fire && !held.fire ? 1 : 0) || c.cycle || (side !== held.side ? side : 0);
@@ -877,16 +893,25 @@ export class Game {
   }
 
   // ---------- watching, once out ----------
+  /** Not coming back until the next round or, if one was seeking, in the whole match. */
+  private get out() {
+    const { me, match } = this;
+    return !me.alive && (!!match.mode.coop || (!!match.hunt && isHunter(me)));
+  }
+  /** Those one may look at. Whoever was seeking, only those who still are: never where the rest are hiding. */
+  private get others(): Player[] {
+    const { me, match } = this;
+    return watchable(match.hunt ? match.people.filter(isHunter) : match.people, me);
+  }
   /** Whom one is looking at, if there's anybody left. */
   private get watched(): Player | undefined {
-    const { me, match, death } = this;
     // (First, for a moment, how one fell.)
-    return me.alive || !match.mode.coop || death.t < 2.5 ? undefined : pick(watchable(match.people, me), this.watch.id);
+    return !this.out || this.death.t < 2.5 ? undefined : pick(this.others, this.watch.id);
   }
   watchNext(step: number) {
-    const { me, match, death } = this;
-    if (me.alive || !match.mode.coop) return;
-    const next = pick(watchable(match.people, me), this.watch.id, death.t < 2.5 ? 0 : step);
+    const { death } = this;
+    if (!this.out) return;
+    const next = pick(this.others, this.watch.id, death.t < 2.5 ? 0 : step);
     if (next) this.watch.id = next.id;
     death.t = Math.max(death.t, 2.5);
   }
@@ -1183,7 +1208,7 @@ export class Game {
           const s = streakById(e.streak);
           if (e.player !== me.id || !s) break;
           sound.earned();
-          this.notice(s.name, `Recompensa por ${s.level} bajas seguidas`, 2600);
+          this.notice(s.name, `Recompensa por ${this.match.rewards[STREAK_LEVELS.indexOf(s.level)]} bajas seguidas`, 2600);
           break;
         }
         case 'power':
@@ -1879,7 +1904,7 @@ export class Game {
     const seer = this.eyes?.p;
     hud.scoped = !!seer && !!match.weapon(seer).def.scope && seer.ads > 0.92;
     const other = this.watched;
-    const next = other ? { id: other.id, name: other.name, first: this.watch.first, inside: !!seer, many: watchable(match.people, me).length > 1 } : null;
+    const next = other ? { id: other.id, name: other.name, first: this.watch.first, inside: !!seer, many: this.others.length > 1 } : null;
     if (JSON.stringify(next) !== JSON.stringify(hud.watch)) hud.watch = next;
     hud.lock = !!me.lock;
     hud.board = this.controls.scoreboard;
@@ -1982,6 +2007,7 @@ export class Game {
     const near = (p: Player) => Math.hypot(p.x - me.x, p.z - me.z) < 2.2 && Math.abs(p.y - me.y) < 1.3;
     const mate = me.alive && me.down <= 0 ? match.people.find((p) => p !== me && p.alive && p.down > 0 && p.helped > 0 && near(p)) : undefined;
     const next: Hud['horde'] = {
+      asks: h.phase === 'break' && !match.calm && !!match.gates?.list.some((g) => !match.gates!.isOpen(g.index)) && this.bots,
       round: h.round, phase: h.phase, left: Math.ceil(h.left), foes: h.foes, points: me.points, spare: me.spare, down: Math.ceil(me.down), helped: Math.round(me.helped * 100),
       alone: me.spare && !match.people.some((p) => p !== me && p.alive && p.down <= 0 && near(p)),
       bosses: bosses.map((b) => ({ id: b.id, name: b.name, health: Math.ceil((b.health / b.foe!.max) * 100) })), helping: mate ? { name: mate.name, done: Math.round(mate.helped * 100) } : null,

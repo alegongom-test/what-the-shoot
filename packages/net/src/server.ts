@@ -1,6 +1,6 @@
 import { BUILTIN_MAPS, GameMap, type Team } from '@wts/maps';
 import type { CharacterSkin } from '@wts/render/skin';
-import { checkMap, describeRules, heard, hidersFit, isHunter, Match, modeById, packLift, gifts, prepareMap, Tally, TICK, type GameEvent, type Loadout, type MatchResult, type PreparedMap } from '@wts/sim';
+import { checkMap, describeRules, heard, hidersFit, isHunter, Match, modeById, packLift, gifts, prepareMap, rewardsOf, Tally, TICK, type GameEvent, type Loadout, type MatchResult, type PreparedMap, type RewardCounts } from '@wts/sim';
 import { botProfiles } from './profiles';
 import {
   ClientMessage, packFoe, packGadget, packOwn, packPlayer, packProjectile, PROTOCOL, readInput, secretRow, SNAPSHOT_EVERY, tidy, type MatchStart, type RoomSetup, type RosterEntry, type ServerMessage,
@@ -93,18 +93,21 @@ export class Room {
     private source: GameMap,
     private locked: readonly string[] = [],
     private onOutcomes: (list: Outcome[]) => void = () => {},
+    private rewards?: RewardCounts,
   ) {
     this.begin();
   }
 
   private begin() {
+    // A first weapon already used is gone; one still to be used outlives any change of map and mode.
+    const used = !!this.match?.mode.coop;
     const last = this.match?.keeper?.hunter;
     if (last) this.been.add(last);
     if ([...this.members.keys()].every((id) => this.been.has(id))) this.been = new Set(last ? [last] : []);
     const prepared = prepareMap(this.source);
     this.map = prepared.map;
     this.seed = Math.floor(Math.random() * 2 ** 31);
-    this.match = new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, rules: this.setup.rules, been: this.been });
+    this.match = new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, rewards: rewardsOf(modeById(this.setup.mode), this.rewards), rules: this.setup.rules, been: this.been });
     this.tally = new Tally(this.match, { id: this.setup.map || 'custom', name: this.map.name.slice(0, 60) });
     this.told.clear();
     this.serial = `${Date.now().toString(36)}-${this.code}-${this.seed.toString(36)}`;
@@ -116,13 +119,16 @@ export class Room {
     this.waiting = true;
     this.left = this.due = null;
     for (const m of this.members.values()) {
+      if (used && m.joined) m.gifts = m.first = undefined;
       m.joined = m.ready = m.strolls = false;
-      m.gifts = m.first = undefined;
       this.assign(m);
     }
     this.fill(false);
     this.match.drain();
-    for (const m of this.members.values()) this.sendStart(m);
+    for (const m of this.members.values()) {
+      this.sendStart(m);
+      this.keep(m);
+    }
     this.gather();
   }
 
@@ -184,6 +190,16 @@ export class Room {
     }
     m.send(JSON.stringify({ t: 'gifts', list: m.gifts, first: m.first ?? null } satisfies ServerMessage));
   }
+  /** After a change of match: the same weapons to choose from, and the chosen one. If one can't be used any more, three others, without another advert. */
+  private keep(m: Member) {
+    const { mode, rules, locked } = this.match;
+    if (!m.gifts || !mode.coop || !rules.gift) return;
+    if (m.gifts.some((id) => locked.has(id))) {
+      m.gifts = gifts(locked);
+      m.first = undefined;
+    }
+    m.send(JSON.stringify({ t: 'gifts', list: m.gifts, first: m.first ?? null } satisfies ServerMessage));
+  }
   first(m: Member, weapon: string | null) {
     if (m.joined || !m.gifts || (weapon && !m.gifts.includes(weapon))) return;
     m.first = weapon ?? undefined;
@@ -216,7 +232,7 @@ export class Room {
     return { id: m.id, name: m.name, team: this.match.mode.teams ? (this.live.player(m.id)?.team ?? null) : null, human: true, skin: m.skin };
   }
   private sendStart(m: Member) {
-    const msg: MatchStart = { t: 'match', code: this.code, host: this.host, setup: this.setup, waiting: this.waiting, map: this.map, seed: this.seed, players: this.roster(), panes: [...this.panes], broken: this.match.world.breaks?.list() ?? { cells: [], pieces: [] }, locked: [...this.locked] };
+    const msg: MatchStart = { t: 'match', code: this.code, host: this.host, setup: this.setup, waiting: this.waiting, map: this.map, seed: this.seed, players: this.roster(), panes: [...this.panes], broken: this.match.world.breaks?.list() ?? { cells: [], pieces: [] }, locked: [...this.locked], rewards: this.match.rewards };
     m.send(JSON.stringify(msg));
   }
   private tell(msg: ServerMessage) {
@@ -450,6 +466,8 @@ export class Lobby {
   constructor(
     private opts: {
       locked?: readonly string[];
+      /** Kills in a row that earn each reward, where they aren't the usual ones. */
+      rewards?: RewardCounts;
       /** Reads a pass of the accounts service. */
       who?: (ticket: string) => { user: string; name: string } | null;
       /** Nobody plays without an account. */
@@ -539,7 +557,7 @@ export class Lobby {
           if (m.t === 'next' && room!.members.size > fits) return error(`Ahí caben ${fits} personas y sois ${room!.members.size}.`);
           if (m.t === 'next') return room!.restart(m.setup, map);
           leave();
-          room = new Room(this.code(), m.setup, map, this.opts.locked, this.opts.onOutcomes);
+          room = new Room(this.code(), m.setup, map, this.opts.locked, this.opts.onOutcomes, this.opts.rewards);
           this.rooms.set(room.code, room);
           return room.enter(me);
         }

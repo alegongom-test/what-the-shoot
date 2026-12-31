@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isTouch } from '@wts/render';
 import { listMaps, loadMap, type MapInfo } from '@wts/maps';
-import { modeById, MODES, rulesFor } from '@wts/sim';
+import { modeById, MODES, rewardsOf, rulesFor } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { account, ACCOUNTS, mayPlayOnline } from '../account';
 import { character, settings } from '../settings';
@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
 
         <section v-if="mode.loadout !== 'ladder'">
           <h2>Equipo</h2>
-          <Arsenal :teams="mode.teams" :shop="mode.loadout === 'shop'" :hunt="!!mode.hide" />
+          <Arsenal :teams="mode.teams" :shop="mode.loadout === 'shop'" :hunt="!!mode.hide" :counts="rewardsOf(mode)" />
         </section>
       </div>
 

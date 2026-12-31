@@ -117,6 +117,12 @@ export class Bot {
   notices(at: Vec3) {
     this.seeker?.notices(at);
   }
+  /** Something to do right away: wherever it was going can wait. */
+  hurry() {
+    this.goal = this.lastSeen = null;
+    this.path = [];
+    this.repath = 0;
+  }
   /** Whether there's a way to where it was going. */
   get lost() {
     return !this.path.length && !this.ride;
@@ -400,6 +406,8 @@ export class Bot {
       const p = { x: z.x + Math.cos(a) * r, y: z.y, z: z.z + Math.sin(a) * r };
       return nav.reachable(p) ? p : { x: z.x, y: z.y, z: z.z };
     }
+    const job = m.brain?.job(me);
+    if (job) return job;
     const wants = m.pickups.filter((u) => {
       if (u.backIn > 0) return false;
       if (u.kind === 'health') return me.health < me.base * 0.6;

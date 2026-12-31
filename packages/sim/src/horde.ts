@@ -1,6 +1,7 @@
 import { ACTS, bossRound, BOSSES, BURST, FEATHER, FLASK, FOES, foeById, KIN, ROCK, roundPlan, SLAM, SPIT, STUFFING, VEIL, type FoeAct, type FoeKind, type FoeState } from './foes';
 import { FlowField } from './flow';
-import { GATE_ITEM, type GateDef } from './gates';
+import { GATE, GATE_ITEM, type GateDef } from './gates';
+import type { PhraseId } from './chat';
 import { chestAt, eyeAt, HEIGHT, idleInput, unseen, type Match, type Player } from './match';
 import { burstAt, flame, puddle, toss, SHRUNK } from './havoc';
 import { CRAZY } from './crazy';
@@ -70,6 +71,8 @@ export class Horde {
   private spawnIn = 0;
   private fieldIn = 0;
   private nextId = 1;
+  /** Doors a bot has said it would open: which one, where from, and until when it tries. */
+  private jobs = new Map<string, { gate: number; at: Vec3; until: number }>();
   /** Whose turn it is among the bosses. */
   private order = [...BOSSES];
 
@@ -281,6 +284,13 @@ export class Horde {
   /** Bots buy from the crate next to them, and spend what they have left on a turret when there's a quiet moment. */
   private errand(p: Player) {
     const { m, state } = this;
+    const job = this.jobs.get(p.id);
+    if (job) {
+      if (m.gates!.near(p, GATE.reach + 0.3)?.index === job.gate) m.buy(p, `${GATE_ITEM}${job.gate}`);
+      if (m.gates!.isOpen(job.gate) || m.time > job.until) this.jobs.delete(p.id);
+      // (What it has is for the door.)
+      return;
+    }
     if (state.crate && this.tempted(p) && flat(p, state.crate) < CRATE.reach) {
       const k = p.weapons.findIndex((w) => !weaponById(w.id).crazy);
       if (p.weapons.length >= carryOf(p) && k !== p.current && k >= 0) p.current = k;
@@ -293,6 +303,25 @@ export class Horde {
     const kinds = BUILDS.filter((b) => b.id !== 'wall' && b.price + 1000 < p.points);
     if (kinds.length) m.buy(p, kinds[Math.floor(this.rnd * kinds.length)]!.id);
   }
+  /** Somebody asks for the closed door closest to them, between rounds. One bot that can pay for all of it goes; what's answered, and by whom. */
+  fetch(by: Player): { id: string; phrase: PhraseId } | null {
+    const { m, state, jobs } = this;
+    const near = (to: Vec3) => (a: Player, b: Player) => flat(a, to) - flat(b, to);
+    const bots = m.people.filter((p) => p.bot && p.bot.level !== 'dummy' && p.alive && p.down <= 0).sort(near(by));
+    if (!m.gates || !bots.length) return null;
+    const { id } = bots[0]!;
+    const door = m.gates.closest(by);
+    if (!door) return { id, phrase: 'gate-none' };
+    if (state.phase !== 'break') return { id, phrase: 'gate-later' };
+    for (const p of m.people) if (!bots.includes(p)) jobs.delete(p.id);
+    const { gate, at } = door;
+    const going = bots.find((p) => jobs.get(p.id)?.gate === gate.index);
+    const p = going ?? bots.filter((q) => !jobs.has(q.id) && q.points >= gate.price).sort(near(at))[0];
+    if (!p) return { id, phrase: 'gate-no' };
+    jobs.set(p.id, { gate: gate.index, at, until: m.time + 45 });
+    p.bot!.hurry();
+    return { id: p.id, phrase: 'gate-yes' };
+  }
   /** The door bots would pay for: the cheapest one within reach. None while somebody who knows what they want is standing. */
   private key(): GateDef | null {
     const { m } = this;
@@ -303,6 +332,8 @@ export class Horde {
     const { crate } = this.state;
     return !!crate && p.points >= priceOf('x:crate', p)! && !p.weapons.some((w) => weaponById(w.id).crazy) && !this.m.locked.has(crate.weapon);
   }
+  /** Where it has to be for the door it has said it would open. */
+  job = (p: Player): Vec3 | null => this.jobs.get(p.id)?.at ?? null;
   /** Something worth walking to, for a bot. */
   lure(p: Player): Vec3 | null {
     const { crate, drops, phase } = this.state;

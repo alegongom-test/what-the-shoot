@@ -10,7 +10,7 @@ import { deliver, noSale, priceIn } from './shop';
 import { GATE_ITEM, type Gates } from './gates';
 import { buildById, refundOf, stepTurrets, turretSpec } from './turrets';
 import { Wall, WALL, type BuiltKind, type WallRow } from './walls';
-import { modeById, ZONE_TIME, type ModeDef, type ModeId } from './modes';
+import { modeById, rewardsOf, ZONE_TIME, type ModeDef, type ModeId } from './modes';
 import { Rng } from './rng';
 import { spotToWorld } from './rooms';
 import type { PreparedMap } from './setup';
@@ -18,7 +18,7 @@ import { cleanMods, MODS, permitted, weaponWith, type Loadout, type Locked } fro
 import { fullRules, type RuleChanges, type Rules } from './rules';
 import { CRAZY } from './crazy';
 import { dismount, drive, HIRED, hiredName, RIDES, type Ride, type RideKind } from './rides';
-import { AMMO, DRONE, MINES, PERK, QUAKE, STATUS, STREAK_LEVELS, streakFor, streakById, WASPS, type Ammo, type Perk } from './streaks';
+import { AMMO, DECOYS, DRONE, MINES, PERK, QUAKE, STATUS, STREAK_LEVELS, streakFor, streakById, WASPS, type Ammo, type Perk, type StreakCounts } from './streaks';
 import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, LADDER, THROWABLES, throwableById, weaponById, WEAPONS, type ProjectileSpec, type WeaponDef } from './weapons';
 import { chance, WEAKER, type BreakState, type Piece } from './breaks';
 import { MEND } from './mend';
@@ -348,7 +348,6 @@ const MOON = 0.35;
 const STORM: ProjectileSpec = { speed: 26, gravity: 0, radius: 2.4, damage: 55, life: 4 };
 const WASP: ProjectileSpec = { speed: 11, gravity: 0, radius: 1.5, damage: 50, life: 6, homing: 9, safe: true };
 const MINE: ProjectileSpec = { speed: 0, gravity: 0, radius: MINES.radius, damage: MINES.damage, life: 0 };
-const DECOYS = 3;
 /** Seconds until somebody can ask again for the same thing to be taken away. */
 const ASK_AGAIN = 8;
 /** Kills that don't count for the next reward: they come from one. */
@@ -375,6 +374,8 @@ export interface MatchOptions {
   replica?: boolean;
   /** What nobody may use (see Locked). */
   locked?: Iterable<string>;
+  /** Kills in a row that earn each reward, if not the usual ones of the mode. */
+  rewards?: StreakCounts;
   /** What's different from usual. */
   rules?: RuleChanges;
   /** Hide and seek: who hunts first or, when it's drawn, who has already been. */
@@ -393,6 +394,7 @@ export class Match {
   readonly weather: Weather = { moon: null, chaos: null, storm: null, quake: null };
   readonly locked: Locked;
   readonly rules: Rules;
+  readonly rewards: StreakCounts;
   readonly pickups: PickupState[];
   readonly teamScore: Record<Team, number> = { a: 0, b: 0 };
   zone: ZoneState | null = null;
@@ -444,6 +446,7 @@ export class Match {
     this.calm = !!opts.calm;
     this.chat = new Chat(this);
     this.rules = fullRules(opts.rules, this.mode);
+    this.rewards = opts.rewards ?? rewardsOf(this.mode);
     if (opts.scoreLimit === undefined) this.scoreLimit = this.mode.loadout === 'ladder' ? this.mode.scoreLimit : Math.round((this.mode.scoreLimit * this.rules.goal) / 100);
     if (opts.timeLimit === undefined) this.timeLimit = this.mode.timeLimit && this.rules.time * 60;
     world.allowBreaks(this.rules.breaks);
@@ -460,7 +463,7 @@ export class Match {
     });
     if (!this.spawns.length) this.spawns = nav.mainNodes.filter((_, i) => i % 97 === 0).map((i) => ({ at: { ...nav.nodes[i]! }, yaw: 0 }));
     this.gates?.reset(true);
-    this.pickups = this.mode.pickups && (!this.calm || this.replica) ? map.pickups.filter((p) => !p.weapon || (!this.locked.has(p.weapon) && !this.mode.coop)).filter((p) => !this.mode.hide || p.kind === 'health' || p.kind === 'weapon').map((p) => ({ id: p.id, kind: p.kind, weapon: p.weapon, backIn: 0, spot: -1, home: at(p), ...at(p) })) : [];
+    this.pickups = this.mode.pickups && (!this.calm || this.replica) ? map.pickups.filter((p) => !p.weapon || (!this.locked.has(p.weapon) && !this.mode.coop)).filter((p) => !this.mode.hide || p.kind === 'weapon').map((p) => ({ id: p.id, kind: p.kind, weapon: p.weapon, backIn: 0, spot: -1, home: at(p), ...at(p) })) : [];
     // What a map says is how many there are of each; where, only for weapons.
     if (!this.replica) for (const u of this.pickups) this.scatter(u);
     this.zoneCount = map.zones.length;
@@ -1641,9 +1644,8 @@ export class Match {
   private reward(p: Player) {
     if (this.hunt || !this.rules.streaks || this.mode.loadout === 'ladder' || (p.bot && ['easy', 'dummy'].includes(p.bot.level))) return;
     p.run++;
-    const each = this.mode.perReward ?? 1;
-    const level = STREAK_LEVELS.find((l) => l * each === p.run);
-    if (p.run >= STREAK_LEVELS[2] * each) p.run = 0;
+    const level = STREAK_LEVELS[this.rewards.indexOf(p.run)];
+    if (p.run >= this.rewards[2]) p.run = 0;
     const s = level && streakFor(level, p.loadout.streaks, this.mode.teams, this.locked);
     if (!s) return;
     p.bank.push(s.id);

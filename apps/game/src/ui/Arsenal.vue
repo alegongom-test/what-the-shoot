@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { cleanMods, damageAt, MAX_MODS, MOD_SLOTS, modsFor, permitted, STREAK_LEVELS, STREAKS, THROWABLES, weaponById, WEAPONS, weaponWith, type ModSlot, type WeaponClass, type WeaponDef } from '@wts/sim';
+import { cleanMods, damageAt, MAX_MODS, MOD_SLOTS, modsFor, permitted, STREAK_LEVELS, STREAKS, THROWABLES, weaponById, WEAPONS, weaponWith, REWARDS, type ModSlot, type StreakCounts, type WeaponClass, type WeaponDef } from '@wts/sim';
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import { settings } from '../settings';
+import RewardsInfo from './RewardsInfo.vue';
 import { weaponThumbs } from './thumbs';
 
 /** Everything the player takes: weapons and their attachments, grenades and rewards. `compact`: during the match. */
-const props = defineProps<{ compact?: boolean; teams?: boolean; /** Weapons are bought during the match: only what one starts with. */ shop?: boolean; /** Hide and seek: only guns, and nothing that explodes. */ hunt?: boolean; locked?: ReadonlySet<string> }>();
+const props = defineProps<{ compact?: boolean; teams?: boolean; /** Weapons are bought during the match: only what one starts with. */ shop?: boolean; /** Hide and seek: only guns, and nothing that explodes. */ hunt?: boolean; locked?: ReadonlySet<string>; /** Kills in a row for each level of rewards. */ counts?: StreakCounts }>();
+const kills = computed(() => props.counts ?? REWARDS.normal);
 const TABS = [['primary', 'Principal'], ['secondary', 'Secundaria'], ['throwable', 'Granada'], ['streaks', 'Recompensas']] as const;
 const tab = ref<(typeof TABS)[number][0]>(props.shop ? 'secondary' : 'primary');
 const tabs = computed(() => TABS.filter(([id]) => (id !== 'primary' || !props.shop) && (!props.hunt || id === 'primary' || id === 'secondary')));
@@ -109,8 +111,9 @@ onMounted(() => {
     </div>
 
     <template v-else>
+      <RewardsInfo :counts="kills" :teams="teams" :locked="locked" @pick="pickStreak" />
       <div v-for="(level, i) in STREAK_LEVELS" :key="level" class="level">
-        <h3>{{ shop ? level * 5 : level }} bajas seguidas</h3>
+        <h3>{{ kills[i] }} bajas seguidas</h3>
         <div class="cards">
           <button v-for="s in STREAKS.filter((x) => x.level === level)" :key="s.id" :class="{ on: settings.streaks[i] === s.id }" :aria-pressed="settings.streaks[i] === s.id" :disabled="off(s.id)" @click="pickStreak(level, s.id)">
             <b>{{ off(s.id) ? '🔒 ' : '' }}{{ s.name }}</b><small>{{ s.description }}</small>

@@ -26,6 +26,7 @@ export const ACTIONS = {
   scoreboard: 'Marcador',
   chat: 'Mensajes rápidos',
   roster: 'Lista de jugadores',
+  gate: 'Pedir a un bot que abra la puerta (no muertos)',
 } as const;
 export type Action = keyof typeof ACTIONS;
 export type Bindings = Record<Action, [string, string]>;
@@ -54,6 +55,7 @@ export const DEFAULT_KEYS: Bindings = {
   scoreboard: ['Tab', ''],
   chat: ['KeyT', ''],
   roster: ['KeyL', ''],
+  gate: ['KeyH', ''],
 };
 const actions = Object.keys(ACTIONS) as Action[];
 

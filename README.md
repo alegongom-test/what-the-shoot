@@ -39,6 +39,16 @@ En la misma red basta con abrir la dirección de red que muestra la consola. `lo
 
 Qué máquina hace falta y cuántas partidas aguanta: [docs/servidor.md](docs/servidor.md). Para jugar por Internet, ejecuta `npm run build` y `npm start` en un alojamiento que mantenga un proceso de Node y admita WebSocket, detrás de HTTPS. Un alojamiento de ficheros estáticos sirve el juego contra bots, pero no las partidas en línea. Si el servidor está en otra dirección, constrúyelo con `VITE_WTS_SERVER=https://servidor`.
 
+### Bajas para cada recompensa
+
+En `server.config.json` se puede cambiar cuántas bajas seguidas hacen falta para cada una de las tres recompensas. Se aplica al reiniciar el servidor, y solo a las partidas en línea. Estos son los valores de serie:
+
+```json
+{ "rewards": { "normal": [3, 5, 8], "horde": [15, 25, 40], "bosses": [3, 5, 8] } }
+```
+
+`horde` es No muertos, `bosses` Solo jefes y `normal` los demás modos. Son tres números enteros de menor a mayor. Si algo está mal escrito, la consola avisa y se usan los de serie.
+
 ### Bloquear armas
 
 Todo está desbloqueado. Para quitar algo de las partidas en línea, escribe su identificador en `server.config.json` y reinicia el servidor:
@@ -51,7 +61,7 @@ Sirve para armas, accesorios, granadas y recompensas. También para las armas lo
 
 ## Objetos
 
-Uno busca y el resto toma la forma de un objeto del mapa y se esconde. Si aguanta alguno 5 minutos, ganan los objetos. Cada disparo fallado quita vida a quien busca, y a quien encuentran pasa a buscar. Reglas completas: [docs/objetos.md](docs/objetos.md).
+Uno busca y el resto toma la forma de un objeto del mapa y se esconde. Si aguanta alguno 5 minutos, ganan los objetos. Cada disparo fallado quita vida a quien busca, y a quien encuentran pasa a buscar. Quien busca y se queda sin vida ya no vuelve: ve a los demás cazadores y, si caen todos, ganan los objetos. Reglas completas: [docs/objetos.md](docs/objetos.md).
 
 ## Contra los no muertos
 
@@ -63,7 +73,7 @@ El modo **No muertos** es para entre 1 y 10 personas, en línea o sin conexión,
 - Los puntos se gastan en la tienda (B, o su botón en móvil): armas, accesorios, munición, chaleco, granadas, mejoras para uno mismo, barricadas y torretas. Se puede abrir en cualquier momento, pero la partida no se detiene.
 - Solo aquí hay doce **armas locas** (lanzallamas, agujero negro, gallinas que explotan…), con sus propios accesorios. Cuestan 5000 puntos, o 1500 en el baúl que aparece algunas rondas. La Traca, 25.000 y solo en la tienda.
 - Desde la ronda 3 puede llegar una **caja de refuerzos** por 2000 puntos: un dron o un minitanque para conducir, o dos ayudantes.
-- En la Base Lunar, el Castillo y La Plaza, partes del mapa empiezan **cerradas** y se abren pagando. Tras la puerta más cara, la caja de refuerzos está fija y se elige qué trae.
+- En la Base Lunar, el Castillo y La Plaza, partes del mapa empiezan **cerradas** y se abren pagando. Tras la puerta más cara, la caja de refuerzos está fija y se elige qué trae. Entre rondas se puede pedir a un bot que abra la más cercana.
 - A veces un no muerto deja un potenciador para todo el grupo: baja instantánea, munición infinita, ver a través de las paredes…
 - Quien cae tiene 20 segundos para que alguien se quede a su lado y le levante. Si no llega nadie, vuelve en la ronda siguiente. Si caen todos, se acaba.
 
@@ -92,6 +102,7 @@ Todos se pueden cambiar en Ajustes: las teclas y botones del ratón en ordenador
 | Cambiar de arma | 1, 2, 3, Q o rueda | Botón |
 | Mensajes rápidos | T y un número | Botón |
 | Mostrar u ocultar la lista de jugadores | L | En los mensajes rápidos |
+| Pedir a un bot que abra la puerta más cercana, contra los no muertos | H | En los mensajes rápidos |
 | Marcador, pausa | Tab, Esc | Botón de pausa |
 
 Con un mando de Xbox, PlayStation o compatible se juega y se manejan los menús sin tocar nada más: basta con pulsar un botón. Los botones, la sensibilidad y la ayuda de apuntado están en Ajustes > Mando, y los de serie en [docs/mando.md](docs/mando.md).
@@ -102,11 +113,11 @@ En No muertos, quien se queda fuera hasta la ronda siguiente ve a los que siguen
 
 ## Mensajes rápidos
 
-Hay diez mensajes fijos, en todos los modos. Los de equipo solo los lee tu equipo; «¡Bien jugado!» y las dos burlas, todos. Si no hay equipos, todo lo leen todos. Los bots también los usan. En Objetos, a quien busca le llegan sin nombre los de quien se esconde. Se pueden quitar en Ajustes. La lista está en `packages/sim/src/chat.ts`.
+Hay diez mensajes fijos, en todos los modos, y uno más en los mapas con puertas de pago: «Abrid esa puerta». Los de equipo solo los lee tu equipo; «¡Bien jugado!» y las dos burlas, todos. Si no hay equipos, todo lo leen todos. Los bots también los usan. En Objetos, a quien busca le llegan sin nombre los de quien se esconde. Se pueden quitar en Ajustes. La lista está en `packages/sim/src/chat.ts`.
 
 ## Equipo
 
-Hay 36 armas, con hasta tres accesorios cada una, y tres tipos de granada: normal, cegadora y pegajosa. Con 3, 5 y 8 bajas seguidas se gana la recompensa elegida en el menú para cada nivel, menos en carrera de armas.
+Hay 36 armas, con hasta tres accesorios cada una, y tres tipos de granada: normal, cegadora y pegajosa. Con 3, 5 y 8 bajas seguidas (15, 25 y 40 en No muertos) se gana la recompensa elegida en el menú para cada nivel, menos en carrera de armas. **Recompensas por bajas**, en Equipo > Recompensas, explica qué hace cada una.
 
 Si los fogonazos molestan, **Destello suave**, en Ajustes, hace que las cegadoras oscurezcan la pantalla en vez de dejarla en blanco.
 

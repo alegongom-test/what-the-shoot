@@ -1,14 +1,34 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ALL_WEAPONS, MODS, POWERS, STREAKS, THROWABLES, WEAPONS } from '@wts/sim';
+import { ALL_WEAPONS, MODS, POWERS, REWARDS, STREAKS, THROWABLES, WEAPONS, type RewardCounts, type RewardKind, type StreakCounts } from '@wts/sim';
 
 export interface ServerConfig {
   /** Weapons, attachments, grenades and rewards nobody may use, by id. */
   locked: string[];
+  /** Kills in a row that earn each of the three rewards: usually, against the undead and against bosses only. */
+  rewards?: RewardCounts;
+}
+
+/** Only what's well written; the rest stays as usual. */
+function parseRewards(data: unknown, warn: (text: string) => void): RewardCounts | undefined {
+  if (data === undefined) return undefined;
+  const kinds = Object.keys(REWARDS);
+  if (typeof data !== 'object' || !data || Array.isArray(data)) return void warn(`«rewards» tiene que ser un objeto con ${kinds.join(', ')}.`);
+  const out: Partial<Record<RewardKind, StreakCounts>> = {};
+  for (const [kind, list] of Object.entries(data)) {
+    if (!kinds.includes(kind)) warn(`«rewards.${kind}» no existe: se ignora. Valen ${kinds.join(', ')}.`);
+    else if (!Array.isArray(list) || list.length !== 3 || !list.every((n, i) => Number.isInteger(n) && n >= 1 && n <= 1000 && (!i || n > list[i - 1]))) warn(`«rewards.${kind}» tiene que ser tres números enteros de menor a mayor: se usan ${REWARDS[kind as RewardKind].join(', ')}.`);
+    else out[kind as RewardKind] = list as unknown as StreakCounts;
+  }
+  return out;
 }
 
 /** Checks what's written by hand: unknown names are reported and ignored. */
 export function parseConfig(data: unknown, warn: (text: string) => void = () => {}): ServerConfig {
+  const rewards = parseRewards((data as { rewards?: unknown } | null)?.rewards, warn);
+  return { ...parseLocked(data, warn), ...(rewards && { rewards }) };
+}
+function parseLocked(data: unknown, warn: (text: string) => void): { locked: string[] } {
   const list = (data as { locked?: unknown } | null)?.locked ?? [];
   if (!Array.isArray(list)) {
     warn('«locked» tiene que ser una lista.');
@@ -40,7 +60,7 @@ export function readConfig(): ServerConfig {
   try {
     return parseConfig(JSON.parse(text), warn);
   } catch {
-    warn('no es un JSON válido: no se bloquea nada.');
+    warn('no es un JSON válido: no se tiene en cuenta.');
     return { locked: [] };
   }
 }

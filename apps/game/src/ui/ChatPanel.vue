@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { PHRASES } from '@wts/sim';
 import type { Hud } from '../engine/Game';
 import { device, hint, padHint } from '../engine/device';
 import { settings } from '../settings';
@@ -12,13 +11,13 @@ const emit = defineEmits<{ say: [phrase: string]; roster: [] }>();
 
 <template>
   <div class="chat" :class="{ horde: hud.horde || hud.hunt }">
-    <PlayerList v-if="settings.roster && !hud.talk && !hud.board && !hud.over && !hud.shop && !hud.calm && (hud.alive || hud.horde) && !(hud.hunt?.hunter && hud.hunt.phase === 'choose')" :hud="hud" />
+    <PlayerList v-if="settings.roster && !hud.talk && !hud.board && !hud.over && !hud.shop && !hud.calm && (hud.alive || hud.horde || hud.watch) && !(hud.hunt?.hunter && hud.hunt.phase === 'choose')" :hud="hud" />
     <TransitionGroup v-if="settings.chat" name="said" tag="ul" class="says" role="log" aria-label="Mensajes">
       <li v-for="s in hud.says" :key="s.id"><b :style="{ color: `color-mix(in srgb, ${s.color} 65%, #fff)` }">{{ s.name }}</b> {{ s.text }}</li>
     </TransitionGroup>
     <div v-if="hud.talk" class="list" role="group" aria-label="Mensajes rápidos">
-      <button v-for="(p, i) in PHRASES" :key="p.id" :class="{ on: device.pad && i === hud.talkAt }" @click="emit('say', p.id)"><kbd v-if="hint('chat') && !device.pad">{{ (i + 1) % 10 }}</kbd>{{ p.text }}</button>
-      <button :class="{ on: device.pad && hud.talkAt === PHRASES.length }" @click="emit('roster')"><kbd v-if="hint('roster') && !device.pad">{{ hint('roster') }}</kbd>{{ settings.roster ? 'Ocultar' : 'Mostrar' }} la lista de jugadores</button>
+      <button v-for="(p, i) in hud.phrases" :key="p.id" :class="{ on: device.pad && i === hud.talkAt }" @click="emit('say', p.id)"><kbd v-if="hint('chat') && !device.pad && (i < 10 || hint('gate'))">{{ i < 10 ? (i + 1) % 10 : hint('gate') }}</kbd>{{ p.text }}</button>
+      <button :class="{ on: device.pad && hud.talkAt === hud.phrases.length }" @click="emit('roster')"><kbd v-if="hint('roster') && !device.pad">{{ hint('roster') }}</kbd>{{ settings.roster ? 'Ocultar' : 'Mostrar' }} la lista de jugadores</button>
       <p v-if="device.pad">Cruceta para elegir · {{ device.standard ? { xbox: 'A', playstation: '✕' }[device.brand] : padHint('jump') }} para enviar</p>
     </div>
   </div>

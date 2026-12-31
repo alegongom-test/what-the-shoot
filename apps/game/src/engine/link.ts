@@ -27,6 +27,8 @@ export class Link {
   readonly state = reactive({
     status: 'off' as 'off' | 'connecting' | 'on',
     error: '',
+    /** Asked for a match and still waiting for it: until there's an answer nothing else is asked. */
+    busy: '' as '' | 'create' | 'join' | 'next',
     id: '',
     rooms: [] as RoomInfo[],
     /** Room: '' when in none. */
@@ -121,6 +123,7 @@ export class Link {
           }
         break;
       case 'match':
+        this.settle();
         this.start = m;
         this.listener = null;
         Object.assign(s, { code: m.code, host: m.host, nextAt: 0, wait: null, gifts: null, error: '', coop: m.setup.coop, min: m.setup.min, open: m.setup.open });
@@ -175,6 +178,7 @@ export class Link {
         s.ping = Math.round(performance.now() - m.c);
         break;
       case 'error':
+        this.settle();
         s.error = m.text;
         if (m.fatal) this.ws?.close();
         break;
@@ -184,7 +188,31 @@ export class Link {
     if (this.state.wait) return;
     this.state.people = (this.start?.players ?? []).filter((p) => p.human).map(({ id, name, team }) => ({ id, name, team }));
   }
+  private giveUp = 0;
+  /** Asks for a match, unless one has already been asked for. */
+  private async ask(what: 'create' | 'join' | 'next', send: () => void) {
+    const s = this.state;
+    if (s.busy) return;
+    s.busy = what;
+    clearTimeout(this.giveUp);
+    // (An answer that never comes doesn't leave the buttons locked for good.)
+    this.giveUp = window.setTimeout(() => this.settle(), 10_000);
+    try {
+      if (what !== 'next') await this.connect();
+      s.error = '';
+      if (what !== 'next') await this.meet();
+      send();
+    } catch (e) {
+      this.settle();
+      throw e;
+    }
+  }
+  private settle() {
+    clearTimeout(this.giveUp);
+    this.state.busy = '';
+  }
   private forget() {
+    this.settle();
     this.start = null;
     this.listener = null;
     Object.assign(this.state, { code: '', host: '', people: [], nextAt: 0, wait: null, gifts: null });
@@ -206,22 +234,15 @@ export class Link {
   close() {
     this.ws?.close();
   }
-  async create() {
-    await this.connect();
-    this.state.error = '';
-    await this.meet();
-    this.send({ t: 'create', ...chosen() });
+  create() {
+    return this.ask('create', () => this.send({ t: 'create', ...chosen() }));
   }
-  async join(code: string) {
-    await this.connect();
-    this.state.error = '';
-    await this.meet();
-    this.send({ t: 'join', code });
+  join(code: string) {
+    return this.ask('join', () => this.send({ t: 'join', code }));
   }
   /** Another match for the same people. */
   next() {
-    this.state.error = '';
-    this.send({ t: 'next', ...chosen() });
+    void this.ask('next', () => this.send({ t: 'next', ...chosen() }));
   }
   leave() {
     this.send({ t: 'leave' });

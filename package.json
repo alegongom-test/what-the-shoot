@@ -7,6 +7,7 @@
     "apps/*"
   ],
   "scripts": {
+    "s": "npx concurrently \"npm run dev:remote\" \"npm start\"",
     "dev": "node scripts/dev.mjs",
     "dev:remote": "node scripts/dev.mjs --remote",
     "build": "node scripts/build.mjs",

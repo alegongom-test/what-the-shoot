@@ -13,7 +13,7 @@ const rows = computed(() => props.hud.table.filter((r, i) => i < MOST || r.me));
   <ul class="players" aria-label="Jugadores">
     <li v-for="r in rows" :key="r.id" :class="{ me: r.me, out: !r.alive, down: r.alive && r.down, seen: hud.watch?.id === r.id }">
       <i :style="{ background: r.color }" /><span>{{ r.name }}</span>
-      <em v-if="!r.alive">{{ hud.hunt ? 'encontrado' : 'fuera' }}</em>
+      <em v-if="!r.alive">{{ !hud.hunt ? 'fuera' : r.team === 'a' ? 'eliminado' : 'encontrado' }}</em>
       <em v-else-if="r.down">caído · {{ r.down }} s</em>
       <b v-else>{{ r.score }}</b>
     </li>

@@ -40,6 +40,7 @@ const help = computed(() => {
   return [
     ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('crouch'), 'agacharse'], [press('reload'), 'recargar'], [press('grenade'), 'granada'], [press('knife'), 'cuchillo'], [press('power'), 'recompensa'],
     ...(uses.value.length ? [[press('use'), uses.value.join(', ')]] : []), ...(mode.value.coop ? [[press('shop'), 'tienda']] : mode.value.lab ? [[press('shop'), 'probar armas y demás']] : []),
+    ...(!device.pad && mode.value.id === 'horde' && props.options.map.gates?.length ? [[press('gate'), 'pedir a un bot que abra la puerta más cercana']] : []),
     [device.pad ? press('next') : key('weapon1', 'weapon2', 'weapon3'), device.pad ? 'cambiar de arma' : 'armas'], [press('scoreboard'), 'marcador'], [press('chat'), 'mensajes'], ...(device.pad ? [] : [[press('roster'), 'lista de jugadores']]), ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
   ];
 });
@@ -167,7 +168,7 @@ watch(loadout, (l, was) => (free.value || arming.value) && JSON.stringify(l) !==
           <template v-else>
             <GiftPanel v-if="arming" :game="game" :online="options.online?.link" />
             <div v-if="free || arming" class="load">
-              <Arsenal compact :shop="arming" :teams="mode.teams" :hunt="!!mode.hide" :locked="game.match.locked" />
+              <Arsenal compact :shop="arming" :teams="mode.teams" :hunt="!!mode.hide" :locked="game.match.locked" :counts="game.match.rewards" />
               <small v-if="started && !wait && !arming">Los cambios llegan al reaparecer.</small>
             </div>
             <Scoreboard v-if="started && !wait" :hud="hud" :mode="mode" plain />

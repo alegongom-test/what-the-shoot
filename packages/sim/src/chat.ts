@@ -12,6 +12,10 @@ export interface Phrase {
   /** Rivals hear it as well. */
   all?: boolean;
   taunt?: boolean;
+  /** Only where there are doors to pay for: asks a bot to open the closest one. */
+  gates?: boolean;
+  /** Only bots say it, as an answer. */
+  bots?: boolean;
 }
 export const PHRASES = [
   { id: 'go', text: '¡Adelante!' },
@@ -24,9 +28,17 @@ export const PHRASES = [
   { id: 'well', text: '¡Bien jugado!', all: true },
   { id: 'granny', text: 'Mi abuela apunta mejor, y sin soltar la sopa', all: true, taunt: true },
   { id: 'sneeze', text: '¿Eso era un disparo o un estornudo?', all: true, taunt: true },
+  { id: 'gate', text: 'Abrid esa puerta', gates: true },
+  { id: 'gate-yes', text: 'Sí, voy a abrirla', bots: true },
+  { id: 'gate-no', text: 'No, no me llegan los puntos', bots: true },
+  { id: 'gate-later', text: 'Ahora no: cuando acabe la ronda', bots: true },
+  { id: 'gate-none', text: 'No queda ninguna por abrir', bots: true },
 ] as const satisfies readonly Phrase[];
 export type PhraseId = (typeof PHRASES)[number]['id'];
 export const phraseById = (id: string): Phrase | undefined => PHRASES.find((p) => p.id === id);
+
+/** What a person may say in a match, in the order of the list. */
+export const sayable = (m: Match): Phrase[] => PHRASES.filter((p: Phrase) => !p.bots && (!p.gates || (!!m.gates && !m.calm)));
 
 /** Whether somebody hears a phrase, and whether they get to know whose it is. `to`: nobody yet, if it's still at the door. */
 export function heard(m: Match, by: Player, to: Player | undefined, phrase: string): 'named' | 'nameless' | null {
@@ -73,7 +85,7 @@ export class Chat {
 
   /** A person speaks. False when it's too often, or there's no such phrase. */
   say(p: Player, phrase: string): boolean {
-    if (!phraseById(phrase) || p.foe || p.decoyOf) return false;
+    if (p.foe || p.decoyOf || !sayable(this.m).some((x) => x.id === phrase)) return false;
     let pace = this.paces.get(p.id);
     if (!pace) this.paces.set(p.id, (pace = new Pace()));
     if (!pace.take(this.m.time)) return false;
@@ -104,6 +116,12 @@ export class Chat {
   private answer(by: Player, phrase: PhraseId) {
     const { m } = this;
     const delay = 0.8 + this.rng.next();
+    if (phrase === 'gate') {
+      // Somebody is waiting for a yes or a no: it's always said.
+      const r = m.brain?.fetch(by);
+      if (r) this.soon.push({ at: m.time + delay, ...r });
+      return;
+    }
     const near = this.talkers((q) => q.alive && !m.enemies(by, q) && heard(m, q, by, 'ok') === 'named').sort((a, b) => Math.hypot(a.x - by.x, a.z - by.z) - Math.hypot(b.x - by.x, b.z - by.z))[0];
     if (phrase === 'help' || phrase === 'come' || phrase === 'cover') this.wish(near, 'ok', 0.75, delay, true);
     else if (phrase === 'go') this.wish(near, 'ok', 0.4, delay, true);
