@@ -18,6 +18,7 @@ export * from './flow';
 export * from './horde';
 export * from './powers';
 export * from './havoc';
+export * from './daze';
 export * from './turrets';
 export * from './shop';
 export * from './walls';

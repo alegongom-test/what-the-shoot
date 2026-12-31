@@ -196,6 +196,8 @@ export class OnlineMatch {
       case 'toll':
       case 'mend':
         return e.player === id;
+      case 'trade':
+        return e.player === id || e.victim === id;
       case 'ask':
         return e.player === id || e.owner === id;
       case 'up':

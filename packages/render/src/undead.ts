@@ -1,7 +1,7 @@
 import { ACTS, foeById, WALL, type FoeAct, type FoeKind, type Wall } from '@wts/sim';
 import { BoxGeometry, type BufferGeometry, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Quaternion, SphereGeometry, Vector3 } from 'three';
 import { RIG } from './body';
-import { Character, CLOAK, type Pose } from './character';
+import { Character, CLOAK, COLD, ICE, type Pose } from './character';
 import { type Chunk, mergeChunks } from './merge';
 import { reach } from './rig';
 import { PIECE_KINDS, PIECES, kindOf, type CharacterSkin, type Paint, type PieceKind } from './skin';
@@ -206,8 +206,6 @@ const EYE_MATERIALS = new Map<FoeKind, MeshBasicMaterial>();
 const EGG = { shell: new MeshStandardMaterial({ color: '#a8875a', roughness: 0.4, emissive: '#7a3a12', emissiveIntensity: 0.25 }), geo: new SphereGeometry(0.3, 20, 16).scale(1, 1.35, 1) };
 const VEINS = { geo: mergeChunks([0, 1, 2, 3, 4].map((i) => chunk(ball(0.1), '#9c4a3a', place(Math.cos(i * 2.5) * 0.25, 0.16 + (i % 3) * 0.17, Math.sin(i * 2.5) * 0.25, [0, i, 0], [0.7, 1, 0.7])))) };
 
-const ICE = new MeshStandardMaterial({ color: '#a8e2ff', emissive: '#2f7fb0', emissiveIntensity: 0.35, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.88 });
-const COLD = new MeshStandardMaterial({ color: '#8fb8cc', roughness: 0.5 });
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;

@@ -622,6 +622,13 @@ export class Effects {
       } else if (v.lengthSq() < 0.01) {
         // Stuck somewhere, about to go off.
         if (smoke && Math.floor(this.time * 6) % 2) this.particles.emit({ at: r, n: 1, color: '#ff3a2a', speed: [0, 0], spread: 1, size: [0.12, 0.16], life: [0.02, 0.04], glow: 1 });
+      } else if (r.weapon === 'bumeran') {
+        // Leaning, or from behind there'd be nothing but an edge. The tips leave a ring in the air.
+        o.rotation.set(0.6, o.rotation.y + dt * 26, 0);
+        if (smoke) for (const s of [-1, 1]) {
+          v.set(s * 0.15, 0, 0.1).applyEuler(o.rotation);
+          this.particles.emit({ at: { x: r.x + v.x, y: r.y + v.y, z: r.z + v.z }, n: 1, color: '#fff3d6', speed: [0, 0.1], spread: 1, size: [0.02, 0.035], life: [0.15, 0.3], alpha: 0.6 });
+        }
       } else if (r.weapon === 'sumidero') {
         o.rotation.y += dt * 9;
         if (smoke) this.particles.emit({ at: r, n: 2, color: '#a35cff', speed: [0.2, 1.2], spread: 1, size: [0.06, 0.14], life: [0.2, 0.45], glow: 1 });

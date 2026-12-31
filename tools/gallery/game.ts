@@ -37,6 +37,7 @@ export async function showGame(set: string, r: T.WebGLRenderer) {
           ['quieto', {}, 'rifle'], ['apunta', { ads: 1 }, 'rifle'], ['corre', { vz: 4.9 }, 'smg'], ['esprinta', { vz: 6.6, sprinting: true }, 'rifle'], ['de lado', { vx: -3.5 }, 'shotgun'], ['agachado', { crouch: 1 }, 'rifle'],
           ['salta', { grounded: false }, 'pistol'], ['mira arriba', { pitch: 0.8, ads: 1 }, 'pistol'], ['mira abajo', { pitch: -0.7 }, 'lmg'], ['recarga', { reload: 0.45 }, 'rifle'], ['bazuca', { ads: 1 }, 'rocket-launcher'], ['misil', {}, 'missile-launcher'],
           ['lanza', { throwing: 0.5 }, 'rifle'], ['muerto', {}, 'rifle'],
+          ['congelado', {}, 'ventisca'], ['baila', {}, 'discoteca'], ['flota', { grounded: false }, 'ingravida'], ['encogido', {}, 'pulgarcito'],
         ]
       : PRESETS.map((p, i) => [p.name, {}, WEAPONS[i % WEAPONS.length]!.id]);
   if (set === 'personajes' || set === 'poses') {
@@ -50,7 +51,12 @@ export async function showGame(set: string, r: T.WebGLRenderer) {
       const [vx, vz] = [pose.vx, pose.vz];
       pose.vx = -Math.sin(pose.yaw) * vz - Math.cos(pose.yaw) * vx;
       pose.vz = -Math.cos(pose.yaw) * vz + Math.sin(pose.yaw) * vx;
-      for (let k = 0; k < 47; k++) c.update(1 / 60, pose);
+      const daze = { frozen: false, cold: false, dance: name === 'baila', float: name === 'flota' };
+      for (let k = 0; k < 47; k++) {
+        c.setDaze(name === 'congelado' && k > 20 ? { ...daze, frozen: true } : daze, name === 'encogido' ? 0.42 : 1, 1 / 60);
+        c.setCloak(null, false);
+        c.update(1 / 60, pose);
+      }
       if (name === 'muerto') {
         c.die({ x: 1, z: 1 }, pose.yaw);
         for (let k = 0; k < 90; k++) c.update(1 / 60, pose);

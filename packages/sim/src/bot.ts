@@ -326,7 +326,8 @@ export class Bot {
     if (!moves) return;
     // Keep the distance the weapon likes, sidestepping.
     const [near, far] = DISTANCE[def.class];
-    const forward = d > far ? 1 : d < near ? -0.8 : 0;
+    // (Whoever is that small is there to be stepped on.)
+    const forward = d > far || (t.shrunk > 0 && me.shrunk <= 0) ? 1 : d < near ? -0.8 : 0;
     this.strafeTimer -= dt;
     if (this.strafeTimer <= 0) {
       this.strafeTimer = 0.5 + m.rng.next() * 1.1;

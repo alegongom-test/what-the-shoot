@@ -1,4 +1,4 @@
-import { BOOSTS, muzzleOf, type BoostKind, type RideKind, type Crate, type Drop, type Gadget, type HordeState, type Vec3, type Wall } from '@wts/sim';
+import { BOOSTS, muzzleOf, weaponById, type BoostKind, type RideKind, type Crate, type Drop, type Gadget, type HordeState, type Vec3, type Wall } from '@wts/sim';
 import {
   AdditiveBlending, BoxGeometry, type BufferGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3, type Object3D,
 } from 'three';
@@ -91,19 +91,33 @@ export interface Rider extends Vec3 {
 
 const MINE = () => [tube(0.15, 0.17, 0.05, '#3f4a38', [0, 0.025, 0], [0, 0, 0]), tube(0.09, 0.11, 0.03, '#23282a', [0, 0.06, 0], [0, 0, 0]), chunk(new SphereGeometry(0.026, 10, 8), '#ff3a2a', [0, 0.08, 0]), ...[0, 1, 2, 3].map((i) => box(0.03, 0.02, 0.09, '#23282a', [Math.sin(i * 1.571) * 0.15, 0.045, Math.cos(i * 1.571) * 0.15], [0, i * 1.571, 0]))];
 
+/** A grand piano, seen by whoever looks up: its lid open, its keys in front, and three legs. */
+const PIANO = () => {
+  const [w, d] = [1.5, 1.5];
+  return [
+    box(w, 0.32, 0.75, '#121217', [0, 0.95, 0.38]), box(w * 0.72, 0.32, 0.8, '#121217', [-w * 0.14, 0.95, -0.36]), tube(0.34, 0.34, 0.32, '#121217', [-w * 0.1 - 0.06, 0.95, -0.74], [0, 0, 0]),
+    box(w * 0.94, 0.05, 0.62, '#c8963a', [0, 1.1, 0.3]), box(w, 0.04, 1.3, '#1b1b22', [-0.42, 1.55, 0.05], [0, 0, 0.95]), box(0.03, 0.62, 0.03, '#c8963a', [0.45, 1.36, 0.1], [0, 0, 0.35]),
+    box(w * 0.94, 0.05, 0.2, '#1b1b22', [0, 0.86, d * 0.55]), ...Array.from({ length: 14 }, (_, i) => box(0.092, 0.035, 0.17, '#fbf7ea', [(i - 6.5) * 0.098, 0.9, d * 0.555])), ...[0, 1, 3, 4, 5, 7, 8, 10, 11, 12].map((i) => box(0.05, 0.04, 0.1, '#0c0c0f', [(i - 6) * 0.098, 0.925, d * 0.53])),
+    ...[[-0.6, 0.6], [0.6, 0.6], [-0.2, -0.75]].flatMap(([x, z]) => [tube(0.06, 0.035, 0.8, '#121217', [x!, 0.42, z!], [0, 0, 0]), chunk(new SphereGeometry(0.05, 10, 8), '#c8963a', [x!, 0.04, z!])]),
+  ];
+};
+
 const Z = new Vector3(0, 0, 1);
 const HIDE = new Matrix4().makeScale(0, 0, 0);
 const [a, b, m, q] = [new Vector3(), new Vector3(), new Matrix4(), new Quaternion()];
 const rnd = (x: number) => (Math.random() - 0.5) * 2 * x;
 /** The two mouths of a portal. */
 const MOUTHS = ['#5affc8', '#c07bff'] as const;
+const TRADE = ['#ff9a2e', '#2ea8ff'] as const;
+/** How high it starts, and how long it takes to get down, seconds. */
+const DROP = { from: 16, time: weaponById('pianista').crazy!.time };
 const PARTY = ['#ff4f9a', '#ffd23e', '#3ee0c8', '#8d6bff', '#ff8a2e', '#5ad75a'];
 
 export class HordeView {
   readonly root = new Group();
   private turrets = new Map<number, { all: Group; head: Group }>();
   private drops = new Map<number, { all: Group; spin: Group; ring: Mesh<RingGeometry, MeshBasicMaterial> }>();
-  private things = new Map<number, { all: Group; model: WeaponModel | null; lights: Mesh[] }>();
+  private things = new Map<number, { all: Group; model: WeaponModel | null; lights: Mesh[]; age: number }>();
   private crate: { key: string; all: Group; spin: Group } | null = null;
   private aid: Group | null = null;
   private riders = new Map<string, { kind: RideKind; all: Group; head: Object3D; drone: WeaponModel | null }>();
@@ -122,13 +136,17 @@ export class HordeView {
   /** The way of a red hot needle, for a moment. */
   private hot: InstancedMesh;
   private needles: { from: Vector3; to: Vector3; left: number }[] = [];
+  /** Lines that go from one hand to somebody's back. */
+  private threads: InstancedMesh;
+  private lines: { from: Vector3; to: Vector3; left: number }[] = [];
   private time = 0;
   private puff = 0;
 
   constructor(private effects: Effects) {
     this.bolts = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0, 0.5), glow('#9fe8ff', 0.95), 160);
     this.hot = new InstancedMesh(this.bolts.geometry, glow('#ff7a35', 0.9), 8);
-    for (const o of [this.bolts, this.hot]) {
+    this.threads = new InstancedMesh(this.bolts.geometry, new MeshBasicMaterial({ color: '#f4f7f8', transparent: true, opacity: 0.85 }), 12);
+    for (const o of [this.bolts, this.hot, this.threads]) {
       o.frustumCulled = false;
       for (let i = 0; i < o.count; i++) o.setMatrixAt(i, HIDE);
       this.root.add(o);
@@ -210,6 +228,23 @@ export class HordeView {
       this.needles.push({ from: from.clone(), to: new Vector3(end.x, end.y, end.z), left: 0.45 });
       for (const p of to.slice(0, -1)) e.emit({ at: p, n: 16, color: '#ff8a4a', dir, speed: [2, 9], spread: 0.5, size: [0.02, 0.05], life: [0.2, 0.5], gravity: 6, glow: 1 });
       e.glow(from, '#ff6a2a', 14);
+    } else if (kind === 'piano') {
+      // A few notes, on their way up.
+      for (const color of ['#ffe9b0', '#ffffff', '#ffd23e']) e.emit({ at, n: 4, color, dir: { x: dir.x, y: dir.y + 0.5, z: dir.z }, speed: [2, 6], spread: 0.35, size: [0.05, 0.09], life: [0.4, 0.8], drag: 2, gravity: -2, glow: 1 });
+      e.glow(from, '#ffd27a', 9);
+    } else if (kind === 'hook') {
+      const end = to[0]!;
+      this.lines.push({ from: from.clone(), to: new Vector3(end.x, end.y, end.z), left: 0.3 });
+      e.emit({ at: end, n: 10, color: '#bfe6ff', speed: [0.8, 3], spread: 1, size: [0.02, 0.05], life: [0.2, 0.5], gravity: 7 });
+    } else if (kind === 'swap') {
+      // One colour goes and the other one comes.
+      const end = to[0]!;
+      const l = Math.hypot(end.x - at.x, end.y - at.y, end.z - at.z) || 1;
+      for (let k = 0.6; k < l; k += 0.4) for (const w of [1, -1]) {
+        const s = Math.sin(k * 3) * 0.12 * w;
+        e.emit({ at: { x: at.x + ((end.x - at.x) * k) / l + dir.z * s, y: at.y + ((end.y - at.y) * k) / l + Math.cos(k * 3) * 0.05 * w, z: at.z + ((end.z - at.z) * k) / l - dir.x * s }, n: 1, color: TRADE[w > 0 ? 0 : 1], dir: { x: dir.x * w, y: dir.y * w, z: dir.z * w }, speed: [2, 3], spread: 0.05, size: [0.05, 0.09], life: [0.2, 0.4], glow: 1 });
+      }
+      e.glow(from, '#ffffff', 9);
     } else if (kind === 'portal') {
       const end = to[0]!;
       const l = Math.hypot(end.x - at.x, end.y - at.y, end.z - at.z) || 1;
@@ -224,6 +259,21 @@ export class HordeView {
   /** Somebody comes out of a portal. */
   warp(at: Vec3) {
     for (const color of MOUTHS) this.effects.emit({ at, n: 12, color, speed: [0.6, 2.6], spread: 1, size: [0.04, 0.1], life: [0.25, 0.6], drag: 3, glow: 1 });
+  }
+  /** Two have changed places: each one leaves its colour where it was. */
+  trade(from: Vec3, to: Vec3) {
+    [from, to].forEach((at, i) => {
+      this.effects.emit({ at, n: 26, color: TRADE[i]!, speed: [0.8, 3.6], spread: 1, size: [0.05, 0.12], life: [0.3, 0.7], drag: 3, glow: 1 });
+      this.effects.glow(at, TRADE[i]!, 12);
+    });
+  }
+  /** A piano is no more. */
+  crash(at: Vec3) {
+    const e = this.effects;
+    const floor = { ...at, y: at.y - 0.4 };
+    e.quake(floor, 2.4);
+    for (const [c, n, size] of [['#17171c', 14, 0.13], ['#fbf7ea', 16, 0.06], ['#c8963a', 8, 0.07]] as const) e.debris(at, new Color(c), { n, size, spread: 0.6, long: c !== '#c8963a' });
+    for (const color of ['#ffe9b0', '#ffffff', '#ffd23e']) e.emit({ at, n: 8, color, dir: { x: 0, y: 1, z: 0 }, speed: [2, 6], spread: 0.8, size: [0.05, 0.1], life: [0.6, 1.3], drag: 1.5, gravity: -1.5, glow: 1 });
   }
   /** Ice all over, in pieces or just formed. */
   freeze(at: Vec3) {
@@ -256,6 +306,9 @@ export class HordeView {
     for (const s of this.needles) s.left -= dt;
     this.needles = this.needles.filter((s) => s.left > 0);
     this.draw(this.hot, this.needles, (left) => 0.05 * left);
+    for (const s of this.lines) s.left -= dt;
+    this.lines = this.lines.filter((s) => s.left > 0);
+    this.draw(this.threads, this.lines, () => 0.007);
   }
   private draw(o: InstancedMesh, list: readonly { from: Vector3; to: Vector3; left: number }[], wide: (left: number) => number) {
     for (let i = 0; i < o.count; i++) {
@@ -446,6 +499,15 @@ export class HordeView {
         const lights: Mesh[] = [];
         if (model) all.add(model.group);
         if (g.kind === 'mine') all.add(this.mesh('mine', MINE));
+        if (g.kind === 'piano') {
+          const p = this.mesh('piano', PIANO);
+          p.rotation.y = g.yaw;
+          // Its shadow comes first.
+          const dark = new Mesh(this.pool, new MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.5, depthWrite: false }));
+          dark.position.y = 0.03;
+          all.add(p);
+          lights.push(dark);
+        }
         if (g.kind === 'den') all.add(this.mesh('aid', AID_BOX));
         if (g.kind === 'acid') for (const [r, c, o] of [[1, '#6f9a1e', 0.5], [0.8, '#a9dc2e', 0.55], [0.45, '#d6ff5a', 0.5]] as const) {
           const disc = new Mesh(this.pool, new MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false }));
@@ -500,10 +562,11 @@ export class HordeView {
           lights.push(o);
         }
         if (lights.length && g.kind !== 'portal') all.add(...lights);
-        this.things.set(g.id, (t = { all, model, lights }));
+        this.things.set(g.id, (t = { all, model, lights, age: 0 }));
         this.root.add(all);
       }
       t.all.position.set(g.x, g.y, g.z);
+      t.age += dt;
       switch (g.kind) {
         case 'hole':
           t.model!.group.scale.setScalar(2.6 + Math.sin(this.time * 20) * 0.12);
@@ -521,6 +584,14 @@ export class HordeView {
           t.model!.group.position.y = Math.abs(Math.sin(run)) * 0.05;
           t.model!.group.rotation.set(Math.sin(run) * 0.12, 0, Math.sin(run * 0.5) * 0.18);
           if (puff && Math.random() < 0.15) e.emit({ at: { x: g.x, y: g.y + 0.3, z: g.z }, n: 1, color: '#fffaf0', speed: [0.3, 1], spread: 1, size: [0.03, 0.05], life: [0.5, 1], gravity: 1.5, drag: 2 });
+          break;
+        }
+        case 'piano': {
+          const k = Math.min(1, t.age / DROP.time);
+          t.all.children[0]!.position.y = DROP.from * (1 - k * k);
+          t.all.children[0]!.rotation.set(Math.sin(t.age * 9) * 0.12, g.yaw + t.age * 0.6, Math.cos(t.age * 7) * 0.12);
+          t.lights[0]!.scale.setScalar(0.3 + k * 1.1);
+          (t.lights[0]!.material as MeshBasicMaterial).opacity = 0.2 + 0.45 * k;
           break;
         }
         case 'disco':
@@ -588,8 +659,9 @@ export class HordeView {
     for (const k of Object.keys(TURRETS)) g.add(this.mesh(`${k}0`, () => TURRETS[k]!()[0]), this.mesh(`${k}1`, () => TURRETS[k]!()[1]));
     for (const d of BOOSTS) g.add(this.mesh(`d${d.id}`, DROPS[d.id]));
     g.add(this.mesh('aid', AID_BOX), this.mesh('tank0', () => TANK()[0]), this.mesh('tank1', () => TANK()[1]));
+    g.add(this.mesh('piano', PIANO));
     g.add(this.mesh('chest', CHEST), new Mesh(this.column, glow('#fff', 0.1)), new Mesh(this.halo, glow('#fff', 0.1)));
-    for (const id of ['hen', 'disco', 'void', 'firework', 'banger']) g.add(buildWeapon(id).group);
+    for (const id of ['hen', 'disco', 'void', 'firework', 'banger', 'boomerang']) g.add(buildWeapon(id).group);
     this.root.add(g);
     return () => g.removeFromParent();
   }

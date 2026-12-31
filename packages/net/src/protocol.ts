@@ -8,7 +8,7 @@ import { z } from 'zod';
  * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
  * through the schemas below, inputs through `readInput`.
  */
-export const PROTOCOL = 18;
+export const PROTOCOL = 19;
 /** Steps of the simulation between snapshots: 30 per second. */
 export const SNAPSHOT_EVERY = 2;
 /** Path of the WebSocket on the server. */
@@ -192,7 +192,7 @@ export function readInput(a: readonly (number | null)[]): Input | null {
 
 // ---------- the receiver's own player ----------
 const NUMBERS = [
-  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'crouch', 'health', 'armor', 'current', 'ads', 'cooldown', 'reloading', 'swapping', 'throwing', 'knife', 'bloom', 'grenades', 'respawnIn', 'protectedFor', 'stride', 'shots', 'streak', 'burst', 'blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse', 'run', 'points', 'down', 'helped', 'mending', 'perkFor', 'bought',
+  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'crouch', 'health', 'armor', 'current', 'ads', 'cooldown', 'reloading', 'swapping', 'throwing', 'knife', 'bloom', 'grenades', 'respawnIn', 'protectedFor', 'stride', 'shots', 'streak', 'burst', 'blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse', 'run', 'points', 'down', 'helped', 'mending', 'perkFor', 'bought', 'chill', 'frozen', 'dance', 'float', 'shrunk', 'tossed',
 ] as const;
 const FLAGS = ['alive', 'grounded', 'sprinting', 'prevFire', 'prevJump', 'prevGrenade', 'prevPower', 'prevUse', 'spare'] as const;
 export interface OwnState {
@@ -252,6 +252,7 @@ export function applyOwn(m: Match, p: Player, s: OwnState) {
   p.perk = PERKS[s.k[2]] ?? null;
   p.powers = bitsToPowers(s.q ?? 0);
   if (s.v || p.ride) applyRide(p, s.v?.[0] ?? -1, s.v?.[1], s.v?.[2]);
+  if (!p.ride) p.size = p.shrunk > 0 ? SHRUNK.size : 1;
   if (!s.o) return;
   applyShape(m, p, s.o);
   [p.swaps, p.whistle, p.hush] = [s.o[4], s.o[5], s.o[6]];
@@ -264,6 +265,8 @@ export function applyOwn(m: Match, p: Player, s: OwnState) {
 export type PlayerRow = [string, ...number[]];
 const ROW_FLAGS = ['alive', 'grounded', 'sprinting'] as const;
 const EFFECTS = ['blind', 'burn', 'poison', 'slow'] as const;
+/** What the crazy weapons do to people: they come after the effects, in the same number. */
+const DAZES = ['frozen', 'dance', 'float', 'shrunk'] as const;
 const THROW = 0.6;
 
 export function packPlayer(m: Match, p: Player): PlayerRow {
@@ -272,7 +275,7 @@ export function packPlayer(m: Match, p: Player): PlayerRow {
   const pct = (v: number) => Math.round(v * 100);
   return [
     p.id, pct(p.x), pct(p.y), pct(p.z), Math.round(p.yaw * 1000), Math.round(p.pitch * 1000), pct(p.crouch), pct(p.ads), flags, weaponIndex(def.id),
-    p.reloading > 0 ? pct(1 - p.reloading / def.reload) : -1, p.throwing > 0 ? pct(1 - p.throwing / THROW) : -1, p.kills, p.deaths, p.assists, p.score, modsToBits(state.mods), EFFECTS.reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0), Math.ceil(p.down), pct(p.helped), ...(m.hunt ? packShape(p) : []),
+    p.reloading > 0 ? pct(1 - p.reloading / def.reload) : -1, p.throwing > 0 ? pct(1 - p.throwing / THROW) : -1, p.kills, p.deaths, p.assists, p.score, modsToBits(state.mods), [...EFFECTS, ...DAZES].reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0) | (p.chill > 0.25 ? 256 : 0), Math.ceil(p.down), pct(p.helped), ...(m.hunt ? packShape(p) : []),
   ];
 }
 /** Somebody whose whereabouts the receiver mustn't know: only what the table of scores needs. */
@@ -311,7 +314,9 @@ export function applyPlayer(m: Match, p: Player, a: PlayerRow, b: PlayerRow, k: 
   const bits = near[16] as number;
   if (p.weapons.length !== 1 || p.weapons[0]!.id !== id || modsToBits(p.weapons[0]!.mods) !== bits) p.weapons = [{ id, mag: 1, reserve: 0, mods: bitsToMods(bits) }];
   const def = weaponWith(id, p.weapons[0]!.mods);
-  EFFECTS.forEach((e, i) => (p[e] = (near[17] as number) & (1 << i) ? 0.1 : 0));
+  [...EFFECTS, ...DAZES].forEach((e, i) => (p[e] = (near[17] as number) & (1 << i) ? 0.1 : 0));
+  p.chill = (near[17] as number) & 256 ? 0.5 : 0;
+  if (!p.ride) p.size = p.shrunk > 0 ? SHRUNK.size : 1;
   p.down = near[18] as number;
   p.helped = (near[19] as number) / 100;
   p.current = 0;

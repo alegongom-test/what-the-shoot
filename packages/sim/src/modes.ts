@@ -1,13 +1,14 @@
 import type { Team } from '@wts/maps';
 import type { Match, Player } from './match';
 import { REWARDS, type RewardCounts, type RewardKind, type StreakCounts } from './streaks';
-import { LADDER } from './weapons';
+import { CRAZY_LADDER } from './crazy';
+import { LADDER, weaponById } from './weapons';
 
 /**
  * Game modes. A mode is data plus a few hooks the match calls; adding one means adding an entry
  * here. Hooks change scores through the match, which handles everything else.
  */
-export type ModeId = 'ffa' | 'tdm' | 'gungame' | 'zone' | 'practice' | 'horde' | 'bosses' | 'props';
+export type ModeId = 'ffa' | 'tdm' | 'gungame' | 'madgame' | 'zone' | 'practice' | 'horde' | 'bosses' | 'props';
 
 export interface ModeDef {
   id: ModeId;
@@ -33,6 +34,8 @@ export interface ModeDef {
   timeLimit: number;
   /** Everybody uses their own loadout, the mode hands out the weapons, or they're bought. */
   loadout: 'free' | 'ladder' | 'shop';
+  /** Which ones the mode hands out, in order. */
+  ladder?: readonly string[];
   pickups: boolean;
   /** Magazines never run dry of reserve ammo. */
   infiniteAmmo?: boolean;
@@ -41,6 +44,15 @@ export interface ModeDef {
 }
 
 const ZONE_ROTATION = 60;
+
+/** A kill with the weapon of the moment gives the next one. A stray grenade or an earlier rocket don't count. */
+const climb = (ladder: readonly string[]): ModeDef['onKill'] => (m, k, v, weapon) => {
+  const now = k && ladder[k.score];
+  if (k && now && k !== v && (weapon === now || weaponById(now).crazy?.counts?.includes(weapon))) {
+    k.score++;
+    if (k.score < ladder.length) m.give(k, [ladder[k.score]!]);
+  } else if (k === v && v.score > 0) v.score--;
+};
 
 export const MODES: ModeDef[] = [
   {
@@ -76,6 +88,7 @@ export const MODES: ModeDef[] = [
   {
     id: 'gungame',
     name: 'Carrera de armas',
+    short: 'Clásica',
     description: `Cada baja te da el arma siguiente. Consigue una baja con las ${LADDER.length} para ganar.`,
     teams: false,
     scoreLimit: LADDER.length,
@@ -83,13 +96,23 @@ export const MODES: ModeDef[] = [
     loadout: 'ladder',
     pickups: false,
     infiniteAmmo: true,
-    onKill: (m, k, v, weapon) => {
-      // Only kills with the current weapon count (not a stray grenade or an earlier rocket).
-      if (k && k !== v && weapon === LADDER[k.score]) {
-        k.score++;
-        if (k.score < LADDER.length) m.give(k, [LADDER[k.score]!]);
-      } else if (k === v && v.score > 0) v.score--;
-    },
+    ladder: LADDER,
+    onKill: climb(LADDER),
+  },
+  {
+    id: 'madgame',
+    name: 'Carrera loca',
+    short: 'Armas locas',
+    of: 'gungame',
+    description: `La carrera de armas, pero con las ${CRAZY_LADDER.length} armas locas: congela, haz bailar, pesca, encoge y tira pianos. Gana quien consiga una baja con cada una.`,
+    teams: false,
+    scoreLimit: CRAZY_LADDER.length,
+    timeLimit: 600,
+    loadout: 'ladder',
+    pickups: false,
+    infiniteAmmo: true,
+    ladder: CRAZY_LADDER,
+    onKill: climb(CRAZY_LADDER),
   },
   {
     id: 'zone',

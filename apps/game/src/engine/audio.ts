@@ -205,6 +205,23 @@ export class Sound {
         this.tone(out, { type: 'triangle', from: 1960, to: 490, time: 0.3, gain: 0.3, delay: 0.05 });
         this.hiss(out, { type: 'bandpass', from: 600, to: 3600, q: 3, time: 0.25, gain: 0.5 });
         break;
+      case 'piano':
+        // A run down the keyboard.
+        [1319, 1175, 988, 880].forEach((f, i) => this.key(out, f * (v > 1 ? 1.122 : 1), 0.4, i * 0.055));
+        break;
+      case 'hook':
+        this.hiss(out, { type: 'bandpass', from: 900, to: 3600, q: 2, time: 0.2, gain: 1.1, attack: 0.04 });
+        for (let i = 0; i < 6; i++) this.tone(out, { type: 'square', from: 1500 * v, time: 0.014, gain: 0.16, delay: 0.16 + i * 0.03 });
+        break;
+      case 'disc':
+        for (const delay of [0, 0.1, 0.2]) this.hiss(out, { type: 'bandpass', from: 500 * v, to: 1300, q: 1.6, time: 0.1, gain: 1.3, attack: 0.04, delay });
+        this.tone(out, { type: 'triangle', from: 210, to: 90, time: 0.12, gain: 0.6 });
+        break;
+      case 'swap':
+        this.tone(out, { type: 'triangle', from: 330 * v, to: 990, time: 0.2, gain: 0.5 });
+        this.tone(out, { type: 'triangle', from: 990 * v, to: 330, time: 0.2, gain: 0.5 });
+        this.hiss(out, { type: 'highpass', from: 3000, time: 0.08, gain: 0.5 });
+        break;
       case 'swarm':
         this.hiss(out, { from: 1500, to: 300, time: 0.2, gain: 1 });
         this.tone(out, { from: 520 * v, to: 2300, time: 0.42, gain: 0.35 });
@@ -218,6 +235,19 @@ export class Sound {
     const notes = [[330], [660, 880], [660, 880, 1109], [784, 988, 1175, 1568, 1175, 1568, 1976]][roll] ?? [];
     notes.forEach((f, i) => this.tone(out, { type: roll ? 'square' : 'triangle', from: f, time: roll === 3 ? 0.2 : 0.11, gain: 0.25, delay: 0.12 + i * 0.08 }));
     if (roll === 3) for (let i = 0; i < 16; i++) this.tone(out, { from: 2400 + Math.random() * 1500, time: 0.06, gain: 0.2, delay: 0.5 + i * 0.055 });
+  }
+  /** A string of a piano. */
+  private key(out: AudioNode, f: number, gain: number, delay = 0, time = 0.5) {
+    [1, 2.003, 3.01].forEach((k, i) => this.tone(out, { type: i ? 'sine' : 'triangle', from: f * k, time: time / (1 + i), gain: gain / (1 + i * 1.6), delay }));
+  }
+  /** All of them at once, against the floor. */
+  piano(at: Vec3, muffled: boolean) {
+    const out = this.out({ at, gain: 0.8, muffled }, 45, 2.4);
+    if (!out) return;
+    this.hiss(out, { from: 1500, to: 120, time: 0.4, gain: 1.6 });
+    this.tone(out, { from: 90, to: 32, time: 0.5, gain: 1.2 });
+    for (const f of [65, 98, 104, 165, 233, 247, 370, 392, 622, 932]) this.key(out, f * (0.98 + Math.random() * 0.04), 0.22, Math.random() * 0.05, 1.6);
+    for (let i = 0; i < 5; i++) this.key(out, 500 + Math.random() * 1500, 0.1, 0.25 + Math.random() * 0.5, 0.5);
   }
   private squawk(out: AudioNode, delay = 0, high = 1) {
     for (const [i, f] of [620, 900, 760].entries()) {
@@ -236,7 +266,10 @@ export class Sound {
     if (kind === 'mine' || (on && kind === 'flame' && Math.random() < 0.6) || (on && kind === 'acid' && Math.random() < 0.8)) return;
     const out = this.out({ at, gain: kind === 'flame' || kind === 'acid' ? 0.12 : 0.5 }, 24, 0.6);
     if (!out) return;
-    if (kind === 'hole') {
+    if (kind === 'piano') {
+      // The whistle of whatever falls from far up.
+      if (!on) this.tone(out, { from: 2100, to: 420, time: 0.55, gain: 0.45 });
+    } else if (kind === 'hole') {
       this.tone(out, { type: 'sawtooth', from: on ? 48 : 300, to: 42, time: 0.42, gain: 0.5 });
       this.hiss(out, { type: 'bandpass', from: 260, to: 900, q: 2, time: 0.36, gain: 0.7, attack: 0.1 });
     } else if (kind === 'portal') {

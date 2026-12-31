@@ -22,6 +22,8 @@ export interface ProjectileSpec {
   flash?: boolean;
   /** Where it lands, something begins instead (see havoc.ts). */
   land?: 'hole' | 'hen' | 'disco' | 'swarm';
+  /** Goes through people, and this many seconds later turns round and comes back to whoever threw it. */
+  back?: number;
   /** Doesn't hurt whoever fired it. */
   safe?: boolean;
 }
@@ -74,7 +76,7 @@ export interface WeaponDef {
   steady?: number;
   /** One of the crazy ones, and what it does. */
   crazy?: CrazyDef;
-  /** Position in the gun game ladder (absent: not in it). */
+  /** Position in the ladder of its gun game (absent: not in it). */
   ladder?: number;
 }
 
@@ -287,7 +289,7 @@ export const isWeapon = (id: string | undefined): id is string => !!id && BY_ID.
 export const isUsual = (id: string | undefined): id is string => isWeapon(id) && !weaponById(id).crazy && !weaponById(id).vehicle;
 
 /** Gun game order: a kill with each one wins. */
-export const LADDER = WEAPONS.filter((w) => w.ladder !== undefined)
+export const LADDER: readonly string[] = WEAPONS.filter((w) => w.ladder !== undefined)
   .sort((a, b) => a.ladder! - b.ladder!)
   .map((w) => w.id);
 

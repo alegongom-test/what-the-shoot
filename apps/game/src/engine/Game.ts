@@ -5,7 +5,7 @@ import {
   autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, flowWater, GateView, HordeView, isTouch, Lighting, MapView, Pickups, PRESETS, QUALITY, REACH, roomFor, Sight, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality, type Rider,
 } from '@wts/render';
 import {
-  aimedThing, AID, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeAt, eyeOf, forwardOf, giftById, RIDES, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, unseen, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, sayable, STREAK_LEVELS, type Phrase, type PhraseId, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally, WADE, applyRoll,
+  aimedThing, AID, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, CRAZY_LADDER, foeById, fullHealth, eyeAt, eyeOf, forwardOf, giftById, RIDES, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, unseen, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, sayable, STREAK_LEVELS, type Phrase, type PhraseId, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally, WADE, applyRoll,
 } from '@wts/sim';
 import { ACESFilmicToneMapping, Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { reactive } from 'vue';
@@ -157,6 +157,8 @@ const newHud = () => ({
   says: [] as Said[],
   /** Effects on the own player. */
   ills: [] as string[],
+  /** 0…1: how much frost there is on the edges; 1: frozen. */
+  ice: 0,
   /** 0…1: how blind a flashbang has left the player. */
   blind: 0,
   reloading: false,
@@ -494,7 +496,7 @@ export class Game {
     // One of each of the undead: from then on, more of them cost next to nothing.
     const horde = this.match.horde ? FOES.flatMap((f) => [0, 1, 2].slice(0, f.id === 'walker' ? 3 : f.id === 'runner' ? 2 : 1).map((n) => new Undead(f.id, n))) : [];
     for (const u of horde) this.scene.add(u.object);
-    if (this.match.horde) undo.push(this.crazy.rehearse());
+    if (this.match.horde || this.mad) undo.push(this.crazy.rehearse());
     horde[0]?.mad({ frozen: true, cold: false, dance: false, float: false });
     horde[1]?.mad({ frozen: false, cold: true, dance: false, float: false });
     for (const a of this.actors) {
@@ -513,6 +515,11 @@ export class Game {
     for (const u of horde) u.dispose();
     for (const a of this.actors) a.body.setGhost(false);
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Whether the mode hands out the crazy weapons. */
+  private get mad() {
+    return this.match.mode.ladder === CRAZY_LADDER;
   }
 
   /** The weapon a character has in its hands. */
@@ -1060,7 +1067,8 @@ export class Game {
             sound.splat(e.at, this.muffled(e.at));
             break;
           }
-          if (e.weapon === 'rock') effects.quake(e.at, 2);
+          if (e.weapon === 'pianista') this.crazy.crash(e.at);
+          else if (e.weapon === 'rock') effects.quake(e.at, 2);
           else if (e.weapon === 'burst') effects.splat(e.at, BURST.radius, '#d76bb0');
           else if (e.weapon === 'confetti') {
             this.crazy.confetti(e.at);
@@ -1073,7 +1081,8 @@ export class Game {
           } else if (e.weapon === 'discoteca') this.crazy.confetti(e.at, 9);
           else if (e.weapon === 'traca') this.crazy.confetti(e.at, 14);
           else if (e.weapon === 'petardo') this.crazy.confetti(e.at, 4);
-          sound.explosion(e.at, this.muffled(e.at));
+          if (e.weapon === 'pianista') sound.piano(e.at, this.muffled(e.at));
+          else sound.explosion(e.at, this.muffled(e.at));
           if (e.weapon === 'burst') sound.splat(e.at, false);
           const d = this.camera.position.distanceTo(tmp.set(e.at.x, e.at.y, e.at.z));
           this.shake = Math.min(1, this.shake + Math.max(0, 1 - d / 16) * 0.9);
@@ -1119,7 +1128,7 @@ export class Game {
             const by = this.actor(e.player);
             if (by) this.crazy.confetti(chestAt(by.p), 26);
           }
-          if (own && e.roll) this.notice(['', '¡Doble!', '¡Triple, y a bailar!', '¡PREMIO GORDO!'][e.roll]!, e.roll === 3 ? '+300 puntos, y no queda nadie en pie' : '', e.roll === 3 ? 2600 : 900);
+          if (own && e.roll) this.notice(['', '¡Doble!', '¡Triple, y a bailar!', '¡PREMIO GORDO!'][e.roll]!, e.roll === 3 ? (this.match.horde ? '+300 puntos, y no queda nadie en pie' : 'No queda nadie en pie') : '', e.roll === 3 ? 2600 : 900);
           break;
         }
         case 'stomp':
@@ -1323,6 +1332,13 @@ export class Game {
           sound.warp(e.player === me.id ? undefined : e.at);
           this.crazy.warp(e.at);
           break;
+        case 'trade': {
+          const own = e.player === me.id || e.victim === me.id;
+          sound.warp(own ? undefined : e.to);
+          this.crazy.trade(e.from, e.to);
+          if (e.victim === me.id) this.notice('¡Cambiazo!', `Te lo ha hecho ${this.match.player(e.player)?.name ?? 'alguien'}`);
+          break;
+        }
         case 'fizzle':
           if (e.player !== me.id) break;
           sound.dry();
@@ -1557,7 +1573,10 @@ export class Game {
       if (this.disguises) {
         body.setFaint(!!match.hunt && isProp(p) && !p.form);
         if (this.disguise(a, k, step)) continue;
-      } else if (a !== this.mine && !foe) body.setCloak(p.alive && unseen(p) ? (match.enemies(me, p) ? 'foe' : 'mate') : null, confused);
+      } else if (a !== this.mine && !foe) {
+        body.setDaze({ frozen: p.alive && p.frozen > 0, cold: p.alive && p.chill > 0.25, dance: p.alive && p.dance > 0, float: p.alive && p.float > 0 }, p.ride ? 1 : p.size, step);
+        body.setCloak(p.alive && unseen(p) ? (match.enemies(me, p) ? 'foe' : 'mate') : null, confused);
+      }
       if (a !== this.mine) {
         body.setGhost(p.alive && me.alive && (me.pulse > 0 || (match.horde?.boosts.sight ?? 0) > 0) && match.enemies(me, p));
         if (puff && p.alive) for (const k of ['burn', 'poison', 'slow'] as const) if (p[k] > 0) this.effects.ailing(chestAt(p), k);
@@ -1788,6 +1807,9 @@ export class Game {
 
   /** How much closer to the ground the eyes are after falling. */
   private low = 0;
+  /** How tall it feels, and how much it sways. */
+  private tiny = 1;
+  private sway = 0;
   private placeCamera(dt: number, k: number) {
     const { me, camera, match } = this;
     const { film } = this.opts;
@@ -1823,11 +1845,15 @@ export class Game {
       this.bob += dt * (3.2 + speed * 1.35) * Math.min(1, speed);
       const b = settings.headBob * Math.min(1, speed / 5) * (1 - me.ads * 0.8);
       this.low += ((me.down > 0 ? 0.5 : 0) - this.low) * (1 - Math.exp(-dt * 6));
-      const eye = eyeOf({ crouch: prev.crouch + (me.crouch - prev.crouch) * k }) - this.low;
+      this.tiny += (me.size - this.tiny) * (1 - Math.exp(-dt * 9));
+      const eye = eyeOf({ crouch: prev.crouch + (me.crouch - prev.crouch) * k, size: this.tiny }) - this.low;
+      // On the dance floor, or with no weight, the world sways.
+      this.sway += ((me.frozen > 0 ? 0 : me.dance > 0 ? 1 : me.float > 0 ? 0.6 : 0) * settings.headBob - this.sway) * (1 - Math.exp(-dt * 6));
+      const roll = Math.sin(this.clock * (me.dance > 0 ? 7.5 : 2)) * 0.09 * this.sway;
       const n = this.clock * 37;
       const sh = this.shake * this.shake * 0.05;
       camera.position.set(x + Math.cos(this.look.yaw) * Math.sin(this.bob) * 0.018 * b, this.step.y + eye - Math.abs(Math.cos(this.bob)) * 0.03 * b, z - Math.sin(this.look.yaw) * Math.sin(this.bob) * 0.018 * b);
-      camera.rotation.set(this.look.pitch + Math.sin(n) * sh, this.look.yaw + Math.sin(n * 1.3 + 1) * sh, Math.sin(n * 0.9 + 2) * sh * 0.8, 'YXZ');
+      camera.rotation.set(this.look.pitch + Math.sin(n) * sh, this.look.yaw + Math.sin(n * 1.3 + 1) * sh, Math.sin(n * 0.9 + 2) * sh * 0.8 + roll, 'YXZ');
       if (!(match.hunt && isProp(me))) fov += (this.zoomed() - fov) * me.ads;
       this.rush += (+me.sprinting - this.rush) * (1 - Math.exp(-dt * 8));
       fov += this.rush * 4;
@@ -1904,6 +1930,11 @@ export class Game {
     if (key !== this.weaponsKey) {
       this.weaponsKey = key;
       hud.weapons = me.weapons.map((w, i) => ({ id: w.id, name: weaponById(w.id).name, active: i === me.current }));
+      // Nobody knows them by heart: each one says what it does.
+      if (this.mad && me.alive && !match.calm && def.id !== this.given) {
+        this.given = def.id;
+        this.notice(def.name, def.description, 4200);
+      }
     }
     const px = this.canvas.clientHeight / 2 / Math.tan((camera.fov * Math.PI) / 360);
     hud.spread = Math.round(Math.max(3, Math.tan(match.spreadOf(me)) * px));
@@ -1932,6 +1963,7 @@ export class Game {
     this.mark();
   }
   private weaponsKey = '';
+  private given = '';
   private bankKey = '';
   private boostKey = '';
 
@@ -2067,7 +2099,8 @@ export class Game {
       const friend = !!w && (w.owner === me.id || (!!w.team && (k === 'chaos' ? w.team !== me.team : w.team === me.team)));
       if (w) add(k, w.left, !friend);
     }
-    const ills = me.alive ? (['burn', 'poison', 'slow'] as const).filter((k) => me[k] > 0).map((k) => ({ burn: 'Ardiendo', poison: 'Envenenado', slow: 'Aturdido' })[k]) : [];
+    const ills = me.alive ? (['burn', 'poison', 'slow', 'frozen', 'dance', 'float', 'shrunk'] as const).filter((k) => me[k] > 0).map((k) => ({ burn: 'Ardiendo', poison: 'Envenenado', slow: 'Aturdido', frozen: 'Congelado', dance: 'Bailando', float: 'Sin peso', shrunk: 'Encogido' })[k]) : [];
+    hud.ice = !me.alive ? 0 : me.frozen > 0 ? 1 : Math.round(me.chill * 5) / 10;
     const key = JSON.stringify([list, ills]);
     if (key !== this.boostKey) {
       this.boostKey = key;

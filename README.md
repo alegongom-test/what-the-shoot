@@ -71,7 +71,7 @@ El modo **No muertos** es para entre 1 y 10 personas, en línea o sin conexión,
 - Antes de empezar se puede ver un anuncio y elegir una de tres armas normales al azar ([docs/anuncios.md](docs/anuncios.md)).
 - Se empieza con una pistola y 500 puntos. El daño, las bajas, las reanimaciones y las rondas superadas dan más.
 - Los puntos se gastan en la tienda (B, o su botón en móvil): armas, accesorios, munición, chaleco, granadas, mejoras para uno mismo, barricadas y torretas. Se puede abrir en cualquier momento, pero la partida no se detiene.
-- Solo aquí hay doce **armas locas** (lanzallamas, agujero negro, gallinas que explotan…), con sus propios accesorios. Cuestan 5000 puntos, o 1500 en el baúl que aparece algunas rondas. La Traca, 25.000 y solo en la tienda.
+- Se venden dieciséis **armas locas** (lanzallamas, agujero negro, gallinas que explotan, pianos que caen…), con sus propios accesorios. Cuestan 5000 puntos, o 1500 en el baúl que aparece algunas rondas. La Traca, 25.000 y solo en la tienda.
 - Desde la ronda 3 puede llegar una **caja de refuerzos** por 2000 puntos: un dron o un minitanque para conducir, o dos ayudantes.
 - En la Base Lunar, el Castillo y La Plaza, partes del mapa empiezan **cerradas** y se abren pagando. Tras la puerta más cara, la caja de refuerzos está fija y se elige qué trae. Entre rondas se puede pedir a un bot que abra la más cercana.
 - A veces un no muerto deja un potenciador para todo el grupo: baja instantánea, munición infinita, ver a través de las paredes…
@@ -115,6 +115,16 @@ En No muertos, quien se queda fuera hasta la ronda siguiente ve a los que siguen
 ## Mensajes rápidos
 
 Hay diez mensajes fijos, en todos los modos, y uno más en los mapas con puertas de pago: «Abrid esa puerta». Los de equipo solo los lee tu equipo; «¡Bien jugado!» y las dos burlas, todos. Si no hay equipos, todo lo leen todos. Los bots también los usan. En Objetos, a quien busca le llegan sin nombre los de quien se esconde. Se pueden quitar en Ajustes. La lista está en `packages/sim/src/chat.ts`.
+
+## Carrera loca
+
+Es la variante **Armas locas** de la carrera de armas: todos contra todos, y cada baja da la siguiente de las dieciséis armas locas. Gana quien consiga una con cada una. La última es la Pulgarcito, que encoge: hay que rematar a alguien encogido, o pisarlo.
+
+- Sus efectos también valen contra personas: congelan, hacen bailar, dejan flotando, encogen, lanzan por los aires o cambian de sitio. Duran menos que contra los no muertos.
+- La baja cuenta para el arma aunque llegue por el fuego, la caída, el golpe contra una pared o el pisotón que ha provocado.
+- Al recibir cada arma se lee qué hace.
+
+El orden sale de `ladder`, en `packages/sim/src/crazy.ts`. Qué hace cada arma: [docs/no-muertos.md](docs/no-muertos.md#armas-locas).
 
 ## Equipo
 

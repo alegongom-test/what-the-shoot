@@ -581,3 +581,62 @@ describe('coming back online', () => {
     expect(b.online!.me.health).toBe(50);
   });
 });
+
+describe('la carrera loca en línea', () => {
+  const duel = () => {
+    const w = net(0.08, 0.02);
+    w.clock();
+    const [a, b] = [w.browser('Ana'), w.browser('Bea')];
+    a.send({ t: 'create', setup: { ...setup, mode: 'madgame', min: 2, bots: 0 } });
+    w.run(0.3);
+    b.send({ t: 'join', code: codeOf(a) });
+    w.run(0.4);
+    for (const x of [a, b]) x.send({ t: 'ready', loadout });
+    w.go();
+    w.run(1);
+    const { match } = w.lobby.rooms.get(codeOf(a))!;
+    const [pa, pb] = [match.player(a.id)!, match.player(b.id)!];
+    for (const p of [pa, pb]) p.protectedFor = 0;
+    /** Largest correction of whoever suffers it, metres. */
+    const worst = (s: number) => {
+      b.jumps.length = 0;
+      w.run(s);
+      return Math.max(...b.jumps);
+    };
+    return { w, a, b, pa, pb, match, worst };
+  };
+
+  it('lo que le pasa a cada uno lo ven los dos, y no da tirones', () => {
+    const { b, a, pb, w, worst } = duel();
+    b.input = { ...idleInput(), forward: 1, right: 0.3, yaw: 0.8 };
+    w.run(0.5);
+    for (const [k, time] of [['frozen', 1], ['dance', 1], ['shrunk', 1], ['float', 1.6]] as const) {
+      Object.assign(pb, { [k]: time, tossed: k === 'float' ? 3 : 0 });
+      const first = worst(0.5);
+      expect([k, b.online!.me[k] > 0, a.online!.match.player(b.id)![k] > 0]).toEqual([k, true, true]);
+      if (k === 'shrunk') expect([b.online!.me.size, a.online!.match.player(b.id)!.size]).toEqual([pb.size, pb.size]);
+      // Once it's known, both sides play the same: until it ends, and after.
+      expect([k, first < 1.6, worst(2.2) < 0.06]).toEqual([k, true, true]);
+      expect([k, b.online!.me[k], a.online!.match.player(b.id)![k]]).toEqual([k, 0, 0]);
+      expect(b.online!.me.size).toBe(1);
+    }
+  });
+
+  it('el Cambiazo llega a los dos en el acto', () => {
+    const { a, b, pa, pb, match, w } = duel();
+    const { nav } = match.prepared;
+    const at = nav.mainNodes.map((i) => nav.nodes[i]!).find((n) => [1, 2, 3, 4, 5, 6].every((k) => nav.straight(n, { x: n.x + k, y: n.y, z: n.z })))!;
+    Object.assign(pa, { ...at, weapons: [match.fresh(pa, 'cambiazo')], swapping: 0 });
+    Object.assign(pb, { x: at.x + 5, y: at.y, z: at.z, health: 1e4 });
+    a.input = { ...idleInput(), yaw: -Math.PI / 2, pitch: -0.08 };
+    w.run(0.6);
+    a.input = { ...a.input, fire: true };
+    w.run(0.1);
+    a.input = { ...a.input, fire: false };
+    w.run(0.5);
+    expect(pa.x).toBeGreaterThan(at.x + 4);
+    for (const x of [a, b]) expect(x.events.filter((e) => e.type === 'trade')).toHaveLength(1);
+    expect(Math.hypot(a.online!.me.x - pa.x, a.online!.me.z - pa.z)).toBeLessThan(0.05);
+    expect(Math.hypot(b.online!.me.x - pb.x, b.online!.me.z - pb.z)).toBeLessThan(0.3);
+  });
+});
