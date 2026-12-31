@@ -30,6 +30,8 @@ export class Controls {
   talkPick = false;
   /** Shows or hides the list of players. */
   roster = false;
+  /** Asks a bot to open the closest door. */
+  gate = false;
   /** Pending turn of the view, in radians at sensitivity 1. */
   private turn = { x: 0, y: 0 };
 
@@ -189,6 +191,7 @@ export function apply(c: Controls, keys: Bindings, held: ReadonlySet<string>, ch
   if (changed === 'shop') c.shop = true;
   if (changed === 'chat') c.talk = true;
   if (changed === 'roster') c.roster = true;
+  if (changed === 'gate') c.gate = true;
   if (changed === 'next') c.cycle = 1;
   if (changed === 'prev') c.cycle = -1;
 }

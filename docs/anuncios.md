@@ -2,7 +2,7 @@
 
 ## Qué hay hecho
 
-En No muertos, antes de empezar, se puede ver un anuncio y elegir una de tres armas normales al azar. Verlo es voluntario y se puede repetir para sacar otras tres. Hasta que empieza la partida se puede cambiar de idea.
+En No muertos, antes de empezar, se puede ver un anuncio y elegir una de tres armas normales al azar. Verlo es voluntario y se puede repetir para sacar otras tres. Hasta que empieza la partida se puede cambiar de idea. Si quien creó la partida cambia el mapa o el modo antes de que se use, se conservan las tres armas y la elegida; si alguna ya no está permitida, salen otras tres sin ver otro anuncio.
 
 Al compilar, `VITE_WTS_ADS` dice de dónde salen:
 

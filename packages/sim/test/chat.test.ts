@@ -1,6 +1,6 @@
 import { BUILTIN_MAPS } from '@wts/maps';
 import { describe, expect, it } from 'vitest';
-import { BOT_PACE, heard, Match, Pace, PHRASES, prepareMap, TICK, type GameEvent, type ModeId } from '../src';
+import { BOT_PACE, heard, Match, Pace, PHRASES, prepareMap, sayable, TICK, type GameEvent, type ModeId } from '../src';
 
 const loadout = { primary: 'rifle', secondary: 'pistol' };
 const match = (mode: ModeId, o = {}) => new Match(prepareMap(BUILTIN_MAPS.find((m) => m.id === 'office')!.build()), { mode, seed: 3, ...o });
@@ -8,9 +8,16 @@ type Say = Extract<GameEvent, { type: 'say' }>;
 const says = (list: GameEvent[]) => list.filter((e): e is Say => e.type === 'say');
 
 describe('mensajes rápidos', () => {
-  it('son diez, sin repetir, y dos son burlas para todos', () => {
-    expect(PHRASES).toHaveLength(10);
-    expect(new Set(PHRASES.map((p) => p.text)).size).toBe(10);
+  it('son diez, sin repetir, y dos son burlas para todos; donde hay puertas, una más', () => {
+    const m = match('ffa');
+    expect(sayable(m)).toHaveLength(10);
+    expect(new Set(PHRASES.map((p) => p.text)).size).toBe(PHRASES.length);
+    const doors = new Match(prepareMap(BUILTIN_MAPS.find((x) => x.id === 'lunar')!.build()), { mode: 'horde' });
+    expect(sayable(doors).map((p) => p.id).slice(10)).toEqual(['gate']);
+    // What only bots answer can't be said by anybody else.
+    const a = doors.add({ id: 'a', name: 'Ana', loadout });
+    expect(doors.chat.say(a, 'gate-yes')).toBe(false);
+    expect(m.chat.say(m.add({ id: 'b', name: 'Eva', loadout }), 'gate')).toBe(false);
     const taunts = PHRASES.filter((p) => 'taunt' in p);
     expect(taunts).toHaveLength(2);
     expect(taunts.every((p) => p.all)).toBe(true);

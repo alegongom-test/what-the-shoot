@@ -37,6 +37,23 @@ describe('second batch of rewards', () => {
     expect(new Set(STREAKS.map((s) => s.id)).size).toBe(19);
     expect(bitsToPowers(0)).toEqual([]);
   });
+  it('each mode asks for its own kills in a row, and starts over after the last one', () => {
+    const runs = (mode: ModeId, rewards?: readonly [number, number, number]) => {
+      const m = new Match(prepareMap(BUILTIN_MAPS.find((x) => x.id === 'office')!.build()), { mode, rewards });
+      const p = m.add({ id: 'p', name: 'P', loadout });
+      m.drain();
+      const out: number[] = [];
+      for (let n = 1; n <= 60; n++) {
+        (m as unknown as { reward(p: unknown): void }).reward(p);
+        if (m.drain().some((e) => e.type === 'earned')) out.push(n);
+      }
+      return out;
+    };
+    expect(runs('horde')).toEqual([15, 25, 40, 55]);
+    expect(runs('bosses').slice(0, 4)).toEqual([3, 5, 8, 11]);
+    expect(runs('ffa').slice(0, 4)).toEqual([3, 5, 8, 11]);
+    expect(runs('horde', [10, 20, 50])).toEqual([10, 20, 50, 60]);
+  });
   it("owl's eyes are for the whole team, and only for oneself without teams", () => {
     for (const mode of ['tdm', 'ffa'] as const) {
       const { m, p, list, run, use, place } = game(mode, 3);

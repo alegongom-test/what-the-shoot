@@ -1,6 +1,13 @@
-/** Rewards for kills in a row: one chosen for each level, kept until it's used. */
+/** Rewards for kills in a row: one chosen for each level, kept until it's used. The number only names the level: the kills it takes are in REWARDS. */
 export const STREAK_LEVELS = [3, 5, 8] as const;
 export type StreakLevel = (typeof STREAK_LEVELS)[number];
+
+/** Kills in a row for each level, lowest first. */
+export type StreakCounts = readonly [number, number, number];
+/** They depend on how easy kills are. A server may have its own (see server.config.json). */
+export const REWARDS = { normal: [3, 5, 8], horde: [15, 25, 40], bosses: [3, 5, 8] } as const satisfies Record<string, StreakCounts>;
+export type RewardKind = keyof typeof REWARDS;
+export type RewardCounts = Partial<Record<RewardKind, StreakCounts>>;
 
 export interface StreakDef {
   id: string;
@@ -60,4 +67,5 @@ export const TORNADO = { radius: 2.5, speed: 4.4, damage: 8 };
 
 /** Effects that wear off. Damage per second, and how much speed is left while slowed down. */
 export const STATUS = { burn: 9, poison: 6, slow: 0.55 };
+export const DECOYS = 3;
 export const DRONE = { health: 60, speed: 5, height: 1.7, range: 17, every: 0.3, damage: 9, radius: 0.28 };

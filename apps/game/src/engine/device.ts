@@ -33,7 +33,7 @@ export function leavePad() {
 }
 
 /** Actions that share a button on the pad, or have another name there. */
-const SHARED: Partial<Record<Action, PadAction>> = { use: 'reload', shop: 'weapon3', chat: 'scoreboard', roster: 'scoreboard' };
+const SHARED: Partial<Record<Action, PadAction>> = { use: 'reload', shop: 'weapon3', chat: 'scoreboard', roster: 'scoreboard', gate: 'scoreboard' };
 export function padHint(a: PadAction): string {
   const { keys, names } = settings.pad;
   return padName(keys[a], names === 'auto' ? device.brand : names, device.standard);

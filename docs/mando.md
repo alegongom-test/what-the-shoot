@@ -25,6 +25,7 @@ Los navegadores leen mandos con la Gamepad API. Los de Xbox y PlayStation (DualS
 | Marcador, pausa | Vista (mantener), Menú | Create (mantener), Options |
 | Mensajes rápidos | Vista (tocar) | Create (tocar) |
 | Lista de jugadores | La última de los mensajes rápidos | Igual |
+| Pedir a un bot que abra una puerta | «Abrid esa puerta», en los mensajes rápidos | Igual |
 | Fuera de la ronda: otro jugador, ver lo que ve | RT, A | R2, ✕ |
 
 ## Cómo funciona (hecho)

@@ -37,7 +37,7 @@ export class OnlineMatch {
     private send: (inputs: number[][]) => void,
   ) {
     this.prepared = prepareMap(start.map);
-    this.match = new Match(this.prepared, { mode: start.setup.mode, seed: start.seed, replica: true, locked: start.locked, rules: start.setup.rules, calm: start.waiting });
+    this.match = new Match(this.prepared, { mode: start.setup.mode, seed: start.seed, replica: true, locked: start.locked, rewards: start.rewards, rules: start.setup.rules, calm: start.waiting });
     this.me = this.match.add({ id, name, loadout: { ...DEFAULT_LOADOUT } });
     for (const p of start.players) this.join(p);
     for (const pane of start.panes) this.match.world.breakPane(pane);

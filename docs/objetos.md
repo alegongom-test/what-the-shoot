@@ -20,7 +20,7 @@ Al jugar sin conexión se elige el papel en el menú: al azar, buscar o esconder
 - Quien no elige a tiempo recibe un objeto al azar.
 - El objeto original se queda en su sitio: siempre hay dos iguales, y esa es la duda del cazador.
 - El objeto encontrado vuelve como cazador a los 5 segundos.
-- El cazador que se queda sin vida vuelve a los 10 segundos. La partida no termina ahí: con un solo cazador, acabaría a los dos minutos por disparar demasiado.
+- El cazador que se queda sin vida queda **eliminado**: no vuelve en esa partida y solo puede ver a los cazadores que quedan. Si caen todos, ganan los objetos. Si en ese momento hay un objeto recién encontrado, la partida sigue con él.
 - El primer cazador se sortea, y no se repite en la misma sala hasta que lo hayan sido todos.
 
 ### Qué se puede elegir
@@ -76,7 +76,7 @@ En móvil se usan los mismos botones de ahora, con otro icono. No hacen falta te
 
 - La escopeta cuenta el disparo entero: basta con que acierte un perdigón.
 - **El cuchillo también cuesta 5 si da a un objeto de verdad.** Sin esto, lo mejor sería acuchillarlo todo.
-- La vida no se recupera sola. Se recuperan 35 por cada objeto encontrado, y con los botiquines del mapa.
+- La vida no se recupera sola. Se recuperan 35 por cada objeto encontrado. En este modo no hay botiquines.
 - Se usan las armas elegidas en el menú, sin lanzadores, granadas ni recompensas: una explosión registraría una habitación entera.
 
 ## Para que no aburra
@@ -87,7 +87,7 @@ El riesgo de este modo es que esconderse bien consista en no tocar nada durante 
 2. **Silbar a propósito da puntos**, más cuanto más cerca esté un cazador. Premia arriesgarse, no solo esperar.
 3. **Cambiar de forma una vez** durante la caza, apuntando a otro objeto a menos de 3 m. Permite escapar al doblar una esquina.
 4. **Último objeto.** Cuando queda uno, todos lo saben, a quien se esconde le suena un latido y cada 20 segundos se indica la zona en la que está.
-5. **Los encontrados siguen jugando.** Ya venía en la idea original y es lo mejor que tiene: nadie se queda mirando y la presión crece sola.
+5. **Los encontrados siguen jugando.** Ya venía en la idea original y es lo mejor que tiene: la presión crece sola. Solo se queda mirando el cazador que agota su vida.
 
 | Puntos | |
 | --- | --- |
@@ -134,6 +134,8 @@ Victorias de los objetos en partidas solo de bots, en los 10 mapas:
 | Fácil | 8 | 21 de 30 |
 | Normal | 8 | 10 de 20 |
 | Difícil | 8 | 8 de 30 |
+
+Desde que el cazador sin vida no vuelve y no hay botiquines, en 8 mapas: 14 de 16 en fácil, 9 de 13 en normal y 5 de 15 en difícil. Ninguna terminó por quedarse sin cazadores.
 
 La misma prueba en normal con 4 y con 14 jugadores, antes del último ajuste de los bots, dio 10 y 9 de 20. En normal con 8, los objetos ganaron las dos partidas en la Torre, la Estación, el Carguero y el Campo de tiro, y ninguna en La Plaza, las dos casas y el Piso. Son dos partidas por mapa: orienta, no demuestra. Con personas puede cambiar.
 

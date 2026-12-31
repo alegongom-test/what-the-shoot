@@ -40,6 +40,8 @@ const now = ref(performance.now());
 const timer = setInterval(() => (now.value = performance.now()), 250);
 onBeforeUnmount(() => clearInterval(timer));
 const readyIds = computed(() => new Set(s.wait?.people.filter((p) => p.ready).map((p) => p.id)));
+/** One request at a time, and none once the room is already on its way back. */
+const sent = computed(() => !!s.busy || left.value === 0);
 const left = computed(() => (s.nextAt ? Math.max(0, Math.ceil((s.nextAt - now.value) / 1000)) : null));
 </script>
 
@@ -62,7 +64,7 @@ const left = computed(() => (s.nextAt ? Math.max(0, Math.ceil((s.nextAt - now.va
     <div class="row">
       <button v-if="me?.team && !s.coop && left === null" @click="link.send({ t: 'team' })">Cambiar de equipo</button>
       <button v-if="host" :aria-expanded="changing" @click="changing = !changing">Cambiar la partida</button>
-      <button v-if="host && left !== null && !changing" @click="link.next()">Volver ya</button>
+      <button v-if="host && left !== null && !changing" :disabled="sent" @click="link.next()">{{ s.busy ? 'Volviendo…' : 'Volver ya' }}</button>
     </div>
     <p v-if="s.error" class="error" role="alert">{{ s.error }}</p>
     <div v-if="host && changing" class="change">
@@ -73,7 +75,7 @@ const left = computed(() => (s.nextAt ? Math.max(0, Math.ceil((s.nextAt - now.va
       <div class="field">Personas para empezar<Choice v-model="settings.min" label="Personas para empezar" :options="PEOPLE" /></div>
       <div class="field">Si falta alguien por confirmar<Choice v-model="settings.wait" label="Si falta alguien por confirmar" :options="WAITS" /></div>
       <label class="check"><input v-model="settings.open" type="checkbox" /> Pública: sale en la lista</label>
-      <button class="primary" @click="link.next()">Preparar partida nueva para todos</button>
+      <button class="primary" :disabled="sent" @click="link.next()">{{ s.busy ? 'Preparando…' : 'Preparar partida nueva para todos' }}</button>
     </div>
   </section>
 </template>

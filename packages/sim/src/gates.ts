@@ -307,14 +307,30 @@ export class Gates {
   /** Where to stand to pay for a door, on the side that's open. */
   before(gate: number): Vec3 | null {
     for (const s of this.shutters) {
-      if (s.gate !== gate) continue;
-      for (const k of [1, -1]) {
-        const n = this.nav.nearest({ x: s.box.cx - s.box.uz * (s.box.hz + 0.6) * k, y: s.box.y0, z: s.box.cz + s.box.ux * (s.box.hz + 0.6) * k }, 0.7);
-        const at = n < 0 ? null : this.nav.nodes[n]!;
-        if (at && !this.closedAt(at) && this.near(at)?.index === gate) return at;
-      }
+      const at = s.gate === gate ? this.front(s) : null;
+      if (at) return at;
     }
     return null;
+  }
+  private front(s: Shutter): Vec3 | null {
+    for (const k of [1, -1]) {
+      const n = this.nav.nearest({ x: s.box.cx - s.box.uz * (s.box.hz + 0.6) * k, y: s.box.y0, z: s.box.cz + s.box.ux * (s.box.hz + 0.6) * k }, 0.7);
+      const at = n < 0 ? null : this.nav.nodes[n]!;
+      if (at && !this.closedAt(at) && this.near(at)?.index === s.gate) return at;
+    }
+    return null;
+  }
+  /** The closed door closest to somebody, of those one can walk to, and where to stand to pay for it. */
+  closest(p: Vec3): { gate: GateDef; at: Vec3 } | null {
+    let best: { gate: GateDef; at: Vec3 } | null = null;
+    let least = Infinity;
+    for (const s of this.shutters) {
+      const at = s.gate === null || s.open ? null : this.front(s);
+      // (Another floor is further than it looks.)
+      const d = at ? Math.hypot(at.x - p.x, at.z - p.z) + Math.abs(at.y - p.y) * 4 : Infinity;
+      if (d < least) [best, least] = [{ gate: this.list[s.gate!]!, at: at! }, d];
+    }
+    return best;
   }
 
   // ---------- for whoever makes the map ----------

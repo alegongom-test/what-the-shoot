@@ -48,19 +48,19 @@ onBeforeUnmount(() => clearInterval(timer));
       <div class="min">Personas para empezar<Choice v-model="settings.min" label="Personas para empezar" :options="PEOPLE" /></div>
       <div class="min">Si falta alguien por confirmar<Choice v-model="settings.wait" label="Si falta alguien por confirmar" :options="WAITS" /></div>
       <p class="dim">Con todos listos, empieza en 10 segundos.{{ settings.wait ? ' Quien no esté listo a tiempo puede entrar después.' : '' }} Los modificadores se cambian en el menú o desde la sala.</p>
-      <button class="primary" :disabled="s.status !== 'on'" @click="attempt(link.create())">Crear partida</button>
+      <button class="primary" :disabled="s.status !== 'on' || !!s.busy" @click="attempt(link.create())">{{ s.busy === 'create' ? 'Creando…' : 'Crear partida' }}</button>
     </section>
 
     <section>
       <h3>Entrar en una partida</h3>
       <form class="row" @submit.prevent="code.trim() && attempt(link.join(code))">
         <input v-model="code" class="code" maxlength="4" placeholder="Código" aria-label="Código de la partida" autocomplete="off" autocapitalize="characters" spellcheck="false" />
-        <button :disabled="s.status !== 'on' || code.trim().length < 4">Entrar</button>
+        <button :disabled="s.status !== 'on' || !!s.busy || code.trim().length < 4">Entrar</button>
       </form>
       <ul v-if="s.rooms.length">
         <li v-for="r in s.rooms" :key="r.code">
           <span><b>{{ r.map }}</b><small>{{ modeById(r.mode).name }} · {{ r.people }} {{ r.people === 1 ? 'persona' : 'personas' }} · {{ r.waiting ? 'esperando' : 'en juego' }}</small><small v-if="r.rules?.length" class="rules">Con modificadores: {{ r.rules.join(' · ') }}</small></span>
-          <button @click="attempt(link.join(r.code))">Entrar</button>
+          <button :disabled="!!s.busy" @click="attempt(link.join(r.code))">Entrar</button>
         </li>
       </ul>
       <p v-else-if="s.status === 'on'" class="dim">Ahora mismo no hay partidas públicas.</p>

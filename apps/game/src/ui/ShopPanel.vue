@@ -32,7 +32,7 @@ interface Item {
 const item = (id: string, name: string, about = ''): Item => ({ id, name, about, price: lab ? 0 : priceOf(id, props.game.me)!, no: noSale(props.game.match, props.game.me, id) });
 const basic = computed(() => (beat.value, EXTRAS.map((e) => item(e.id, e.name, e.description))));
 const foes = computed(() => (beat.value, [item('z:none', 'Que se vayan todos', 'Deja el mapa sin no muertos.'), ...FOES.filter((f) => f.id !== 'egg').map((f) => item(`z:${f.id}`, f.name, f.boss ? 'Jefe' : ''))]));
-const streaks = computed(() => (beat.value, STREAK_LEVELS.map((l) => ({ name: `${l} bajas seguidas`, list: STREAKS.filter((s) => s.level === l).map((s) => item(`s:${s.id}`, s.name, s.description)) }))));
+const streaks = computed(() => (beat.value, STREAK_LEVELS.map((l, i) => ({ name: `${props.game.match.rewards[i]} bajas seguidas`, list: STREAKS.filter((s) => s.level === l).map((s) => item(`s:${s.id}`, s.name, s.description)) }))));
 const boosts = computed(() => (beat.value, BOOSTS.map((b) => item(`b:${b.id}`, b.name, b.description))));
 const gifts = computed(() => (beat.value, GIFTS.map((g) => item(`a:${g.id}`, g.name, g.description))));
 /** The same three, where they're paid for. */

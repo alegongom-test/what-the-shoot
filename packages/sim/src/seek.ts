@@ -231,11 +231,6 @@ export class Seeker {
     const { me, m } = this.bot;
     const { nav } = m.prepared;
     this.place = -1;
-    const care = me.health < 55 ? m.pickups.filter((u) => u.kind === 'health' && u.backIn <= 0 && nav.reachable(u)).sort((a, b) => gap(a, me) - gap(b, me))[0] : undefined;
-    if (care) {
-      this.goal = { x: care.x, y: care.y, z: care.z };
-      return;
-    }
     // From one object to the next, those it hasn't looked at for longest first.
     const list = m.world.things.filter((t) => t.hides);
     let best = Infinity;

@@ -1,5 +1,6 @@
 import type { Team } from '@wts/maps';
 import type { Match, Player } from './match';
+import { REWARDS, type RewardCounts, type RewardKind, type StreakCounts } from './streaks';
 import { LADDER } from './weapons';
 
 /**
@@ -25,8 +26,8 @@ export interface ModeDef {
   bosses?: boolean;
   /** Some hide in the shape of an object and the rest look for them (see Hunt). */
   hide?: boolean;
-  /** Kills that count as one towards the rewards. */
-  perReward?: number;
+  /** Which kills in a row earn rewards, if not the usual ones. */
+  rewards?: RewardKind;
   /** Points to win, and match length in seconds (0: no limit). */
   scoreLimit: number;
   timeLimit: number;
@@ -134,7 +135,7 @@ export const MODES: ModeDef[] = [
     teams: false,
     coop: true,
     max: 10,
-    perReward: 5,
+    rewards: 'horde',
     scoreLimit: 0,
     timeLimit: 0,
     loadout: 'shop',
@@ -150,7 +151,7 @@ export const MODES: ModeDef[] = [
     coop: true,
     bosses: true,
     max: 10,
-    perReward: 1,
+    rewards: 'bosses',
     scoreLimit: 0,
     timeLimit: 0,
     loadout: 'shop',
@@ -184,6 +185,9 @@ export const MODES: ModeDef[] = [
     },
   },
 ];
+
+/** Kills in a row that earn each reward in a mode. `own`: what a server has set. */
+export const rewardsOf = (mode: ModeDef, own?: RewardCounts): StreakCounts => own?.[mode.rewards ?? 'normal'] ?? REWARDS[mode.rewards ?? 'normal'];
 
 export const modeById = (id: ModeId): ModeDef => MODES.find((m) => m.id === id)!;
 export const ZONE_TIME = ZONE_ROTATION;

@@ -300,6 +300,45 @@ describe('los bots', () => {
     expect(opened(true)).toBe(0);
     expect(opened(false)).toBeGreaterThan(0);
   }, 60000);
+
+  /** Somebody next to the laboratory with some bots that have these points; what's answered, and by whom. */
+  const asking = (...points: number[]) => {
+    const m = new Match(prepareMap(BUILTIN_MAPS.find((x) => x.id === 'lunar')!.build()), { mode: 'horde', seed: 4 });
+    const p = m.add({ id: 'p', name: 'P', loadout });
+    points.forEach((n, i) => (m.add({ id: `b${i}`, name: `B${i}`, bot: 'hard', loadout }).points = n));
+    m.drain();
+    Object.assign(p, m.gates!.before(LAB)!);
+    const said: string[] = [];
+    const run = (s: number, until = () => false) => {
+      for (let t = 0; t < s && !until(); t += TICK) {
+        if (m.horde!.phase === 'break') m.horde!.left = 99;
+        m.step();
+        for (const e of m.drain()) if (e.type === 'say') said.push(`${e.player} ${e.phrase}`);
+      }
+    };
+    return { m, p, said, run };
+  };
+  it('si se lo piden, uno al que le llega para toda la puerta va y abre la más cercana', () => {
+    const { m, p, said, run } = asking(100, 1300, 700);
+    expect(m.gates!.closest(p)!.gate.index).toBe(LAB);
+    expect(m.chat.say(p, 'gate')).toBe(true);
+    run(40, () => m.gates!.isOpen(LAB));
+    expect(said.slice(0, 2)).toEqual(['p gate', 'b1 gate-yes']);
+    expect(m.gates!.bits).toBe(1 << LAB);
+    expect(m.player('b1')!.points).toBe(1300 - m.gates!.list[LAB]!.price);
+  }, 60000);
+  it('entre varios no juntan: si a ninguno le llega, dicen que no, y durante la ronda, que luego', () => {
+    const { m, p, said, run } = asking(1000, 1000, 1000);
+    m.chat.say(p, 'gate');
+    run(20);
+    expect(said.filter((s) => s.includes('gate-'))).toEqual([expect.stringMatching(/gate-no$/)]);
+    expect(m.gates!.bits).toBe(0);
+    m.player('b0')!.points = 9000;
+    m.brain!.begin(1);
+    m.chat.say(p, 'gate');
+    run(3);
+    expect(said.filter((s) => s.includes('gate-')).at(-1)).toMatch(/gate-later$/);
+  }, 60000);
 });
 
 describe('el comprobador de mapas', () => {

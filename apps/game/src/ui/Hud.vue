@@ -129,6 +129,7 @@ const zoneText = computed(() => {
       <b>{{ hud.horde.points }}</b><span>puntos</span>
       <TransitionGroup name="gain"><em v-for="g in hud.gains" :key="g.id">+{{ g.n }}</em></TransitionGroup>
       <small v-if="shopKey && !hud.shop && !hud.horde.down"><kbd>{{ shopKey }}</kbd> Tienda</small>
+      <small v-if="hud.horde.asks && !hud.shop && !hud.horde.down"><kbd v-if="hint('gate')">{{ hint('gate') }}</kbd> {{ device.pad || !hint('gate') ? 'Mensajes: pedir una puerta' : 'Pedir puerta a un bot' }}</small>
       <small v-if="hud.horde.spare">Segundo aliento</small>
       <small v-if="hud.powers.length" class="powers">{{ hud.powers.map((p) => powerById(p)?.name).join(' · ') }}</small>
     </div>

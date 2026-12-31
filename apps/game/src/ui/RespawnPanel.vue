@@ -13,8 +13,10 @@ const horde = computed(() => !!hud.value.horde);
 const hunt = computed(() => hud.value.hunt);
 /** In the menus, the pad always accepts with the same button. */
 const jump = computed(() => (device.pad ? '' : hint('jump')));
-/** Out until the next round, looking at somebody. */
-const watch = computed(() => (horde.value ? hud.value.watch : null));
+/** Out for good: whoever seeks and runs out of health. */
+const lost = computed(() => !!hunt.value?.hunter);
+/** Out, until the next round or for good, looking at somebody. */
+const watch = computed(() => (horde.value || lost.value ? hud.value.watch : null));
 const touching = computed(() => props.game.touch && !device.pad);
 const fire = computed(() => hint('fire'));
 const see = computed(() => hint('jump'));
@@ -40,8 +42,8 @@ function onKey(e: KeyboardEvent) {
   if (e.type === 'keydown' && e.code === 'Escape') props.game.pause();
   else if (action === 'scoreboard') props.game.controls.scoreboard = e.type === 'keydown';
   else if (action === 'jump') {
-    // (Against the undead there's nothing to come back to, and it's for changing the view.)
-    if (e.type === 'keydown' && !e.repeat && armed.value && !horde.value) props.game.comeBack();
+    // (Whoever is out has nothing to come back to, and it's for changing the view.)
+    if (e.type === 'keydown' && !e.repeat && armed.value && !horde.value && !lost.value) props.game.comeBack();
   } else return;
   // The space bar would also press whatever has the focus.
   e.preventDefault();
@@ -70,13 +72,14 @@ onBeforeUnmount(() => {
       <p v-else><template v-if="watch.many"><b>{{ fire }}</b> otro jugador · </template><b>{{ see }}</b> {{ watch.first ? 'ver desde fuera' : 'ver lo que ve' }}</p>
     </template>
     <h2 v-else-if="horde">Nadie ha llegado a tiempo</h2>
-    <h2 v-else-if="hunt">{{ hunt.hunter ? 'Has disparado demasiado' : `Te ha encontrado ${hud.killedBy || 'alguien'}` }}</h2>
+    <h2 v-else-if="hunt">{{ lost ? 'Te has quedado sin vida' : `Te ha encontrado ${hud.killedBy || 'alguien'}` }}</h2>
     <h2 v-else>{{ hud.killedBy ? `Te ha eliminado ${hud.killedBy}` : 'Has caído' }}</h2>
     <div v-if="free" class="panel">
-      <Arsenal compact :teams="game.match.mode.teams" :hunt="!!game.match.mode.hide" :locked="game.match.locked" />
+      <Arsenal compact :teams="game.match.mode.teams" :hunt="!!game.match.mode.hide" :locked="game.match.locked" :counts="game.match.rewards" />
     </div>
     <p v-if="horde">Vuelves en la ronda siguiente{{ watch ? '' : ', con las armas que has comprado' }}.</p>
-    <p v-else-if="hunt">{{ hunt.hunter ? 'Vuelves' : 'Vuelves como cazador' }} en {{ hud.respawnIn }} s</p>
+    <p v-else-if="lost">Eliminado: no vuelves en esta partida. Si caen todos los cazadores, ganan los objetos.</p>
+    <p v-else-if="hunt">Vuelves como cazador en {{ hud.respawnIn }} s</p>
     <button v-else class="primary back" :disabled="hud.backIn > 0" @click="game.comeBack()">
       {{ hud.backIn > 0 ? `Volver al campo de batalla en ${hud.backIn}` : 'Volver al campo de batalla' }}
     </button>
