@@ -19,6 +19,7 @@ const TOOLS: { id: st.Tool; name: string; key: string; icon: string }[] = [
   { id: 'opening', name: 'Hueco', key: 'E', icon: 'M6 20V4h12v16M4 20h16M14.5 12v1' },
   { id: 'object', name: 'Objetos', key: 'O', icon: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8' },
   { id: 'light', name: 'Luz', key: 'L', icon: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.100A6 6 0 0 0 12 3z' },
+  { id: 'relief', name: 'Terreno', key: 'T', icon: 'M2 8c3 0 4 3 7 3s4-6 7-6 3 2 6 2M2 17c2 0 2 1.500 4 1.500S8 17 10 17s2 1.500 4 1.500 2-1.500 4-1.500 2 1.500 4 1.500' },
   { id: 'spot', name: 'Juego', key: 'P', icon: 'M12 21s7-6.500 7-11.500A7 7 0 0 0 5 9.500C5 14.500 12 21 12 21zM12 7.500v4M10 9.500h4' },
 ];
 function dropLevel() {

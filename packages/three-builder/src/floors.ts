@@ -1,4 +1,4 @@
-import { isOutdoor, openAbove, projectOnSegment, ROOM_KINDS, segmentIndex, signedArea, subtractShape, type MultiPolygon, type PlanContent, type Ring, type Room, type Vec2 } from '@wts/core';
+import { isLowWall, isOutdoor, openAbove, projectOnSegment, ROOM_KINDS, segmentIndex, signedArea, subtractShape, type MultiPolygon, type PlanContent, type Ring, type Room, type Vec2 } from '@wts/core';
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshStandardMaterial, Path, Shape, ShapeGeometry, Vector2, type Material } from 'three';
 import { finishMaterial, finishTile, isHighDetail, metricUVs } from './finish';
 import { buildCeilingShade } from './trim';
@@ -61,12 +61,15 @@ function plainFloor(color: string): Material {
   return isHighDetail() ? finishMaterial('stone', color) : new MeshStandardMaterial({ color, roughness: 0.85 });
 }
 
+/** What the floor of a room is made of. */
+export const floorMaterialOf = (room: Room): Material => floorResolver?.(room) ?? plainFloor(room.floorMaterial?.color ?? FLOOR_COLOR);
+
 /** `cuts`: stairwells of staircases coming up from the floor below. */
 export function buildFloorMesh(input: Room, cuts: Ring[] = []): Mesh {
   const room = effectiveFloor(input);
   const m = new Mesh(
     cutGeometry(room.polygon, [], cuts),
-    floorResolver?.(room) ?? plainFloor(room.floorMaterial?.color ?? FLOOR_COLOR),
+    floorMaterialOf(room),
   );
   m.name = `Suelo - ${room.name}`;
   m.receiveShadow = true;
@@ -109,7 +112,9 @@ export function buildSlabMesh(room: Room, cuts: Ring[], framed: Ring[], thicknes
   g.setAttribute('uv', new Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
   g.computeVertexNormals();
   if (isHighDetail()) metricUVs(g, finishTile('plaster'));
-  const m = new Mesh(g, isHighDetail() ? finishMaterial('plaster', SLAB_COLOR) : new MeshStandardMaterial({ color: SLAB_COLOR, roughness: 0.95 }));
+  // Under a terrace painted in some colour, the same one.
+  const color = (room.kind === 'terrace' && room.floorMaterial?.color) || SLAB_COLOR;
+  const m = new Mesh(g, isHighDetail() ? finishMaterial('plaster', color) : new MeshStandardMaterial({ color, roughness: 0.95 }));
   m.name = `Forjado - ${room.name}`;
   m.castShadow = true;
   m.receiveShadow = true;
@@ -132,13 +137,14 @@ const key = (p: Vec2) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`;
  * so a ceiling built on them would overlap the top of the walls at the same height (coplanar
  * faces → z-fighting flicker). Each edge is offset inwards by half the thickness of the wall
  * that lies on it; corners are the intersections of consecutive offset lines.
+ * `over`: for what goes over the low walls (ceilings), which reaches the middle of them.
  */
-export function innerRing(content: PlanContent, ring: Ring): Ring {
+export function innerRing(content: PlanContent, ring: Ring, over = false): Ring {
   // Room outlines are made of the straight pieces of the walls (several along a curved wall).
   const walls = segmentIndex(content.walls);
   const half = (p: Vec2, q: Vec2) => {
     const e = walls.get(`${key(p)}|${key(q)}`);
-    return e ? e.thickness / 2 : undefined;
+    return e && !(over && isLowWall(e.kind)) ? e.thickness / 2 : undefined;
   };
   const n = ring.length;
   if (n < 3) return ring;
@@ -173,7 +179,7 @@ export function innerRing(content: PlanContent, ring: Ring): Ring {
 
 /** `cuts`: stairwells of this floor's staircases going up. */
 export function buildCeilingMesh(content: PlanContent, room: Room, cuts: Ring[] = []): Mesh {
-  const g = cutGeometry(innerRing(content, room.polygon), [], cuts);
+  const g = cutGeometry(innerRing(content, room.polygon, true), [], cuts);
   // A few millimetres under the wall tops: on multi-storey plans the walls of the floor above
   // start exactly at the ceiling height, and their edges would show through it as dashed lines.
   g.translate(0, ceilingHeight(content, room) - CEILING_DROP, 0);

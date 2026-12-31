@@ -11,7 +11,7 @@ export const sel = ref<ops.Sel | null>(null);
 /** The floor on screen, as a plan of its own. */
 export const view = computed<PlanContent | null>(() => (map.value ? levelView(map.value.plan, level.value) : null));
 
-export type Tool = 'select' | 'wall' | 'rect' | 'opening' | 'object' | 'light' | 'spot';
+export type Tool = 'select' | 'wall' | 'rect' | 'opening' | 'object' | 'light' | 'relief' | 'spot';
 export const tool = ref<Tool>('select');
 export const options = reactive({
   wall: 'wall' as WallKind,
@@ -20,6 +20,8 @@ export const options = reactive({
   /** Angle of the next object, radians. */
   turn: 0,
   spot: { kind: 'spawns' as ops.SpotKind, team: undefined as Spawn['team'], pickup: 'health' as Pickup['kind'], weapon: 'shotgun', gate: 'Puerta 1', price: 750 },
+  /** Hollows, mounds and rivers. */
+  ground: { shape: 'area', height: -0.8, bank: 1.5, water: 0.5, width: 3 } as ops.Ground,
   grid: 0.1,
 });
 /** Messages at the bottom of the plan. */
@@ -127,6 +129,7 @@ export function nudge(dx: number, dy: number) {
     }
     if (s.kind === 'light') return { ...c, lights: c.lights.map((l) => (l.id === s.id ? { ...l, position: [l.position[0] + dx, l.position[1] + dy, l.position[2]] } : l)) };
     if (s.kind === 'wall') return ops.moveWallBy(c, s.id, [dx, dy]);
+    if (s.kind === 'relief') return ops.moveRelief(c, s.id, [dx, dy]);
     if (s.kind === 'node') {
       const n = c.walls.nodes.find((x) => x.id === s.id)!;
       return ops.moveNodeTo(c, s.id, [n.p[0] + dx, n.p[1] + dy]);

@@ -4,7 +4,8 @@ import { Chat } from './chat';
 import { FEATHER, FLASK, foeById, ROCK, SPIT, type FoeKind, type FoeState } from './foes';
 import { freshHorde, Horde, POINTS, type HordeState } from './horde';
 import { actThing, formBox, freshHunt, Hunt, HUNT, isHunter, isProp, moveThing, tollOf, type Form, type HuntState } from './props';
-import { land, PETARDO, puddle, stepHavoc, throughPortal, touched, unleash } from './havoc';
+import { land, PETARDO, puddle, SHRUNK, stepDisc, stepHavoc, throughPortal, touched, unleash } from './havoc';
+import { crashed, dazed, landed, onPeople } from './daze';
 import { type BoostKind, fullHealth, POWER, useOf } from './powers';
 import { deliver, noSale, priceIn } from './shop';
 import { GATE_ITEM, type Gates } from './gates';
@@ -19,12 +20,13 @@ import { fullRules, type RuleChanges, type Rules } from './rules';
 import { CRAZY } from './crazy';
 import { dismount, drive, HIRED, hiredName, RIDES, type Ride, type RideKind } from './rides';
 import { AMMO, DECOYS, DRONE, MINES, PERK, QUAKE, STATUS, STREAK_LEVELS, streakFor, streakById, WASPS, type Ammo, type Perk, type StreakCounts } from './streaks';
-import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, LADDER, THROWABLES, throwableById, weaponById, WEAPONS, type ProjectileSpec, type WeaponDef } from './weapons';
-import { chance, WEAKER, type BreakState, type Piece } from './breaks';
+import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, THROWABLES, throwableById, weaponById, WEAPONS, type ProjectileSpec, type WeaponDef } from './weapons';
+import { BLAST_HOLES, chance, WEAKER, type BreakState, type Piece } from './breaks';
 import { MEND } from './mend';
 import type { Lift } from './lifts';
+import { blowRollers, shove, stepRollers, type Roller } from './rolls';
 import { rayThing } from './things';
-import { BODY_RADIUS, STEP, type BoxCollider, type RayHit, type Surface, type Vec3, type World } from './world';
+import { BODY_RADIUS, STEP, WADE, type BoxCollider, type RayHit, type Surface, type Vec3, type World } from './world';
 
 /**
  * A match: the whole game state and its rules, advanced in fixed steps. It knows nothing about
@@ -113,6 +115,15 @@ export interface Player extends Vec3 {
   poison: number;
   slow: number;
   harmBy: string | null;
+  /** What the crazy weapons do to people (see daze.ts): the cold so far, 0…1, and seconds left of the rest. */
+  chill: number;
+  frozen: number;
+  dance: number;
+  float: number;
+  shrunk: number;
+  /** Flying because of somebody. */
+  tossed: number;
+  tossedBy: string | null;
   harm: number;
   /** Kills towards the next reward, rewards kept, and those in use. */
   run: number;
@@ -194,10 +205,13 @@ export interface Projectile extends Vec3 {
   /** Stuck: seconds to go off, and to whom it's stuck, if anybody. */
   fuse?: number;
   stuck?: { player: string; x: number; y: number; z: number };
+  /** One that comes back: whether it's on its way, and who it has hit since it last turned. */
+  returning?: boolean;
+  struck?: Set<string>;
 }
 
 /** What gadgets there are, drones and what the crazy weapons leave. The order matters for the network. */
-export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado', 'acid', 'den', 'portal'] as const;
+export const GADGETS = ['drone', 'hole', 'hen', 'disco', 'flame', 'mine', 'tornado', 'acid', 'den', 'portal', 'piano'] as const;
 export type GadgetKind = (typeof GADGETS)[number];
 /** Something that acts by itself for a player. */
 export interface Gadget extends Vec3 {
@@ -278,10 +292,12 @@ export type GameEvent =
   | { type: 'step'; player: string; at: Vec3; loud: boolean }
   | { type: 'jump'; player: string; at: Vec3 }
   /** `what`: not somebody's feet but something thrown, that begins there. */
-  | { type: 'land'; player: string; at: Vec3; what?: Exclude<ProjectileSpec['land'], 'swarm'> | 'portal' }
+  | { type: 'land'; player: string; at: Vec3; what?: Exclude<ProjectileSpec['land'], 'swarm'> | 'portal' | 'piano' }
   /** Goes through a portal, or a portal can't be opened there. */
   | { type: 'warp'; player: string; at: Vec3 }
   | { type: 'fizzle'; player: string; at: Vec3 }
+  /** Two have changed places: where each one was. */
+  | { type: 'trade'; player: string; victim: string; from: Vec3; to: Vec3 }
   | { type: 'spawn'; player: string }
   | { type: 'pickup'; player: string; id: string; kind: PickupState['kind']; weapon?: string }
   /** The undead: a round starts or ends, somebody falls or gets up, a boss announces something or hits the ground. */
@@ -451,6 +467,8 @@ export class Match {
     this.rewards = opts.rewards ?? rewardsOf(this.mode);
     if (opts.scoreLimit === undefined) this.scoreLimit = this.mode.loadout === 'ladder' ? this.mode.scoreLimit : Math.round((this.mode.scoreLimit * this.rules.goal) / 100);
     if (opts.timeLimit === undefined) this.timeLimit = this.mode.timeLimit && this.rules.time * 60;
+    // (Among those who hide, a chair that moves is somebody.)
+    world.allowRolls(!this.mode.hide);
     world.allowBreaks(this.rules.breaks);
     const { crazy } = this.rules;
     // An explosion would search a whole room at once.
@@ -486,6 +504,7 @@ export class Match {
     this.calm = this.over = false;
     this.time = 0;
     for (const l of this.world.lifts) l.reset();
+    this.world.allowRolls(!this.mode.hide);
     this.gates?.reset(true);
     if (this.mode.coop || this.mode.lab) this.horde = freshHorde();
     if (this.mode.hide) this.hunt = freshHunt();
@@ -514,7 +533,7 @@ export class Match {
       health: this.rules.health, base: this.rules.health, armor: 0, weapons: [], current: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, grenades: 0, throwable: GRENADE, lock: null,
       foe: null, ride: null, hired: false, size: 1, points: 0, down: 0, helped: 0, spare: false, bought: 0, mending: 0, mendKey: '', powers: [],
       form: null, swaps: 0, whistle: 0, hush: 0,
-      blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, perk: null, perkFor: 0, pulse: 0, decoyOf: null, lasts: 0,
+      blind: 0, burn: 0, poison: 0, slow: 0, harmBy: null, chill: 0, frozen: 0, dance: 0, float: 0, shrunk: 0, tossed: 0, tossedBy: null, harm: 0, run: 0, bank: [], ammo: null, ammoFor: 0, perk: null, perkFor: 0, pulse: 0, decoyOf: null, lasts: 0,
       respawnIn: 0, protectedFor: 0, sinceHurt: 99, kills: 0, deaths: 0, assists: 0, score: 0, streak: 0, stride: 0,
       shots: 0, hurts: new Map(), queue: null, ack: 0, credit: 0, starved: 0,
       input: idleInput(), prevFire: false, prevJump: false, prevGrenade: false, prevPower: false, prevUse: false, prevCrouch: false, prevReload: false,
@@ -632,12 +651,14 @@ export class Match {
     Object.assign(p, {
       alive: true, ...best.at, vx: 0, vy: 0, vz: 0, yaw: best.yaw, pitch: 0, crouch: 0, grounded: true,
       health: fullHealth(p), armor: 0, ads: 0, cooldown: 0, reloading: 0, swapping: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, lock: null,
-      blind: 0, burn: 0, poison: 0, slow: 0, harm: 0, run: 0, ammo: null, ammoFor: 0, perk: null, perkFor: 0, pulse: 0, down: 0, helped: 0, mending: 0, protectedFor: PROTECTED, sinceHurt: 99, streak: 0,
+      blind: 0, burn: 0, poison: 0, slow: 0, chill: 0, frozen: 0, dance: 0, float: 0, shrunk: 0, tossed: 0, tossedBy: null, harm: 0, run: 0, ammo: null, ammoFor: 0, perk: null, perkFor: 0, pulse: 0, down: 0, helped: 0, mending: 0, protectedFor: PROTECTED, sinceHurt: 99, streak: 0,
     });
     p.hurts.clear();
+    if (!p.foe) p.size = 1;
     p.input = { ...idleInput(), yaw: best.yaw };
     const l = p.loadout;
-    if (this.mode.loadout === 'ladder') this.give(p, [LADDER[Math.min(LADDER.length - 1, Math.max(0, p.score))]!]);
+    const { ladder } = this.mode;
+    if (ladder) this.give(p, [ladder[Math.min(ladder.length - 1, Math.max(0, p.score))]!]);
     else if (this.mode.loadout === 'shop') {
       // One starts with little and keeps what one has bought.
       if (!p.weapons.length) this.outfit(p);
@@ -749,6 +770,7 @@ export class Match {
         }
       if (p.alive && !p.decoyOf && !p.ride && p.down <= 0 && !this.calm && !(this.hunt && isProp(p))) this.collect(p);
     }
+    if (!this.replica) for (const r of stepRollers(this, dt)) this.rolled.add(r);
     for (const id of this.gone.splice(0)) this.remove(id);
     for (const p of this.players.filter((q) => q.decoyOf && !q.alive)) this.remove(p.id);
     this.remember();
@@ -764,6 +786,8 @@ export class Match {
     this.chat.tick(news);
   }
 
+  /** Things on wheels that have moved since somebody last looked. */
+  readonly rolled = new Set<Roller>();
   /** Foes to be taken away at the end of the step. */
   private gone: string[] = [];
 
@@ -808,6 +832,8 @@ export class Match {
       if (p.alive) this.arm(p, dt);
       return;
     }
+    dazed(this, p, dt);
+    if (!p.alive) return;
     if (p.input.use && !p.prevUse && !this.replica) this.use(p);
     this.mend(p, dt);
     p.prevUse = p.input.use;
@@ -912,7 +938,7 @@ export class Match {
     const state = this.world.breaks!.wearPiece(p, damage);
     if (state !== null) this.events.push({ type: 'piece', piece: p.index, state });
   }
-  /** A blast, or a blow of the big ones: opens up to three holes in each wall and floor it reaches, and breaks furniture. */
+  /** A blast, or a blow of the big ones: opens some holes in each wall and floor it reaches, and breaks furniture. */
   shatter(at: Vec3, radius: number, damage: number) {
     const { breaks } = this.world;
     if (!breaks || this.replica || this.calm) return;
@@ -921,7 +947,7 @@ export class Match {
       return l < 0.02 || !this.world.raycast(at, { x: (to.x - at.x) / l, y: (to.y - at.y) / l, z: (to.z - at.z) / l }, l, 'shot', (b) => !!b.loose || !!b.pane || (b.item !== undefined && !own) || !!own?.boxes.includes(b), true);
     };
     const reach = radius * 0.6;
-    const cells = breaks.closest(at, reach, 3).filter((c) => reaches(c.on));
+    const cells = breaks.closest(at, reach, BLAST_HOLES).filter((c) => reaches(c.on));
     const pieces = breaks.pieces.map((p) => ({ p, d: Math.max(0, far(p.at, at) - p.size / 2) })).filter(({ p, d }) => d < radius && p.state < 2 && !this.shut(p.at) && reaches(p.at, p));
     for (const { cell, d } of cells) this.wearCell(cell, damage * 4 * (1 - d / reach));
     for (const { p, d } of pieces) this.wearPiece(p, damage * 2 * (1 - d / radius));
@@ -1071,14 +1097,18 @@ export class Match {
       f /= mag;
       r /= mag;
     }
-    p.sprinting = i.sprint && f > 0.4 && p.crouch < 0.5 && !i.ads && !i.fire && p.throwing <= 0;
+    // (The undead don't mind the water.)
+    const wading = !p.foe && w.depth(p) > WADE.from;
+    p.sprinting = !wading && i.sprint && f > 0.4 && p.crouch < 0.5 && !i.ads && !i.fire && p.throwing <= 0;
     let speed = p.sprinting ? SPEED.sprint : SPEED.run + (SPEED.crouch - SPEED.run) * p.crouch;
     if (p.down > 0) speed = SPEED.crawl;
     if (p.foe) speed = p.foe.speed;
     else if (p.ride) speed = RIDES[p.ride.kind].speed;
     else speed *= def.mobility * (p.powers.includes('legs') ? POWER.speed : 1) * (p.perk === 'turbo' ? PERK.speed : 1) * (1 + (SPEED.ads - 1) * p.ads);
+    if (wading) speed *= WADE.slow;
     if (p.slow > 0 && !(p.foe && foeById(p.foe.kind).boss)) speed *= STATUS.slow;
     if (p.foe && p.foe.cold > 0) speed *= 0.5;
+    speed *= (1 - 0.5 * p.chill) * (p.shrunk > 0 ? SHRUNK.speed : 1);
     const sin = Math.sin(p.yaw);
     const cos = Math.cos(p.yaw);
     const tx = (-sin * f + cos * r) * speed;
@@ -1093,7 +1123,7 @@ export class Match {
     p.vz += (tz - p.vz) * k;
 
     // Ladders: towards it goes up, away from it goes down, and a jump lets go.
-    const ladder = !p.ride && p.down <= 0 && !(p.foe && p.foe.aloft) && w.ladders.length ? w.ladderAt(p) : null;
+    const ladder = !p.ride && p.down <= 0 && p.float <= 0 && !(p.foe && p.foe.aloft) && w.ladders.length ? w.ladderAt(p) : null;
     let held = false;
     if (ladder) {
       const go = Math.hypot(tx, tz);
@@ -1165,6 +1195,7 @@ export class Match {
     }
 
     if (p.foe && p.foe.toss > 0) this.brain?.crash(p, Math.hypot(p.x - startX, p.z - startZ) / dt);
+    if (p.tossed > 0) crashed(this, p, Math.hypot(p.x - startX, p.z - startZ) / dt);
 
     if (!p.grounded) {
       if (!held) p.vy -= this.gravity * dt;
@@ -1190,6 +1221,9 @@ export class Match {
           if (p.foe) {
             p.y = y;
             this.brain?.landed(p, speed);
+          } else if (p.tossed > 0) {
+            p.y = y;
+            landed(this, p, speed);
           } else if (p.powers.includes('stomp')) {
             p.y = y;
             if (speed > 4) this.brain?.stomp(p);
@@ -1336,7 +1370,7 @@ export class Match {
     const from = eyeAt(p);
     let hit = false;
     const rng = new Rng(textHash(p.id) ^ Math.imul(this.seed + ++p.shots, 0x9e3779b1));
-    if (def.projectile) {
+    if (def.projectile && !def.crazy?.reach) {
       this.launch(p, def.id, def.projectile, this.aimRay(p, this.spreadOf(p), rng), 0.5, p.lock);
       this.events.push({ type: 'launch', player: p.id, weapon: def.id, from });
     } else if (def.crazy) {
@@ -1366,6 +1400,12 @@ export class Match {
       // Once every pellet is on its way, so that they all meet the same.
       if (!this.replica)
         for (const { t, power } of worn) {
+          const roller = this.world.rolling && t.hit?.box?.item !== undefined ? this.world.rollers.find((r) => r.thing.index === t.hit!.box!.item) : undefined;
+          if (roller) {
+            const l = Math.hypot(t.to.x - from.x, t.to.z - from.z) || 1;
+            const k = Math.min(1.6, power * 0.025);
+            shove(roller, t.to, ((t.to.x - from.x) / l) * k, ((t.to.z - from.z) / l) * k);
+          }
           for (const q of t.pieces) this.wearPiece(q, power);
           if (t.cell !== null) this.wearCell(t.cell, power);
         }
@@ -1520,6 +1560,10 @@ export class Match {
         this.explode(r, owner);
         continue;
       }
+      if (r.spec.back) {
+        if (stepDisc(this, r, owner, dt)) this.projectiles.splice(k, 1);
+        continue;
+      }
       r.vy -= r.spec.gravity * dt;
       const target = this.player(r.target);
       if (r.spec.homing && target?.alive && r.age > 0.15) {
@@ -1578,7 +1622,7 @@ export class Match {
           left = 0;
         }
       }
-      if (r.y < 0.02) r.y = 0.02;
+      r.y = Math.max(r.y, this.world.bed(r.x, r.z) + 0.02);
       if (done && r.spec.sticks && r.age < r.spec.life) {
         r.fuse = r.spec.sticks;
         r.vx = r.vy = r.vz = 0;
@@ -1591,7 +1635,7 @@ export class Match {
   }
 
   explode(r: Projectile, owner: Player | null) {
-    if (r.spec.land && this.brain) return land(this, r, owner);
+    if (r.spec.land) return land(this, r, owner);
     const at = { x: r.x, y: r.y + 0.05, z: r.z };
     const R = r.spec.radius;
     if (r.spec.flash) return this.dazzle(at, R, owner);
@@ -1600,7 +1644,10 @@ export class Match {
     const soft = foes && r.weapon !== 'rock';
     if (r.weapon === 'flask') puddle(this, r.owner, r);
     this.events.push({ type: 'explosion', at, radius: R, weapon: r.weapon });
-    if (!soft) this.shatter(at, R, r.spec.damage);
+    if (!soft) {
+      this.shatter(at, R, r.spec.damage);
+      if (!this.replica) blowRollers(this, at, R, 7);
+    }
     for (const b of this.world.boxes) {
       if (b.gone || (!b.pane && !b.loose)) continue;
       const c = { x: b.cx, y: (b.y0 + b.y1) / 2, z: b.cz };
@@ -1905,6 +1952,7 @@ export class Match {
     }
     let dmg = victim.foe && this.brain ? this.brain.soften(victim, amount, weapon, head, dir, blast) : amount;
     if (!victim.foe && victim.powers.includes('hide')) dmg *= POWER.soak;
+    if (!victim.foe && attacker && !attacker.foe && attacker !== victim) dmg *= onPeople(attacker, victim, weapon);
     if (victim.foe && attacker && !attacker.foe && (this.horde?.boosts.kill ?? 0) > 0) dmg = foeById(victim.foe.kind).boss ? dmg * 3 : Math.max(dmg, victim.health);
     if (victim.armor > 0 && weapon !== 'fall') {
       const soak = Math.min(victim.armor, dmg * 0.5);

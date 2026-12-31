@@ -110,7 +110,32 @@ Una escalera (`c: 'stairs'`) sube a la planta siguiente y abre sola el hueco en 
 
 - `ramp` sube a la planta siguiente, como una escalera. `wood-ramp` sube a una caja o a un escalón alto.
 - `wood-bridge` y `stone-bridge` se cruzan a lo largo. Van sobre `stream` o `moat`, que se alargan con `d`.
-- El agua es solo un dibujo sobre el suelo: no frena ni corta el paso.
+- El agua de esos objetos es solo un dibujo: no frena ni corta el paso. Para un río de verdad, usa el terreno.
+
+### Terreno
+
+La planta baja puede hundirse o elevarse. En el editor es la herramienta **Terreno**. En código se añade al plano, en `relief`:
+
+```ts
+const plano = buildPlan('house', planta, [], { wallHeight: 3 });
+return {
+  ...plano,
+  relief: [
+    { id: 'rio', ring: riverRing([[2, 30], [12, 18], [40, 4]], 4), height: -0.9, bank: 1.4, water: 0.5 },
+    { id: 'loma', ring: [[30, 26], [38, 26], [38, 33], [30, 33]], height: 1.2, bank: 3 },
+  ],
+};
+```
+
+- `height`: de −2 a 3 m. `bank`: ancho de la orilla. Si es poco para la altura, se ensancha sola.
+- `water`: profundidad en el fondo, solo en los hundimientos. Desde 18 cm frena a la gente, pero no a los no muertos.
+- Los objetos se apoyan en el terreno. Las escaleras, rampas, puentes y columnas no: ponlos donde el suelo sea llano.
+- Deja 1 metro llano junto a las puertas y al pie de las escaleras.
+- Los ejemplos completos son `jungle.ts` (río, lomas y hondonada) y, para objetos con ruedas, `market.ts`.
+
+### Objetos con ruedas
+
+Los del catálogo con `wheels` se apartan al chocar con ellos. Pon doce como mucho en un mapa, para no cargar la red.
 
 ## Que se juegue bien
 

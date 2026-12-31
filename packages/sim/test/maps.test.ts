@@ -81,7 +81,7 @@ describe.each(BUILTIN_MAPS.map((m) => [m.id, m] as const))('map %s', (_id, def) 
         const l = last.get(p.id);
         if (l) moved.set(p.id, (moved.get(p.id) ?? 0) + Math.min(0.5, Math.hypot(p.x - l[0], p.z - l[1])));
         last.set(p.id, [p.x, p.z]);
-        if (p.alive) expect(p.y).toBeGreaterThan(-0.01);
+        if (p.alive) expect(p.y).toBeGreaterThan(Math.min(0, m.world.bed(p.x, p.z)) - 0.01);
       }
     }
     expect(kills).toBeGreaterThan(5);
@@ -104,7 +104,7 @@ it.each(BUILTIN_MAPS.map((m) => [m.id, m] as const))('nobody appears in %s facin
 describe('modes', () => {
   it.each(MODES.filter((m) => m.id !== 'practice' && !m.coop && !m.hide).map((m) => m.id))('%s reaches its score limit with bots', (mode: ModeId) => {
     const { prepared } = checkMap(BUILTIN_MAPS.find((m) => m.id === 'office')!.build());
-    const limit = mode === 'gungame' ? undefined : mode === 'zone' ? 25 : 10;
+    const limit = mode === 'gungame' || mode === 'madgame' ? undefined : mode === 'zone' ? 25 : 10;
     const m = new Match(prepared!, { mode, seed: 3, scoreLimit: limit, timeLimit: 900 });
     for (let i = 0; i < 6; i++) m.add({ id: `b${i}`, name: `B${i}`, bot: 'hard', loadout: { primary: 'rifle', secondary: 'pistol' } });
     const events: GameEvent[] = [];

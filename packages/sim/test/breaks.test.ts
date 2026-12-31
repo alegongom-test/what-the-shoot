@@ -1,6 +1,6 @@
 import { BUILTIN_MAPS, loadMap } from '@wts/maps';
 import { describe, expect, it } from 'vitest';
-import { eyeAt, forwardOf, holeEdge, holeShape, inHole, HOLE, idleInput, Match, MEND, modeById, MOST_OPEN, prepareMap, Rng, rulesFor, THROUGH, TICK, World, type ModeId, type Player, type Vec3 } from '../src';
+import { BLAST_HOLES, eyeAt, forwardOf, holeEdge, holeShape, inHole, HOLE, idleInput, Match, MEND, modeById, MOST_OPEN, prepareMap, Rng, rulesFor, THROUGH, TICK, World, type ModeId, type Player, type Vec3 } from '../src';
 import { tower } from './tower';
 
 const NONE = { getItem: () => null, setItem() {}, removeItem() {}, length: 0, key: () => null };
@@ -45,12 +45,17 @@ describe('huecos en muros y suelos', () => {
     const rng = new Rng(5);
     expect(all.length).toBeGreaterThan(300);
     const open = new Set<number>();
-    while (open.size < 200) open.add(all[Math.floor(rng.next() * all.length)]!);
+    // Sueltos: los que están juntos se unen (ver más abajo).
+    const near = (c: number) => { const p = b.panelOf(c); return [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => c + i + j * p.nx)); };
+    for (let tries = 0; open.size < 200 && tries < 20_000; tries++) {
+      const c = all[Math.floor(rng.next() * all.length)]!;
+      if (!near(c).some((o) => open.has(o))) open.add(c);
+    }
     for (const c of open) b.setCell(c, 2);
     let through = 0;
     let checked = 0;
     for (let k = 0; k < 400; k++) {
-      const cell = k < 200 ? [...open][k]! : all[Math.floor(rng.next() * all.length)]!;
+      const cell = k < 200 ? [...open][k % open.size]! : all[Math.floor(rng.next() * all.length)]!;
       const { at, n, thick } = b.place(cell);
       const side = k % 2 ? 1 : -1;
       const across: Vec3 = n.y ? { x: 1, y: 0, z: 0 } : { x: n.z, y: 0, z: -n.x };
@@ -76,6 +81,42 @@ describe('huecos en muros y suelos', () => {
       }
     }
     expect([checked, through >= 400]).toEqual([1600, true]);
+  });
+
+  it('los que se tocan forman un solo boquete, sin restos en medio', () => {
+    const w = new World(loadMap('warehouse', NONE)!.plan);
+    w.allowBreaks(2);
+    const b = w.breaks!;
+    const c = usable(w).find((k) => {
+      const p = b.panelOf(k);
+      return p.box && [1, p.nx, p.nx + 1].every((o) => b.canBreak(k + o) && b.panelOf(k + o) === p) && (k - p.base) % p.nx < p.nx - 1;
+    })!;
+    const p = b.panelOf(c);
+    const box = p.box!;
+    const [i, j] = [(c - p.base) % p.nx, Math.floor((c - p.base) / p.nx)];
+    /** Qué parte del cuadrado entre los cuatro centros deja pasar un disparo recto. */
+    const clear = (di0: number, di1: number, dj0: number, dj1: number) => {
+      let [n, ok] = [0, 0];
+      for (let x = di0; x <= di1; x += 0.05)
+        for (let y = dj0; y <= dj1; y += 0.05) {
+          const u = p.u0 + (i + 0.5 + x) * 0.3;
+          const at = { x: box.cx + box.ux * u - box.uz * 0.4, y: p.v0 + (j + 0.5 + y) * 0.3, z: box.cz + box.uz * u + box.ux * 0.4 };
+          n++;
+          ok += +!w.raycast(at, { x: box.uz, y: 0, z: -box.ux }, 0.8, 'shot', solidOnly);
+        }
+      return ok / n;
+    };
+    b.setCell(c, 2);
+    expect(clear(0.4, 0.6, 0, 0)).toBeLessThan(0.7);
+    b.setCell(c + 1, 2);
+    expect(clear(0, 1, 0, 0)).toBe(1);
+    expect(clear(0.2, 0.8, 0.45, 0.55)).toBeLessThan(0.2);
+    b.setCell(c + p.nx, 2);
+    b.setCell(c + p.nx + 1, 2);
+    expect(clear(0, 1, 0, 1)).toBe(1);
+    // Y nadie pasa andando.
+    const mid = { x: box.cx + box.ux * (p.u0 + (i + 1) * 0.3), z: box.cz + box.uz * (p.u0 + (i + 1) * 0.3) };
+    expect(w.resolve(mid.x, mid.z, 0.45, 1.7).hit).toBe(true);
   });
 
   it('las rutas y los cuerpos no cambian', () => {
@@ -131,7 +172,7 @@ describe('huecos en muros y suelos', () => {
     expect(m.world.sees(eyeAt(p), add(eyeAt(p), forwardOf(p.yaw, p.pitch), 1 + b.place(c).thick + 0.1))).toBe(true);
   });
 
-  it('una explosión abre hasta tres por pared, y no la de la sala de al lado', () => {
+  it('una explosión abre unos cuantos por pared, y no la de la sala de al lado', () => {
     const { m, b } = start('ffa');
     const c = usable(m.world).find((k) => b.panelOf(k).box && b.panelOf(k).hp === 120)!;
     const { at, n, thick } = b.place(c);
@@ -139,7 +180,7 @@ describe('huecos en muros y suelos', () => {
     const by = new Map<number, number>();
     b.state.forEach((s, k) => s === 2 && by.set(b.panelOf(k).index, (by.get(b.panelOf(k).index) ?? 0) + 1));
     expect(by.get(b.panelOf(c).index)).toBeGreaterThan(0);
-    for (const v of by.values()) expect(v).toBeLessThanOrEqual(3);
+    for (const v of by.values()) expect(v).toBeLessThanOrEqual(BLAST_HOLES);
   });
 });
 

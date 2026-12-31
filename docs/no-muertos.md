@@ -75,7 +75,9 @@ Se abre en cualquier momento, pero la partida no se detiene.
 
 ## Armas locas
 
-Solo existen en este modo. No hacen daño a los compañeros.
+Se compran en este modo, y todas menos el Abrepuertas se usan también en la **Carrera loca**, contra personas. No hacen daño a los compañeros.
+
+Las cifras son contra los no muertos. A las personas les hacen menos daño (`people`, en `crazy.ts`) y los efectos les duran menos: congelan 1,6 s, dejan flotando 1,9 s, encogen 5 s y la bola de la Discoteca dura 3,5 s (`PEOPLE`, en `havoc.ts`).
 
 | Arma | Qué hace |
 | --- | --- |
@@ -90,6 +92,10 @@ Solo existen en este modo. No hacen daño a los compañeros.
 | Pulgarcito (pistola) | Los encoge 8 s: pegan un 60 % menos, reciben 2,2 veces más daño y se pueden pisar. Los jefes solo encogen un poco |
 | Tragaperras (escopeta) | Cada disparo es una tirada: normal (46 %), doble (30 %), triple con baile (17 %) o premio gordo (7 %), con 12 veces el daño y 300 puntos |
 | Ensartador (francotirador) | Aguja de 210 que atraviesa paredes y a todos los que pille en fila. Gana un 35 % de fuerza con cada uno |
+| Pianista (lanzador) | Un piano de cola cae en 0,8 s donde se apunta, con 240 de daño en 2,6 m. Si se da a un enemigo, lo sigue |
+| Caña | 65 de daño, y trae volando a quien pique desde 24 m. Llega lento. A los jefes apenas los mueve |
+| Bumerán (lanzador) | 95 a todo el que atraviese a la ida, y otra vez a la vuelta. Vuelve siempre |
+| Cambiazo | Cambia de sitio con el enemigo apuntado, hasta a 40 m, y le deja una explosión de 125. Los jefes no cambian de sitio, pero se llevan la explosión |
 | Traca (lanzamisiles) | Cohete que suelta siete petardos de 62, y cada uno busca a un enemigo. Cuesta **25.000** y no sale en el baúl |
 
 **Abrepuertas** (pistola, 2500 puntos): abre un portal en una pared durante 10 segundos.
@@ -236,6 +242,6 @@ En el modo **Práctica**, la tienda da gratis las armas locas, los accesorios, l
 
 ## Dónde está cada cosa
 
-En `packages/sim/src`: armas en `crazy.ts`, sus efectos en `havoc.ts`, mejoras y potenciadores en `powers.ts`, defensas en `turrets.ts`, vehículos y ayudantes en `rides.ts`, puertas de pago en `gates.ts`, precios en `shop.ts` y enemigos en `foes.ts`. El aspecto está en `locuras.ts`, `hordeView.ts` y `gateView.ts`, en `packages/render/src`.
+En `packages/sim/src`: armas en `crazy.ts`, sus efectos en `havoc.ts` (y lo que les pasa a las personas en `daze.ts`), mejoras y potenciadores en `powers.ts`, defensas en `turrets.ts`, vehículos y ayudantes en `rides.ts`, puertas de pago en `gates.ts`, precios en `shop.ts` y enemigos en `foes.ts`. El aspecto está en `locuras.ts`, `hordeView.ts` y `gateView.ts`, en `packages/render/src`.
 
 El orden de `POWERS` y `BUILDS` viaja por la red: lo nuevo se añade al final y se sube `PROTOCOL`.

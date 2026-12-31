@@ -1,5 +1,6 @@
 import { ACID, foeById } from './foes';
-import { chestAt, eyeAt, HEIGHT, rayBody, type Gadget, type GameEvent, type Match, type Player, type Projectile } from './match';
+import { ail } from './daze';
+import { chestAt, eyeAt, HEIGHT, heightOf, rayBody, type Gadget, type GameEvent, type Match, type Player, type Projectile } from './match';
 import { roomAtPoint } from './rooms';
 import { hops } from './turrets';
 import { weaponById, type ProjectileSpec, type WeaponDef } from './weapons';
@@ -12,22 +13,27 @@ const gap = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const isBoss = (q: Player) => !!q.foe && !!foeById(q.foe.kind).boss;
 const isEgg = (q: Player) => q.foe?.kind === 'egg';
 
-/** Pushes one of the undead through the air; the big ones only lose a step. */
+/** Pushes somebody through the air; the big undead only lose a step. */
 export function toss(q: Player, dir: Vec3, speed: number, up: number, by: Player | null, time = 1.1) {
   const f = q.foe;
-  if (!f || !q.alive || isEgg(q)) return;
+  if (!q.alive || isEgg(q) || (!f && !ail(q))) return;
   const k = isBoss(q) ? 0.25 : 1;
   q.vx = dir.x * speed * k;
   q.vz = dir.z * speed * k;
   if (k < 1) return;
   q.vy = Math.max(q.vy, up);
   q.grounded = false;
-  Object.assign(f, { toss: Math.max(f.toss, time), tossedBy: by?.id ?? null });
+  if (f) Object.assign(f, { toss: Math.max(f.toss, time), tossedBy: by?.id ?? null });
+  else Object.assign(q, { tossed: Math.max(q.tossed, time + 1), tossedBy: by?.id ?? null });
 }
 
 /** Cold builds up until it can't move at all. */
 export function chill(m: Match, q: Player, much: number, time: number) {
   const f = q.foe;
+  if (!f && ail(q) && q.frozen <= 0 && (q.chill += much) >= 1) {
+    Object.assign(q, { chill: 0, frozen: PEOPLE.frozen });
+    m.events.push({ type: 'freeze', at: chestAt(q) });
+  }
   if (!f || f.frozen > 0) return;
   f.chill += much * (isBoss(q) ? 0.35 : 1);
   if (f.chill > 0.3) f.cold = Math.max(f.cold, 1);
@@ -40,6 +46,8 @@ export function chill(m: Match, q: Player, much: number, time: number) {
 
 /** How small they get, and what's left then of their speed and their blows. Blows to them count for more. */
 export const SHRUNK = { size: 0.42, boss: 0.8, speed: 0.7, force: 0.4, frail: 2.2 };
+/** People get over it sooner, seconds. Whoever is thrown the mirror ball has time to get out of the way. */
+export const PEOPLE = { frozen: 1.6, float: 1.9, shrunk: 5, disco: 3.5, dance: 1 };
 
 /** Whoever is inside the cone and in sight, closest first. */
 function inCone(m: Match, p: Player, from: Vec3, aim: Vec3, reach: number, cone: number) {
@@ -78,19 +86,39 @@ export function unleash(m: Match, p: Player, def: WeaponDef, aim: Vec3, state: {
     hit = [...hit].sort((a, b) => a.off - b.off).slice(0, 1);
     if (hit.length) traces = [{ to: hit[0]!.at, n: null, surface: 'body' }];
   }
+  // Only the one closest to the crosshair.
+  if (c.kind === 'piano' || c.kind === 'hook' || c.kind === 'swap') {
+    hit = [...hit].sort((a, b) => a.off - b.off).slice(0, 1);
+    if (hit.length && c.kind !== 'piano') traces = [{ to: hit[0]!.at, n: null, surface: 'body' }];
+  }
   if (c.kind === 'pierce') return pierce(m, p, def, from, aim);
   if (m.replica) return traces;
   if (c.kind === 'slots') roll(m, p, def, hit, from);
+  if (c.kind === 'piano') {
+    piano(m, p, def, hit[0]?.q ?? null, to);
+    return traces;
+  }
+  if (c.kind === 'swap') {
+    if (hit[0]) trade(m, p, def, hit[0].q, hit[0].dir);
+    return traces;
+  }
   hit.forEach(({ q, at, l, dir }, n) => {
     const f = q.foe;
     if (c.kind === 'slots') return;
-    // Against people, only when trying things out.
-    if (!f) {
-      if (c.kind === 'fire') Object.assign(q, { burn: Math.max(q.burn, c.time), harmBy: p.id });
-      return m.damage(p, q, def.damage * (c.kind === 'arc' ? 0.85 ** n : 1 - (0.4 * l) / c.reach), def.id, false, at, dir, true);
-    }
     const plan = Math.hypot(dir.x, dir.z) || 1;
     const flat = { x: dir.x / plan, y: 0, z: dir.z / plan };
+    if (c.kind === 'hook') reel(q, p, flat, plan * l, c);
+    if (!f) {
+      if (ail(q)) {
+        if (c.kind === 'fire') Object.assign(q, { burn: Math.max(q.burn, c.time), harmBy: p.id });
+        if (c.kind === 'wind') toss(q, flat, c.power * (1 - (0.4 * l) / c.reach), 4.5, p, c.time);
+        if (c.kind === 'lift' && q.float <= 0) Object.assign(q, { float: PEOPLE.float, tossed: PEOPLE.float + 2, tossedBy: p.id });
+      }
+      m.damage(p, q, def.damage * (c.kind === 'arc' ? 0.85 ** n : 1 - (0.4 * l) / c.reach), def.id, false, at, dir, true);
+      if (c.kind === 'shrink' && ail(q)) q.shrunk = PEOPLE.shrunk;
+      if (c.kind === 'ice') chill(m, q, c.power, c.time);
+      return;
+    }
     if (c.kind === 'fire') Object.assign(q, { burn: Math.max(q.burn, c.time), harmBy: p.id });
     if (c.kind === 'arc') f.cold = Math.max(f.cold, 0.5);
     if (c.kind === 'wind') toss(q, flat, c.power * (1 - (0.4 * l) / c.reach), 4.5, p, c.time);
@@ -121,6 +149,7 @@ function roll(m: Match, p: Player, def: WeaponDef, hit: ReturnType<typeof inCone
   if (points && hit.length) m.brain?.earn(p, points);
   for (const { q, at, l, dir } of hit) {
     if (times === 3 && q.foe && !isBoss(q)) q.foe.dance = Math.max(q.foe.dance, def.crazy!.time);
+    if (times === 3 && ail(q)) q.dance = Math.max(q.dance, PEOPLE.dance);
     m.damage(p, q, def.damage * (isBoss(q) ? Math.min(4, times) : times) * (1 - (0.6 * l) / def.crazy!.reach), def.id, false, at, dir, true);
     m.taint(p, q);
   }
@@ -144,6 +173,85 @@ function pierce(m: Match, p: Player, def: WeaponDef, from: Vec3, aim: Vec3): Tra
     m.taint(p, q);
   });
   return traces;
+}
+
+// ---------- pianos, fishing rods, boomerangs and changing places ----------
+/** One is on its way down, over somebody or over wherever that was aimed at. */
+function piano(m: Match, p: Player, def: WeaponDef, target: Player | null, to: Vec3) {
+  const at = target ?? to;
+  const y = m.world.groundHeight(at.x, at.z, at.y + 0.3);
+  if (y === -Infinity) return;
+  begin(m, 'piano', p.id, def.id, { x: at.x, y, z: at.z }, def.crazy!.time, def.projectile);
+  Object.assign(m.gadgets[m.gadgets.length - 1]!, { yaw: p.yaw, target: target?.id ?? null });
+  m.events.push({ type: 'land', player: '', at: { x: at.x, y: y + 1, z: at.z }, what: 'piano' });
+}
+
+/** Hooked: through the air to the feet of whoever has the rod, and dizzy for a while. */
+function reel(q: Player, p: Player, away: Vec3, far: number, c: NonNullable<WeaponDef['crazy']>) {
+  if (far > 1.5) toss(q, { x: -away.x, y: 0, z: -away.z }, Math.min(c.power, (far - 1.2) * 3.6), 4, p, c.time);
+  if (q.foe ? !isBoss(q) : ail(q)) q.slow = Math.max(q.slow, c.time);
+}
+
+/** Each one where the other was, if both fit, and a blast for whoever has been moved. */
+function trade(m: Match, p: Player, def: WeaponDef, q: Player, dir: Vec3) {
+  const c = def.crazy!;
+  m.damage(p, q, def.damage, def.id, false, chestAt(q), dir, true);
+  const fits = (o: Player) => m.world.fits(o.x, o.z, o.y, HEIGHT.stand, BODY_RADIUS);
+  if (q.alive && !q.ride && !q.decoyOf && q.protectedFor <= 0 && !isBoss(q) && !isEgg(q) && fits(p) && fits(q)) {
+    const [a, b] = [p, q].map((o) => ({ x: o.x, y: o.y, z: o.z })) as [Vec3, Vec3];
+    Object.assign(p, b, { vx: 0, vy: 0, vz: 0, grounded: false });
+    Object.assign(q, a, { vx: 0, vy: 0, vz: 0, grounded: false });
+    p.bot?.hurry();
+    q.bot?.hurry();
+    m.events.push({ type: 'trade', player: p.id, victim: q.id, from: { ...a, y: a.y + 1 }, to: { ...b, y: b.y + 1 } });
+  }
+  burstAt(m, p, def.id, chestAt(q), 2.4, c.power);
+}
+
+/** One step of something that goes through everybody and comes back. True: it's home, or lost. */
+export function stepDisc(m: Match, r: Projectile, owner: Player | null, dt: number): boolean {
+  const { spec } = r;
+  if (r.age >= spec.life || !owner?.alive) return true;
+  r.struck ??= new Set();
+  const turn = () => {
+    r.returning = true;
+    r.struck!.clear();
+  };
+  if (!r.returning && r.age >= spec.back!) turn();
+  if (r.returning) {
+    const c = chestAt(owner);
+    const l = gap(c, r) || 1;
+    if (l < 0.9) return true;
+    const v = spec.speed * Math.min(1.25, 0.35 + (r.age - Math.min(r.age, spec.back!)) * 2.5);
+    Object.assign(r, { vx: ((c.x - r.x) / l) * v, vy: ((c.y - r.y) / l) * v, vz: ((c.z - r.z) / l) * v });
+  }
+  const v = Math.hypot(r.vx, r.vy, r.vz) || 1;
+  const d = { x: r.vx / v, y: r.vy / v, z: r.vz / v };
+  let go = v * dt;
+  // Walls turn it round. On the way back nothing stops it.
+  for (let guard = 0; guard < 4 && !r.returning; guard++) {
+    const wall = m.world.raycast(r, d, go + 0.15, 'shot', (b) => !!b.loose);
+    if (!wall) break;
+    if (wall.box?.pane && m.world.breakPane(wall.box.pane)) {
+      m.events.push({ type: 'glass', id: wall.box.pane, at: { x: r.x + d.x * wall.t, y: r.y + d.y * wall.t, z: r.z + d.z * wall.t }, dir: d });
+      continue;
+    }
+    go = Math.max(0, wall.t - 0.15);
+    m.events.push({ type: 'bounce', at: { x: r.x, y: r.y, z: r.z } });
+    turn();
+  }
+  for (const q of [...m.players]) {
+    if (!q.alive || r.struck.has(q.id) || !m.enemies(owner, q)) continue;
+    // Closest to the middle of the body along this step.
+    const t = Math.max(0, Math.min(go, (q.x - r.x) * d.x + (q.z - r.z) * d.z));
+    const at = { x: r.x + d.x * t, y: r.y + d.y * t, z: r.z + d.z * t };
+    if (Math.hypot(q.x - at.x, q.z - at.z) > spec.radius || at.y < q.y - 0.15 || at.y > q.y + heightOf(q) + 0.15) continue;
+    r.struck.add(q.id);
+    m.damage(owner, q, spec.damage, r.weapon, false, at, d);
+    m.taint(owner, q);
+  }
+  Object.assign(r, { x: r.x + d.x * go, y: r.y + d.y * go, z: r.z + d.z * go });
+  return false;
 }
 
 // ---------- portals ----------
@@ -258,7 +366,7 @@ export const PETARDO: ProjectileSpec = { speed: 9, gravity: 0, radius: 2, damage
 /** Off they go, up and all around, each one after somebody else while there are enough. */
 function swarm(m: Match, r: Projectile, owner: Player | null, spec: ProjectileSpec) {
   m.explode({ ...r, spec }, owner);
-  const near = m.players.filter((q) => (q.foe || (m.mode.lab && owner && m.enemies(owner, q))) && q.alive && gap(q, r) < 22).sort((a, b) => gap(a, r) - gap(b, r));
+  const near = m.players.filter((q) => prey(m, owner, q) && gap(q, r) < 22).sort((a, b) => gap(a, r) - gap(b, r));
   const n = weaponById('traca').crazy!.power;
   const y = Math.min(m.world.ceilingHeight(r.x, r.z, r.y) - 0.2, r.y + 0.3);
   for (let i = 0; i < n; i++) {
@@ -267,11 +375,14 @@ function swarm(m: Match, r: Projectile, owner: Player | null, spec: ProjectileSp
   }
 }
 
+/** Whom the things that act by themselves go for: whoever is against their owner. */
+const prey = (m: Match, owner: Player | null, q: Player) => q.alive && q.protectedFor <= 0 && (owner ? m.enemies(owner, q) : !!q.foe);
+
 /** Something thrown has got where it was going, and something begins there. */
 export function land(m: Match, r: Projectile, owner: Player | null) {
   const { land: kind, ...spec } = r.spec;
   if (!kind || kind === 'swarm') return swarm(m, r, owner, spec);
-  const time = { hole: 3, hen: 8, disco: 6 }[kind];
+  const time = { hole: 3, hen: 8, disco: m.horde ? 6 : PEOPLE.disco }[kind];
   const floor = m.world.groundHeight(r.x, r.z, r.y + 0.3);
   const roof = m.world.ceilingHeight(r.x, r.z, r.y) - 0.5;
   const y = kind === 'hen' ? floor : Math.min(roof, Math.max(r.y, floor + (kind === 'hole' ? 1.3 : 2)));
@@ -281,7 +392,7 @@ export function land(m: Match, r: Projectile, owner: Player | null) {
 
 /** One step of what goes on by itself. True: it's over. */
 export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number): boolean {
-  const foes = m.players.filter((q) => q.alive && (q.foe || (!!m.mode.lab && !!owner && m.enemies(owner, q))));
+  const foes = m.players.filter((q) => prey(m, owner, q));
   /** Rewards work against anybody. */
   const rivals = () => (owner ? m.players.filter((q) => q.alive && q.down <= 0 && q.protectedFor <= 0 && m.enemies(owner, q)) : []);
   const end = () => {
@@ -319,6 +430,7 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
           q.vy = Math.max(-2, Math.min(3, (g.y - c.y) * 4)) + m.gravity * dt;
           q.grounded = false;
           if (q.foe) Object.assign(q.foe, { toss: 0.25, tossedBy: g.owner });
+          else Object.assign(q, { tossed: Math.max(q.tossed, 0.6), tossedBy: g.owner });
         }
         if (bite && l < 1.6) m.damage(owner, q, 14, g.weapon!, false, c, { x: 0, y: 1, z: 0 }, true);
       }
@@ -329,7 +441,10 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
       for (const q of foes) {
         const c = chestAt(q);
         if (gap(c, g) > g.spec!.radius || !m.blastReaches(g, c)) continue;
-        if (!q.foe) continue;
+        if (!q.foe) {
+          if (ail(q)) q.dance = Math.max(q.dance, 0.3);
+          continue;
+        }
         if (isBoss(q)) q.foe.cold = Math.max(q.foe.cold, 0.3);
         else q.foe.dance = Math.max(q.foe.dance, 0.3);
       }
@@ -357,6 +472,22 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
       const floor = m.world.groundHeight(g.x, g.z, g.y + 0.5);
       g.y = Math.max(floor, g.y - 9 * dt);
       return false;
+    }
+    case 'piano': {
+      // It follows whoever it's meant for, a bit slower than they run.
+      const t = m.player(g.target);
+      if (t?.alive && g.left > 0.15) {
+        const [dx, dz] = [t.x - g.x, t.z - g.z];
+        const l = Math.hypot(dx, dz) || 1;
+        const s = Math.min(l, weaponById('pianista').crazy!.power * dt);
+        g.x += (dx / l) * s;
+        g.z += (dz / l) * s;
+        const y = m.world.groundHeight(g.x, g.z, t.y + 0.3);
+        if (y > -Infinity) g.y = y;
+      }
+      if (g.left > 0) return false;
+      g.y += 0.5;
+      return end();
     }
     case 'portal':
       return g.left <= 0;

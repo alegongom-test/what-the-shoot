@@ -32,6 +32,8 @@ export interface Ghost {
   opening?: { edgeId: string; offset: number; width: number; ok: boolean } | null;
   point?: Vec2 | null;
   spot?: { p: Vec2; color: string } | null;
+  /** Ground being drawn: its points so far, and what they'd make. */
+  relief?: { points: Vec2[]; ring: Vec2[] | null };
 }
 
 /** Outline of a stretch of wall, following its curve. */
@@ -94,6 +96,18 @@ export function draw(ctx: CanvasRenderingContext2D, W: number, H: number, v: Vie
       ctx.fillStyle = alpha(ACCENT, is(sel, 'room', r.id) ? 0.16 : 0.06);
       ctx.fill();
     }
+  }
+  // Hollows, mounds and water.
+  for (const r of c.relief ?? []) {
+    path(r.ring);
+    ctx.fillStyle = r.water && r.height < 0 ? '#4b9ab080' : r.height < 0 ? '#1a120a70' : '#e8d9a045';
+    ctx.fill();
+    const on = is(sel, 'relief', r.id);
+    ctx.strokeStyle = on ? ACCENT : is(hover, 'relief', r.id) ? '#ffe0a0' : r.water && r.height < 0 ? '#6fc3da' : r.height < 0 ? '#a98f6c' : '#d9c98a';
+    ctx.lineWidth = on ? 2.5 : 1.5;
+    ctx.stroke();
+    const [p, q] = [r.ring[0]!, r.ring[Math.floor(r.ring.length / 2)]!];
+    if (v.s > 14) text(ctx, `${r.height > 0 ? '+' : '−'}${Math.abs(r.height).toFixed(1)} m`, (X(p) + X(q)) / 2, (Y(p) + Y(q)) / 2 + 14, '#ffffffc0', 11);
   }
   if (below)
     for (const f of stairsOf(below)) {
@@ -314,6 +328,16 @@ export function draw(ctx: CanvasRenderingContext2D, W: number, H: number, v: Vie
       const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
       if (l > 0.05) text(ctx, `${l.toFixed(2)} m`, (X(w.a) + X(w.b)) / 2, (Y(w.a) + Y(w.b)) / 2 - 14, '#fff', 13, true);
     }
+  if (ghost.relief) {
+    const { points, ring } = ghost.relief;
+    if (ring) (path(ring), (ctx.fillStyle = alpha(ACCENT, 0.2)), ctx.fill());
+    ctx.beginPath();
+    points.forEach((p, k) => ctx[k ? 'lineTo' : 'moveTo'](X(p), Y(p)));
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    for (const p of points) disc(ctx, X(p), Y(p), 4, '#12171c', ACCENT);
+  }
   if (ghost.opening) opening(ghost.opening.edgeId, ghost.opening.offset, ghost.opening.width, 'door', ghost.opening.ok ? ACCENT : '#ff5a4d');
   if (ghost.furniture) piece(ghost.furniture, 'ghost');
   if (ghost.spot) disc(ctx, X(ghost.spot.p), Y(ghost.spot.p), 8, alpha(ghost.spot.color, 0.7), ACCENT);
@@ -321,7 +345,9 @@ export function draw(ctx: CanvasRenderingContext2D, W: number, H: number, v: Vie
 }
 
 export interface Handle {
-  kind: 'rotate' | 'bend' | 'radius';
+  kind: 'rotate' | 'bend' | 'radius' | 'corner';
+  /** Which corner. */
+  i?: number;
   at: Vec2;
   from?: Vec2;
 }
@@ -351,6 +377,7 @@ export function handles(v: Viewport, map: GameMap, c: PlanContent, sel: Sel | nu
     const z = map.zones.find((x) => x.id === sel.id);
     return z ? [{ kind: 'radius', at: toScreen(v, [z.p[0] + z.r, z.p[1]]) }] : [];
   }
+  if (sel?.kind === 'relief') return c.relief?.find((x) => x.id === sel.id)?.ring.map((p, i) => ({ kind: 'corner', i, at: toScreen(v, p) })) ?? [];
   if (sel?.kind === 'wall') {
     const e = c.walls.edges.find((x) => x.id === sel.id);
     const pos = nodeMap(c.walls);

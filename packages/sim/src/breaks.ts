@@ -4,7 +4,8 @@ import type { BoxCollider, Slab, Surface, Vec3, World } from './world';
  * What a match can break. Two kinds of things, both a list of small numbers that a server can send:
  *
  * - Holes in walls and floors. Every wall and every floor has a fixed grid of cells, each with room
- *   for one hole; a cell is whole, cracked or open. Shots and sight go through the open ones.
+ *   for one hole; a cell is whole, cracked or open. Shots and sight go through the open ones, and
+ *   those side by side become a single opening.
  *   Nobody walks or falls through, so paths never change.
  * - Pieces: furniture and stretches of fence. Whole, damaged or broken. They stay where they are, but
  *   stop fewer bullets.
@@ -14,7 +15,11 @@ export const CELL = 0.3;
 export const HOLE = { least: 0.07, most: 0.127 } as const;
 /** Cells on each side of a stretch, and how many of them may open. */
 export const STRETCH = 5;
-export const MOST_OPEN = 5;
+export const MOST_OPEN = 9;
+/** Holes a blast opens at most in each wall. */
+export const BLAST_HOLES = 5;
+/** How wide the way between two holes side by side is, next to the smaller of them. */
+export const NECK = 0.8;
 /** From the middle of a cell to the closest corner, door, window or other wall. */
 const CLEAR = 0.26;
 const EDGE = 0.15;
@@ -82,6 +87,26 @@ export function holeEdge(cell: number, angle: number): number {
 export function inHole(cell: number, u: number, v: number): boolean {
   const { x, y } = holeShape(cell);
   return Math.hypot(u - x, v - y) < holeEdge(cell, Math.atan2(v - y, u - x));
+}
+
+/**
+ * The same, counting what has fallen between it and the open cells around. `next` tells which cell is
+ * open so many along and up from this one, if it is.
+ */
+export function inOpening(cell: number, u: number, v: number, next: (i: number, j: number) => number | null): boolean {
+  if (inHole(cell, u, v)) return true;
+  const { r, x, y } = holeShape(cell);
+  const [i, j] = [u > x ? 1 : -1, v > y ? 1 : -1];
+  const [a, b] = [next(i, 0), next(0, j)];
+  if (a !== null && b !== null && next(i, j) !== null) return true;
+  const neck = (to: number | null, di: number, dj: number) => {
+    if (to === null) return false;
+    const h = holeShape(to);
+    const [ex, ey] = [di * CELL + h.x - x, dj * CELL + h.y - y];
+    const t = Math.max(0, Math.min(1, ((u - x) * ex + (v - y) * ey) / (ex * ex + ey * ey)));
+    return Math.hypot(u - x - ex * t, v - y - ey * t) < NECK * Math.min(r, h.r);
+  };
+  return neck(a, i, 0) || neck(b, 0, j);
 }
 
 export class Breaks {
@@ -233,13 +258,29 @@ export class Breaks {
   }
   /** The open cell whose hole a point falls in. */
   private holeAt(p: Panel, at: Vec3): number | null {
-    const [u, v] = this.coords(p, at);
+    return this.openAt(p, ...this.coords(p, at));
+  }
+  /** The same, by its place in the grid. */
+  openAt(p: Panel, u: number, v: number): number | null {
     if (u < 0 || v < 0 || u >= p.nx || v >= p.ny) return null;
     const c = p.base + Math.floor(v) * p.nx + Math.floor(u);
     if (this.state[c] !== 2) return null;
-    return inHole(c, ((u % 1) - 0.5) * CELL, ((v % 1) - 0.5) * CELL) ? c : null;
+    return inOpening(c, ((u % 1) - 0.5) * CELL, ((v % 1) - 0.5) * CELL, (i, j) => this.nextOpen(c, i, j)) ? c : null;
   }
-  /** Whether a ray that gets to a wall gets out at the other side: in and out through the same hole. */
+  /** The cell so many along and up from another, if it's open. */
+  nextOpen(cell: number, i: number, j: number): number | null {
+    const p = this.panelOf(cell);
+    const k = cell - p.base;
+    const [x, y] = [(k % p.nx) + i, Math.floor(k / p.nx) + j];
+    const c = p.base + y * p.nx + x;
+    return x >= 0 && y >= 0 && x < p.nx && y < p.ny && this.state[c] === 2 ? c : null;
+  }
+  /** Whether two cells are the same or touch each other. */
+  private together(p: Panel, a: number, b: number): boolean {
+    const [i, j] = [a - p.base, b - p.base];
+    return Math.abs((i % p.nx) - (j % p.nx)) <= 1 && Math.abs(Math.floor(i / p.nx) - Math.floor(j / p.nx)) <= 1;
+  }
+  /** Whether a ray that gets to a wall gets out at the other side: in and out through the same opening. */
   crossesWall(panel: number, o: Vec3, d: Vec3): boolean {
     const p = this.panels[panel]!;
     if (!p.open) return false;
@@ -249,14 +290,16 @@ export class Breaks {
     if (Math.abs(dz) < 1e-6) return false;
     const at = (t: number) => this.holeAt(p, { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t });
     const c = at((b.hz - oz) / dz);
-    return c !== null && c === at((-b.hz - oz) / dz);
+    const e = c === null ? null : at((-b.hz - oz) / dz);
+    return e !== null && (c === e || (this.together(p, c!, e) && at(-oz / dz) !== null));
   }
   crossesFloor(panel: number, o: Vec3, d: Vec3): boolean {
     const p = this.panels[panel]!;
     if (!p.open) return false;
     const at = (y: number) => this.holeAt(p, { x: o.x + (d.x * (y - o.y)) / d.y, y, z: o.z + (d.z * (y - o.y)) / d.y });
     const c = at(p.top);
-    return c !== null && c === at(this.under[c]!);
+    const e = c === null ? null : at(this.under[c]!);
+    return e !== null && (c === e || (this.together(p, c!, e) && at((p.top + this.under[c!]!) / 2) !== null));
   }
 
   panelOf(cell: number): Panel {

@@ -1,4 +1,4 @@
-import { applyLift, HIRED, idleInput, Match, prepareMap, TICK, GADGETS, projectileSpec, type Gadget, type GameEvent, type Input, type Player, type PreparedMap, type Projectile } from '@wts/sim';
+import { applyLift, applyRoll, HIRED, idleInput, Match, prepareMap, TICK, GADGETS, projectileSpec, type Gadget, type GameEvent, type Input, type Player, type PreparedMap, type Projectile } from '@wts/sim';
 import { applyFoe, applyOwn, applyPlayer, applyScores, foeKind, packInput, readInput, type FoeRow, type MatchStart, type PlayerRow, type RosterEntry, type Snapshot } from './protocol';
 
 /** How far in the past the others are drawn, seconds: there have to be snapshots on both sides. */
@@ -42,6 +42,7 @@ export class OnlineMatch {
     for (const p of start.players) this.join(p);
     for (const pane of start.panes) this.match.world.breakPane(pane);
     this.match.world.breaks?.load(start.broken);
+    for (const r of start.rolls) applyRoll(this.match.world, r);
     this.match.drain();
   }
 
@@ -134,6 +135,7 @@ export class OnlineMatch {
 
     match.world.lifts.forEach((l, i) => s.l[i] && applyLift(l, s.l[i]));
     this.lifts(0);
+    for (const r of s.k ?? []) applyRoll(match.world, r);
     if (s.me) {
       match.settle();
       const was = { x: me.x, y: me.y, z: me.z, alive: me.alive };
@@ -194,6 +196,8 @@ export class OnlineMatch {
       case 'toll':
       case 'mend':
         return e.player === id;
+      case 'trade':
+        return e.player === id || e.victim === id;
       case 'ask':
         return e.player === id || e.owner === id;
       case 'up':

@@ -30,7 +30,7 @@ El código está en `packages/sim/src/breaks.ts` (reglas y cifras), `packages/si
 
 | Parte | Qué le pasa | Por dónde pasan las balas |
 | --- | --- | --- |
-| Tabiques | Huecos, hasta 5 por tramo de 1,5 × 1,5 m | Solo por el hueco |
+| Tabiques | Huecos, hasta 9 por tramo de 1,5 × 1,5 m. Los que se tocan se unen en un boquete | Solo por el hueco |
 | Muros exteriores | Igual, pero aguantan el triple | Solo por el hueco |
 | Suelos de pisos altos, con el techo de debajo | Igual, por losetas de 1,5 × 1,5 m | Solo por el hueco, hacia arriba y hacia abajo |
 | Muebles, vallas y barandillas | Dañado y roto | Al azar: 3 de cada 10 si está dañado, 7 de cada 10 si está roto |
@@ -49,13 +49,13 @@ La duda era si hay que tener preparados los estados de daño de cada pared. **S�
 | --- | --- | --- |
 | Varios modelos de cada pared, de sana a rota | Sencilla de dibujar | El hueco sale donde diga el modelo, no donde se dispara. Hay que multiplicar cada pared por sus estados |
 | Recortar la pared durante la partida | El hueco sale en el punto exacto | Lento, da tirones en móvil, y servidor y navegador pueden acabar con recortes distintos |
-| **Cuadrícula fija de huecos posibles** (propuesta) | Sale donde se dispara, con un margen de 15 cm. Pesa muy poco, no recalcula nada y todos ven lo mismo | Ningún hueco pasa de 25 cm |
+| **Cuadrícula fija de huecos posibles** (propuesta) | Sale donde se dispara, con un margen de 15 cm. Pesa muy poco, no recalcula nada y todos ven lo mismo | Ningún hueco suelto pasa de 25 cm: los boquetes salen al unirse varios |
 
 ### La cuadrícula
 
 - Cada pared se divide en celdas de 30 cm, y cada celda admite un hueco de entre 14 y 25 cm, de borde irregular y sin centrar. El tamaño y la forma salen del número de la celda, así que todos ven lo mismo sin enviarlo.
 - Una celda tiene **tres estados**: sana, agrietada y abierta. El agrietado avisa de que está a punto de ceder.
-- Cada tramo de 5 × 5 celdas admite 5 abiertas. Al llegar al máximo, las demás se agrietan pero no ceden. Así la pared sigue sirviendo para cubrirse.
+- Cada tramo de 5 × 5 celdas admite 9 abiertas. Las que quedan pegadas forman una sola abertura. Al llegar al máximo, las demás se agrietan pero no ceden. Así la pared sigue sirviendo para cubrirse.
 - No hay celdas a menos de 15 cm de esquinas, puertas, ventanas ni encuentros con otra pared.
 - Los números son manejables: el mapa con más pared, la Estación, tiene unos 1.700 m², que son unas 18.500 celdas.
 
@@ -169,4 +169,4 @@ Empiezo por los huecos porque son lo más nuevo: si algo no convence, se ve pron
 
 ## Queda por confirmar
 
-¿Te encajan los huecos de unos 22 cm, con un máximo de 5 por tramo? Son las dos cifras que más cambian el juego. Las dos se podrán cambiar después sin rehacer nada.
+Los huecos son de unos 22 cm, y cada tramo admite nueve (empezó en cinco). Son las dos cifras que más cambian el juego, y las dos se pueden cambiar sin rehacer nada.

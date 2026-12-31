@@ -193,6 +193,7 @@ interface Body {
   vel: Vector3;
   spin: Vector3;
   asleep: boolean;
+  wake: () => void;
 }
 
 const DUST: Record<Surface | 'body', string> = { wall: '#d6d1c7', wood: '#a98660', metal: '#ffd9a0', glass: '#dff1f7', soft: '#d9d4cc', ground: '#9a8f7d', body: '#f0b23a' };
@@ -260,7 +261,7 @@ export class Effects {
       this.root.add(mesh);
     }
     this.root.add(this.particles.points);
-    for (const p of view.props) this.bodies.set(p.id, { object: p.object, half: (p.object.userData.half as number) ?? 0.1, vel: new Vector3(), spin: new Vector3(), asleep: true });
+    for (const p of view.props) this.bodies.set(p.id, { object: p.object, half: (p.object.userData.half as number) ?? 0.1, vel: new Vector3(), spin: new Vector3(), asleep: true, wake: p.wake });
   }
 
   setScale(height: number, fov: number) {
@@ -503,6 +504,7 @@ export class Effects {
     // Small things fly, big ones just topple.
     const k = (force * 1.9) / (0.55 + b.half * 2.2);
     b.asleep = false;
+    b.wake();
     b.vel.add(v2.set(dir.x * k + rnd(-0.3, 0.3), Math.max(0.9, dir.y * k + k * 0.55), dir.z * k + rnd(-0.3, 0.3)));
     b.vel.clampLength(0, 9);
     b.spin.set(dir.z * rnd(4, 9) + rnd(-2, 2), rnd(-5, 5), -dir.x * rnd(4, 9) + rnd(-2, 2));
@@ -620,6 +622,13 @@ export class Effects {
       } else if (v.lengthSq() < 0.01) {
         // Stuck somewhere, about to go off.
         if (smoke && Math.floor(this.time * 6) % 2) this.particles.emit({ at: r, n: 1, color: '#ff3a2a', speed: [0, 0], spread: 1, size: [0.12, 0.16], life: [0.02, 0.04], glow: 1 });
+      } else if (r.weapon === 'bumeran') {
+        // Leaning, or from behind there'd be nothing but an edge. The tips leave a ring in the air.
+        o.rotation.set(0.6, o.rotation.y + dt * 26, 0);
+        if (smoke) for (const s of [-1, 1]) {
+          v.set(s * 0.15, 0, 0.1).applyEuler(o.rotation);
+          this.particles.emit({ at: { x: r.x + v.x, y: r.y + v.y, z: r.z + v.z }, n: 1, color: '#fff3d6', speed: [0, 0.1], spread: 1, size: [0.02, 0.035], life: [0.15, 0.3], alpha: 0.6 });
+        }
       } else if (r.weapon === 'sumidero') {
         o.rotation.y += dt * 9;
         if (smoke) this.particles.emit({ at: r, n: 2, color: '#a35cff', speed: [0.2, 1.2], spread: 1, size: [0.06, 0.14], life: [0.2, 0.45], glow: 1 });

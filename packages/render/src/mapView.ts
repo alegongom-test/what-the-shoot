@@ -1,6 +1,6 @@
-import { catalogById, listLevels, pointInRing, signedArea, type PlanContent } from '@wts/core';
+import { catalogById, listLevels, pointInRing, signedArea, subtractShape, type MultiPolygon, type PlanContent, type Ring } from '@wts/core';
 import { liftRing, type GameMap } from '@wts/maps';
-import { buildBorder, canHide, Lift, type Thing, type World } from '@wts/sim';
+import { buildBorder, canHide, Lift, type Roller, type Thing, type World } from '@wts/sim';
 import { buildingItems, LevelStack, setBreakable, setHighDetail } from '@wts/three-builder';
 import { floorThumbnail, installFloorTextures } from '@wts/three-builder/textures';
 import {
@@ -15,11 +15,15 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   MeshStandardMaterial,
+  Path,
   PlaneGeometry,
   PointLight,
   RepeatWrapping,
+  Shape,
+  ShapeGeometry,
   SRGBColorSpace,
   TextureLoader,
+  Vector2,
   Vector3,
   type Material,
   type Object3D,
@@ -48,7 +52,10 @@ export interface LampSpot {
 
 export interface LooseProp {
   id: string;
+  /** It on its own. Empty until it's woken. */
   object: Object3D;
+  /** It's about to move: from now on it's drawn by itself, not with those around. */
+  wake: () => void;
 }
 
 /** A chunk, and what it's part of: a piece of furniture, a fence, or a surface that may get holes. */
@@ -197,6 +204,8 @@ export class MapView {
 
   private batch(source: Object3D, plan: PlanContent) {
     const buckets = new Map<string, { material: Material; chunks: Tagged[]; cast: boolean; receive: boolean }>();
+    /** Things on wheels, each on its own to be moved: around the middle of its base, but at its real height. */
+    const wheeled = new Map((this.world?.rolling ? this.world.rollers : []).map((r) => [r.thing.id, { roller: r, chunks: new Map<string, { material: Material; list: Tagged[]; cast: boolean }>() }] as const));
     const loose = new Map<string, { origin: Vector3; chunks: Map<string, { material: Material; list: Chunk[] }> }>();
     const furniture = new Map([plan, ...plan.levels].flatMap((l) => l.furniture.map((f) => [f.id, f] as const)));
     const nested = nestedRooms(plan);
@@ -250,6 +259,11 @@ export class MapView {
               const c = l.chunks.get(key);
               if (c) c.list.push(chunk);
               else l.chunks.set(key, { material, list: [chunk] });
+            } else if (f && wheeled.has(f.id)) {
+              const { chunks } = wheeled.get(f.id)!;
+              const c = chunks.get(key);
+              if (c) c.list.push(chunk);
+              else chunks.set(key, { material, list: [chunk], cast: o.castShadow });
             } else {
               if (!part.boundingBox) part.computeBoundingBox();
               part.boundingBox!.getCenter(centre).applyMatrix4(matrix);
@@ -287,6 +301,25 @@ export class MapView {
       this.root.add(caster);
       for (const { stretch, at } of waiting) stretch.shadow = { geo: caster.geometry, v0: at };
     }
+    for (const { roller, chunks } of wheeled.values()) {
+      const { home } = roller;
+      const object = new Group();
+      const back = new Matrix4().makeTranslation(-home.x, -home.y, -home.z);
+      for (const { material, list, cast } of chunks.values()) {
+        const own = list.map((c) => ({ ...c, skin: false, matrix: back.clone().multiply(c.matrix!) }));
+        const m = this.mesh(own, material);
+        this.breakable(m, own);
+        m.castShadow = cast && !material.transparent;
+        m.receiveShadow = true;
+        if (material.transparent) m.renderOrder = 1;
+        object.add(m);
+      }
+      object.position.set(home.x, home.y, home.z);
+      this.rollers.push({ roller, object, went: 0 });
+      this.root.add(object);
+    }
+    /** Until somebody knocks them, those of an area are drawn together: there may be a hundred. */
+    const still = new Map<string, { material: Material; list: Chunk[]; count: number; hide: ((g: BufferGeometry) => void)[] }>();
     for (const [id, l] of loose) {
       // Around its own centre, so it can tumble.
       const object = new Group();
@@ -300,15 +333,66 @@ export class MapView {
         }
       l.origin.y = (box.lo + box.hi) / 2;
       const back = new Matrix4().makeTranslation(-l.origin.x, -l.origin.y, -l.origin.z);
-      for (const { material, list } of l.chunks.values()) {
-        const m = this.mesh(list.map((c) => ({ ...c, matrix: back.clone().multiply(c.matrix!) })), material);
-        m.castShadow = m.receiveShadow = true;
-        object.add(m);
+      /** Takes it out of those that are still. */
+      const gone: (() => void)[] = [];
+      for (const [key, { material, list }] of l.chunks) {
+        const k = `${key}|${Math.floor(l.origin.x / AREA)}|${Math.floor(l.origin.y / 3)}|${Math.floor(l.origin.z / AREA)}`;
+        let s = still.get(k);
+        if (!s) still.set(k, (s = { material, list: [], count: 0, hide: [] }));
+        const from = s.count;
+        s.list.push(...list);
+        for (const c of list) s.count += c.geo.index?.count ?? c.geo.getAttribute('position').count;
+        const to = s.count;
+        s.hide.push((g) => gone.push(() => {
+          g.index!.array.fill(0, from, to);
+          g.index!.addUpdateRange(from, to - from);
+          g.index!.needsUpdate = true;
+        }));
       }
       object.position.copy(l.origin);
       object.userData.half = (box.hi - box.lo) / 2;
-      this.props.push({ id, object });
+      let awake = false;
+      const wake = () => {
+        if (awake) return;
+        awake = true;
+        for (const f of gone) f();
+        for (const { material, list } of l.chunks.values()) {
+          const m = this.mesh(list.map((c) => ({ ...c, matrix: back.clone().multiply(c.matrix!) })), material);
+          m.castShadow = m.receiveShadow = true;
+          object.add(m);
+        }
+      };
+      this.props.push({ id, object, wake });
       this.root.add(object);
+    }
+    for (const { material, list, hide } of still.values()) {
+      const m = this.mesh(list, material);
+      m.castShadow = m.receiveShadow = true;
+      for (const f of hide) f(m.geometry);
+      this.root.add(m);
+    }
+  }
+
+  private readonly rollers: { roller: Roller; object: Group; went: number }[] = [];
+  /** Takes what has wheels to where it is, smoothly, and tells which ones are to be heard. */
+  roll(dt: number, heard?: (at: { x: number; y: number; z: number }, fast: boolean) => void) {
+    const k = 1 - Math.exp(-dt * 22);
+    for (const r of this.rollers) {
+      const { roller, object: o } = r;
+      const turn = roller.yaw - roller.home.yaw - o.rotation.y;
+      const off = Math.atan2(Math.sin(turn), Math.cos(turn));
+      const [dx, dy, dz] = [roller.x - o.position.x, roller.y - o.position.y, roller.z - o.position.z];
+      const d = Math.hypot(dx, dy, dz);
+      if (d < 1e-4 && Math.abs(off) < 1e-4) continue;
+      // (Back in its place for a new match: at once.)
+      const go = d > 3 ? 1 : k;
+      o.position.set(o.position.x + dx * go, o.position.y + dy * go, o.position.z + dz * go);
+      o.rotation.y += off * go;
+      r.went += d * go;
+      if (r.went > 0.55) {
+        r.went = 0;
+        if (go < 1) heard?.(o.position, (d * go) / Math.max(dt, 1e-3) > 2.6);
+      }
     }
   }
 
@@ -446,7 +530,8 @@ export class MapView {
     tex.repeat.set(220, 220);
     tex.anisotropy = 8;
     const material = new MeshLambertMaterial({ map: tex, color: outdoor ? '#c9d0bd' : '#a8a59e' });
-    const geo = new PlaneGeometry(440, 440).rotateX(-Math.PI / 2);
+    const hollows = (this.map.plan.relief ?? []).filter((r) => r.height < 0);
+    const geo = hollows.length ? pierced(hollows.map((r) => r.ring)) : new PlaneGeometry(440, 440).rotateX(-Math.PI / 2);
     this.geometries.push(geo);
     const m = new Mesh(geo, material);
     m.position.y = -0.03;
@@ -470,6 +555,21 @@ export class MapView {
     g?.map?.dispose();
     g?.dispose();
   }
+}
+
+/** The plane of the surroundings, without the places where the ground sinks. */
+function pierced(rings: Ring[]): BufferGeometry {
+  let left: MultiPolygon = [[[[-220, -220], [220, -220], [220, 220], [-220, 220]]]];
+  for (const r of rings) left = subtractShape(left, r);
+  const loop = (r: Ring) => r.map((p) => new Vector2(p[0], p[1]));
+  const g = new ShapeGeometry(left.map((p) => {
+    const s = new Shape(loop(p[0]!));
+    s.holes = p.slice(1).map((h) => new Path(loop(h)));
+    return s;
+  }));
+  const uv = g.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) + 220) / 440, (uv.getY(i) + 220) / 440);
+  return g.rotateX(-Math.PI / 2);
 }
 
 /** Room id → how many rooms it's inside of. */

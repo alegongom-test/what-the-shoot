@@ -25,6 +25,9 @@ import {
   type Object3D,
 } from 'three';
 
+/** The things of themed.ts need this file loaded first: whoever wants something of it takes it from here. */
+export { water } from './themed';
+
 /**
  * Furniture is modelled procedurally in a unit box (x ∈ [-.5,.5], y ∈ [0,1], z ∈ [-.5,.5];
  * back = -z, front = +z) and scaled to the item size: w → x, h → y, d → z.

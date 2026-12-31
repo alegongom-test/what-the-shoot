@@ -22,6 +22,17 @@ function hen(g: Gun, at: [number, number, number], k: number) {
   }
 }
 
+/** Two blades and an elbow, with its stripes. */
+function boomerang(g: Gun, y: number, z: number, k: number) {
+  for (const s of [-1, 1]) {
+    const [a, b] = [Math.cos(0.95), Math.sin(0.95)];
+    const at = (d: number): [number, number, number] => [s * a * d * k, y, z + (b * d - 0.1) * k];
+    g.box('paint', at(0.12), [0.26 * k, 0.018 * k, 0.062 * k], [0, -s * 0.95, 0], 0.008 * k);
+    for (const d of [0.09, 0.15, 0.21]) g.box('accent', at(d), [0.022 * k, 0.021 * k, 0.064 * k], [0, -s * 0.95, 0], 0.003).parts[g.parts.length - 1]!.chunk.color!.set(d === 0.15 ? '#fff3d6' : '#ffd23e');
+  }
+  g.put('paint', cyl(0.038 * k, 0.038 * k, 0.019 * k, 18), [0, y, z - 0.095 * k]);
+}
+
 export const MAD: Record<string, Design> = {
   // Two bottles, a hose and a mouth with its pilot light.
   dragon: {
@@ -303,7 +314,100 @@ export const MAD: Record<string, Design> = {
       return { muzzle: v(0, 0.066, -0.3), left: v(-0.012, -0.012, 0.004), leftHold: 'fist', sight: v(0, 0.14, 0.36), stance: 'pistol', length: 0.36 };
     },
   },
+  // A keyboard with a barrel: the keys are the magazine, and the lid is up.
+  pianista: {
+    color: '#16161b',
+    build: (g) => {
+      g.grip('wood', 0.0, 0.1);
+      g.side('paint', [[0.14, 0.0], [0.14, 0.085], [-0.3, 0.085], [-0.34, 0.05], [-0.3, 0.0]], 0.1, 0, 0.01);
+      g.side('wood', [[0.14, 0.075], [0.27, 0.07], [0.285, -0.055], [0.255, -0.06], [0.21, 0.0], [0.14, 0.01]], 0.04, 0, 0.005);
+      // The lid, open to one side, with its stick.
+      g.box('paint', [0.066, 0.145, -0.1], [0.006, 0.12, 0.34], [0, 0, -0.35], 0.002);
+      g.stick('accent', [0.02, 0.09, -0.16], [0.07, 0.17, -0.16], 0.003);
+      g.mag(() => {
+        for (let i = 0; i < 9; i++) g.box('paint', [-0.058, 0.055, 0.09 - i * 0.03], [0.045, 0.012, 0.027], [0, 0, 0.12], 0.002).parts[g.parts.length - 1]!.chunk.color!.set('#fbf7ea');
+        for (const i of [0, 1, 3, 4, 5, 7]) g.box('black', [-0.05, 0.066, 0.075 - i * 0.03], [0.028, 0.012, 0.014], [0, 0, 0.12], 0.001);
+      });
+      g.tube('accent', 0.045, -0.32, -0.5, 0.03, 0.03, 0, 20);
+      g.tube('accent', 0.045, -0.48, -0.56, 0.032, 0.07, 0, 24);
+      g.tube('black', 0.045, -0.5605, -0.5615, 0.06, 0.06, 0, 24);
+      for (const p of g.parts.slice(-3, -1)) p.chunk.color!.set('#d9a83c');
+      // A candlestick for a sight.
+      g.stick('accent', [0, 0.09, -0.26], [0, 0.115, -0.26], 0.005);
+      return { muzzle: v(0, 0.045, -0.565), left: v(0, -0.012, -0.24), leftHold: 'under', sight: v(0, 0.15, 0.2), stance: 'shoulder', length: 0.86 };
+    },
+  },
+  // A rod, a reel, and a duck for a float.
+  cana: {
+    color: '#2f7f6a',
+    build: (g) => {
+      g.grip('wood', 0.018, 0.1);
+      g.side('paint', [[0.1, 0.018], [0.1, 0.075], [-0.2, 0.07], [-0.23, 0.045], [-0.2, 0.018]], 0.042, 0, 0.007);
+      stock(g, 'wood');
+      g.tube('wood', 0.05, -0.2, -0.36, 0.017, 0.014);
+      g.tube('paint', 0.05, -0.36, -0.86, 0.009, 0.004, 0, 10);
+      for (const [z, r] of [[-0.44, 0.014], [-0.6, 0.011], [-0.75, 0.009], [-0.86, 0.007]] as const) ring(g, 0.058, z, r, 0.0022, '#c9ced2');
+      g.mag(() => {
+        g.put('accent', cyl(0.042, 0.042, 0.034, 20), [0.045, 0.045, -0.09], [0, 0, Math.PI / 2], '#d8a03a');
+        for (const x of [0.026, 0.065]) g.put('steel', cyl(0.05, 0.05, 0.005, 20), [x, 0.045, -0.09], [0, 0, Math.PI / 2]);
+      });
+      g.stick('steel', [0.068, 0.045, -0.09], [0.076, 0.01, -0.075], 0.004);
+      ball(g, [0.086, 0.008, -0.075], 0.011, '#f4efe2');
+      g.stick('steel', [0, 0.05, -0.86], [0, -0.03, -0.875], 0.0012);
+      // The duck.
+      g.put('accent', new SphereGeometry(0.022, 14, 10).scale(1, 0.85, 1.25), [0, -0.045, -0.875], [0, 0, 0], '#ffd23e');
+      g.put('accent', new SphereGeometry(0.014, 12, 8), [0, -0.024, -0.893], [0, 0, 0], '#ffd23e');
+      g.put('accent', new ConeGeometry(0.006, 0.014, 8), [0, -0.025, -0.911], [-Math.PI / 2, 0, 0], '#ff7a1f');
+      g.box('black', [0, 0.083, -0.1], [0.01, 0.02, 0.014]);
+      return { muzzle: v(0, 0.05, -0.87), left: v(0, 0.022, -0.28), leftHold: 'under', sight: v(0, 0.115, 0.2), stance: 'shoulder', length: 1.15 };
+    },
+  },
+  // A crossbow without strings, and what it throws lying on top.
+  bumeran: {
+    color: '#a5482f',
+    build: (g) => {
+      g.grip('wood', 0.018, 0.1);
+      g.side('wood', [[0.1, 0.018], [0.1, 0.062], [-0.34, 0.058], [-0.37, 0.04], [-0.3, 0.018]], 0.05, 0, 0.007);
+      stock(g, 'wood');
+      for (const s of [-1, 1]) {
+        g.stick('steel', [s * 0.02, 0.045, -0.3], [s * 0.15, 0.045, -0.2], 0.008);
+        g.stick('accent', [s * 0.15, 0.045, -0.2], [s * 0.012, 0.07, -0.02], 0.003);
+        ball(g, [s * 0.152, 0.045, -0.198], 0.012, '#ffd23e');
+      }
+      for (let i = 0; i < 4; i++) g.box('paint', [0, 0.04, 0.06 - i * 0.1], [0.054, 0.03, 0.02], [0, 0, 0], 0.003);
+      g.mag(() => boomerang(g, 0.082, -0.24, 0.62));
+      g.box('black', [0, 0.1, -0.33], [0.006, 0.05, 0.008]);
+      return { muzzle: v(0, 0.08, -0.4), left: v(0, 0.012, -0.24), leftHold: 'under', sight: v(0, 0.135, 0.2), stance: 'shoulder', length: 0.69 };
+    },
+  },
+  // Two of everything, one of each colour, and each half where the other should be.
+  cambiazo: {
+    color: '#e9e4da',
+    build: (g) => {
+      g.grip('black', 0.02, 0.1);
+      g.side('paint', [[0.1, 0.02], [0.1, 0.09], [-0.18, 0.09], [-0.21, 0.06], [-0.18, 0.02]], 0.054, 0, 0.009);
+      stock(g, 'paint');
+      const two = ['#ff9a2e', '#2ea8ff'];
+      two.forEach((c, i) => {
+        const s = i ? 1 : -1;
+        g.box('accent', [s * 0.0285, 0.055, -0.04], [0.004, 0.036, 0.17], [0, 0, 0], 0.001).parts[g.parts.length - 1]!.chunk.color!.set(c);
+        // They cross on the way.
+        g.stick('steel', [s * 0.03, 0.055, -0.19], [-s * 0.03, 0.055, -0.34], 0.009).stick('steel', [-s * 0.03, 0.055, -0.34], [-s * 0.03, 0.055, -0.43], 0.011);
+        ball(g, [-s * 0.03, 0.055, -0.445], 0.02, c);
+      });
+      g.mag(() => {
+        // Two arrows chasing each other.
+        two.forEach((c, i) => {
+          g.put('gloss', new TorusGeometry(0.036, 0.008, 8, 18, Math.PI * 0.8), [0, 0.125, -0.05], [0, Math.PI / 2, i * Math.PI], c);
+          g.put('gloss', new ConeGeometry(0.018, 0.032, 10), [0, 0.125 + (i ? 1 : -1) * 0.022, -0.05 - (i ? -1 : 1) * 0.03], [i ? 0.6 : Math.PI + 0.6, 0, 0], c);
+        });
+      });
+      g.box('black', [0, 0.093, -0.05], [0.02, 0.012, 0.06]);
+      return { muzzle: v(0, 0.055, -0.465), left: v(0, 0.012, -0.16), leftHold: 'under', sight: v(0, 0.185, 0.2), stance: 'shoulder', length: 0.75 };
+    },
+  },
   // What flies, and what stays there.
+  boomerang: { color: '#a5482f', build: (g) => (boomerang(g, 0, 0, 1), small) },
   hen: { color: '#f6f1e4', build: (g) => (hen(g, [0, 0.2, 0], 1), [-1, 1].forEach((s) => g.stick('accent', [s * 0.04, 0.1, 0], [s * 0.045, 0.0, -0.01], 0.008)), small) },
   disco: { color: '#e8eef5', build: (g) => (g.put('steel', new IcosahedronGeometry(0.17, 3), [0, 0, 0], [0, 0, 0], '#eef4fb'), g.put('black', cyl(0.02, 0.02, 0.06, 10), [0, 0.18, 0]), small) },
   void: { color: '#08060c', build: (g) => (ball(g, [0, 0, 0], 0.13, '#08060c'), ring(g, 0, 0, 0.19, 0.01, '#c08bff'), small) },

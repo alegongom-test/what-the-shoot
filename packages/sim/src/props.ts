@@ -1,6 +1,6 @@
 import { eyeAt, forwardOf, JUMP, SPEED, type Match, type Player } from './match';
 import { roomFor, slideThing, thingBox, thingFits, thingHealth, thingRadius, tidySpot, wrapAngle, type Thing } from './things';
-import { STEP, type BoxCollider, type Vec3 } from './world';
+import { STEP, WADE, type BoxCollider, type Vec3 } from './world';
 
 /**
  * Hide and seek: everybody but one takes the shape of an object of the map, and has to last until
@@ -186,9 +186,10 @@ export function moveThing(m: Match, p: Player, dt: number) {
     m.settle();
   }
   const [sin, cos] = [Math.sin(p.yaw), Math.cos(p.yaw)];
-  p.sprinting = i.sprint && a > 0.4;
+  const wading = w.depth(p) > WADE.from;
+  p.sprinting = !wading && i.sprint && a > 0.4;
   // The big ones are a bit slower.
-  const speed = (p.sprinting ? SPEED.sprint * 0.95 : SPEED.run) * (1 - 0.14 * Math.min(1, t.w * t.d * t.h));
+  const speed = (p.sprinting ? SPEED.sprint * 0.95 : SPEED.run) * (1 - 0.14 * Math.min(1, t.w * t.d * t.h)) * (wading ? WADE.slow : 1);
   const k = 1 - Math.exp(-dt * (p.grounded ? 14 : 3));
   p.vx += ((-sin * a + cos * b) * speed - p.vx) * k;
   p.vz += ((-cos * a - sin * b) * speed - p.vz) * k;

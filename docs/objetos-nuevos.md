@@ -1,6 +1,6 @@
-# Objetos nuevos: lo hecho y lo pendiente
+# Objetos nuevos
 
-Plan de los objetos para los mapas actuales y los próximos. La primera parte ya está en el juego. La segunda necesita una decisión, y cada punto lleva la opción que se recomienda.
+Los objetos para los mapas actuales y los nuevos. Todo está ya en el juego.
 
 ## Hecho
 
@@ -8,7 +8,7 @@ Todos salen en el editor y se escriben en `packages/core/src/themed.ts` (tamaño
 
 | Grupo | Qué hay | Cómo se comporta |
 | --- | --- | --- |
-| Agua | Charco, estanque, arroyo, agua recta y suelo mojado | Se mueve y refleja el cielo. Es solo visual: se pisa sin mojarse ni ir más lento |
+| Agua | Charco, estanque, arroyo, agua recta y suelo mojado | Se mueve y refleja el cielo. Estos son solo un dibujo: el agua que frena es la del terreno (más abajo) |
 | Plantas | Arbusto, helecho, hierba alta, bambú, palmera, árbol de la selva y mangle | Se atraviesan, menos los troncos. El arbusto y el bambú tapan la vista, pero no paran balas |
 | Rocas y troncos | Roca pequeña, roca, peñasco, tronco caído y tocón | Paran balas y no se rompen. La pequeña se pisa andando, la mediana se salta y el peñasco cubre de pie |
 | Escaleras de mano | De pared y de cuerda | Se sube andando hacia ella, se baja hacia atrás y se suelta con un salto. También las usan los bots y los no muertos |
@@ -41,41 +41,42 @@ El móvil y los espejos ya estaban en el catálogo.
 
 Toda el agua de un mapa es un solo material que calcula unas ondas sencillas. No dibuja la escena otra vez para el reflejo, no usa texturas y no pasa por la red.
 
-## Pendiente de decidir
+## Lo que estaba por decidir, ya hecho
 
-### 1. Mapa de la jungla, con la casa del árbol
+### 1. Selva del Jaguar
 
-Las piezas están: árboles, mangles, bambú, arroyo, puentes, escala de cuerda y rocas. Falta el mapa.
+Mapa de 46 × 36 m para 18 personas. Un río lo cruza en diagonal, con el campamento en una orilla, el templo en ruinas en la otra y la casa del árbol en el centro.
 
-- **Propuesta:** un río en diagonal con dos puentes, un campamento a un lado, unas ruinas de piedra al otro y la casa del árbol en el centro.
-- **La casa:** una plataforma a 3,3 m con barandilla. Se llega por dos escalas de cuerda y por un puente colgante, para que nadie la guarde solo.
-- **A decidir:** tamaño. Se recomienda mediano, unos 45 × 35 m para 16 personas.
-- **Coste:** medio. Hay que vigilar el rendimiento con tanta planta y dibujar el tronco que atraviesa la casa.
+- **A la casa se sube** por una escalera, por dos escalas de cuerda y por el puente colgante que viene de la azotea del templo.
+- **El río** se cruza por los dos puentes o a pie, por cualquier parte.
+- Los helechos, arbustos y bambúes no frenan a nadie: solo tapan la vista.
 
-### 2. Ríos con profundidad
+### 2. Hipermercado Ganga
 
-Ahora el agua va a ras de suelo. Para que tenga cauce hay que poder hundir el suelo en una zona, algo que los planos no permiten.
+Mapa centrado en los objetos, de 44 × 34 m y dos plantas, para 20 personas. Tiene pasillos con góndolas llenas de cosas, frutería, cajas, almacén, cafetería, aparcamiento y una exposición de muebles arriba. Lleva doce objetos con ruedas.
 
-- **A decidir:** si el agua frena. Se recomienda que sí, un 30 % y con ruido de chapoteo, y que en ella no se pueda correr.
-- **Coste:** medio. Cambia el movimiento, así que hay que tocar también los bots y los no muertos.
+Estrena la **góndola de supermercado**, que también sale en el editor.
 
-### 3. Espejos que reflejan
+### 3. Terreno con desniveles y agua con profundidad
 
-Un reflejo real dibuja el mapa otra vez por cada espejo a la vista.
+La planta baja puede tener hundimientos de hasta 2 m y elevaciones de hasta 3 m, con agua o sin ella. Se dibujan en el editor con la herramienta **Terreno** (tecla T). En código, mira [Terreno](mapas.md#terreno).
 
-- **Recomendación:** dejarlos como están, o reflejar solo el más cercano y solo en calidad alta.
-- **Coste:** bajo, pero gasta mucho en equipos modestos.
+- **La gente** va un 30 % más lenta en el agua, no puede correr y chapotea.
+- **Los no muertos** no notan el agua.
+- Las orillas siempre se pueden subir andando.
 
 ### 4. Objetos que se empujan
 
-Carritos, sillas de oficina y carros se rompen, pero no ruedan al chocar con ellos. Los objetos pequeños sí salen despedidos, pero solo en la pantalla de cada persona. Con algo que tapa balas eso no vale: todas las personas tienen que verlo en el mismo sitio.
+Seis tipos ruedan al andar o correr contra ellos: silla de oficina, carrito de bebé, carrito de la compra, carretilla de obra, carro de equipaje y carro con baldas. Los más pesados cuestan más. También los mueven los disparos y las explosiones.
 
-- **Recomendación:** empezar por cinco o seis tipos con ruedas y un máximo de doce por mapa, movidos por el servidor.
-- **Coste:** alto. Los bots y los no muertos tienen que contar con que el camino cambia.
+- **Dejan pasar:** quien camina contra uno lo aparta, y si no tiene hueco lo atraviesa. No frenan, porque en línea eso daría tirones. Nadie se queda atascado, tampoco los no muertos.
+- **Los mueve el servidor**, así que todos los ven en el mismo sitio.
+- **En el modo Objetos no ruedan**, para que no delaten a nadie.
 
-### 5. Agujeros grandes
+### 5. Boquetes
 
-Cada agujero tiene ya su tamaño, de 14 a 25 cm, y su forma. Para tener boquetes mayores habría que unir los que están juntos.
+Los agujeros que se tocan se unen en uno solo. Una explosión abre hasta cinco por pared, y cada tramo admite nueve. Se puede mirar y disparar por ellos, pero no pasar.
 
-- **A decidir:** si se puede pasar por ellos. Se recomienda que no: solo mirar y disparar. Si se pudiera, cambiarían los caminos y las puertas de pago dejarían de cerrar.
-- **Coste:** medio si no se pasa, alto si se pasa.
+### 6. Espejos
+
+Se quedan como estaban, sin reflejo de verdad: dibujar el mapa otra vez por cada espejo gasta demasiado en equipos modestos.

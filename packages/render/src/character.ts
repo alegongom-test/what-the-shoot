@@ -57,6 +57,9 @@ const GHOST = new MeshBasicMaterial({ color: '#ff4a3a', transparent: true, opaci
 const SAME = new MeshStandardMaterial({ color: '#8b8f94', roughness: 0.75 });
 /** Not quite there: whoever is still choosing what to turn into. */
 export const CLOAK = new MeshStandardMaterial({ color: '#cfe0e6', transparent: true, opacity: 0.07, roughness: 0.15, depthWrite: false });
+/** Turned into ice, and on the way to it. */
+export const ICE = new MeshStandardMaterial({ color: '#a8e2ff', emissive: '#2f7fb0', emissiveIntensity: 0.35, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.88 });
+export const COLD = new MeshStandardMaterial({ color: '#8fb8cc', roughness: 0.5 });
 const FAINT = new MeshStandardMaterial({ color: '#a9e4ff', emissive: '#3f8fb8', emissiveIntensity: 0.5, transparent: true, opacity: 0.38, roughness: 0.4, depthWrite: false });
 
 /** Grip position in chest space for each way of holding: ready, aiming. */
@@ -188,11 +191,21 @@ export class Character {
   }
   /** Camouflaged: next to nothing for a rival, see-through for a mate. Otherwise as `setSame`. */
   setCloak(who: 'foe' | 'mate' | null, same: boolean) {
-    this.wear(who === 'foe' ? CLOAK : who === 'mate' ? FAINT : same ? SAME : null);
+    this.wear(who === 'foe' ? CLOAK : who === 'mate' ? FAINT : this.daze.frozen ? ICE : same ? SAME : this.daze.cold ? COLD : null);
     if (this.weapon && who !== this.cloaked) this.weapon.group.visible = !who;
     this.cloaked = who;
   }
   private cloaked: 'foe' | 'mate' | null = null;
+  private daze = { frozen: false, cold: false, dance: false, float: false };
+  private hung = 0;
+  private scale = 1;
+  /** What the crazy weapons do to people. (It shows with the next `setCloak`.) `size`: next to their usual one. */
+  setDaze(s: { frozen: boolean; cold: boolean; dance: boolean; float: boolean }, size: number, dt: number) {
+    this.daze = s;
+    if (Math.abs(size - this.scale) < 1e-3) return;
+    this.scale += (size - this.scale) * (1 - Math.exp(-dt * 9));
+    this.object.scale.setScalar(this.scale);
+  }
   /** See-through, and without a weapon. */
   setFaint(on: boolean) {
     this.wear(on ? FAINT : null);
@@ -249,7 +262,12 @@ export class Character {
     return out.copy((laser && a.laser) || a.muzzle).applyMatrix4(this.weapon.group.matrixWorld);
   }
 
-  update(dt: number, p: Pose) {
+  update(dt: number, p: Pose): void {
+    // Not a finger, until it breaks.
+    if (this.daze.frozen && !this.dead) {
+      this.object.position.set(p.x, p.y, p.z);
+      return;
+    }
     this.time += dt;
     const { bones } = this.rig;
     const ease = (k: number) => 1 - Math.exp(-dt * k);
@@ -273,6 +291,13 @@ export class Character {
 
     this.object.position.set(p.x, p.y, p.z);
     this.object.rotation.set(0, p.yaw + Math.PI, 0);
+    this.hung += ((this.daze.float && !this.dead ? 1 : 0) - this.hung) * ease(8);
+    if (this.hung > 0.02) this.object.rotation.set(Math.sin(this.time * 2.1) * 0.5 * this.hung, p.yaw + Math.PI, Math.sin(this.time * 1.6 + 1) * 0.6 * this.hung);
+    const beat = this.daze.dance && !this.dead ? this.time * 7.5 : null;
+    if (beat !== null) {
+      this.object.rotation.y += Math.sin(beat / 2) * 0.8;
+      this.object.position.y += Math.abs(Math.sin(beat)) * 0.07;
+    }
 
     const c = smooth(clamp(p.crouch));
     const run = clamp(this.speed / 5);
@@ -293,6 +318,10 @@ export class Character {
     bones.chest.position.y = RIG.chest + breath;
     bones.chest.rotation.set(lean, -Math.sin(this.phase) * 0.09 * run * (0.4 + this.sprint) - blade, 0);
     bones.head.rotation.set(-p.pitch * 0.75 - lean * 0.9 + p.ads * 0.05, blade * 0.95, p.ads * -0.09);
+    if (beat !== null) {
+      bones.chest.rotation.z = Math.sin(beat) * 0.3;
+      bones.head.rotation.x += Math.abs(Math.sin(beat)) * 0.35 - 0.1;
+    }
 
     // Legs.
     for (const s of [1, -1] as const) {

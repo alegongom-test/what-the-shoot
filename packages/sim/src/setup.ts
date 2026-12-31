@@ -1,4 +1,4 @@
-import { isOutdoor, listLevels, levelElevation, levelView, pointInRing } from '@wts/core';
+import { groundOf, isOutdoor, listLevels, levelElevation, levelView, pointInRing } from '@wts/core';
 import { liftRing, type GameMap, type Pickup, type Spawn, type Zone } from '@wts/maps';
 import { Gates } from './gates';
 import { Nav } from './nav';
@@ -70,7 +70,9 @@ function spread(nav: Nav, n: number, taken: Vec3[] = []): Vec3[] {
 /** In a room and on its floor: not halfway up a staircase. */
 const onFloor = (nav: Nav, p: Vec3) => {
   const at = roomAtPoint(nav.world.plan, p);
-  return !!at && Math.abs(p.y - levelElevation(nav.world.plan, at.level)) < 0.3;
+  const base = at?.level === null ? (groundOf(nav.world.plan)?.at(p.x, -p.z) ?? 0) : 0;
+  // (Nor in the water.)
+  return !!at && Math.abs(p.y - levelElevation(nav.world.plan, at.level) - base) < 0.3 && !nav.world.depth(p);
 };
 /** Some room around: not wedged in a corner. */
 const open = (nav: Nav, p: Vec3) => {

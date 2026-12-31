@@ -8,6 +8,7 @@ import * as st from '../store';
 import { ready } from '../thumbs';
 
 const canvas = ref<HTMLCanvasElement>();
+const { tool } = st;
 const vp: Viewport = { s: 34, x: 200, y: 400 };
 let [W, H] = [1, 1];
 let ghost: Ghost = {};
@@ -31,6 +32,7 @@ watch([st.map, st.level, st.sel, st.zoneColors, ready], redraw);
 watch(st.tool, () => {
   chain = null;
   corner = null;
+  trace = [];
   ghost = {};
   hover = null;
   if (st.tool.value !== 'select') st.sel.value = null;
@@ -89,6 +91,8 @@ function pick(p: Vec2): ops.Sel | null {
   if (lift) return { kind: 'lifts', id: lift.id };
   const z = here(m.zones).find((x) => dist(x.p, p) < x.r);
   if (z) return { kind: 'zones', id: z.id };
+  const t = ops.reliefAt(c, p);
+  if (t) return { kind: 'relief', id: t.id };
   const r = c.rooms.find((x) => pointInRing(p, x.polygon));
   return r ? { kind: 'room', id: r.id } : null;
 }
@@ -109,7 +113,20 @@ function snapWall(p: Vec2, from: Vec2 | null, free: boolean, ignore?: string): V
 // ---------- tools ----------
 let chain: Vec2 | null = null;
 let corner: Vec2 | null = null;
-type Drag = { sel: ops.Sel; handle?: Handle['kind']; grab: Vec2; from: Vec2; applied: Vec2; started: boolean };
+/** Points of the ground being drawn. */
+let trace: Vec2[] = [];
+function finishTrace() {
+  const points = trace;
+  trace = [];
+  ghost = {};
+  if (points.length) {
+    const made = ops.addRelief(st.view.value!, points, st.options.ground);
+    if (made) st.editFloor(() => made.content);
+    else st.say((st.view.value!.relief?.length ?? 0) >= ops.MOST_RELIEF ? `Un mapa puede tener hasta ${ops.MOST_RELIEF} desniveles.` : st.options.ground.shape === 'river' ? 'Un río necesita al menos dos puntos.' : 'Marca al menos tres puntos.');
+  }
+  redraw();
+}
+type Drag = { sel: ops.Sel; handle?: Handle['kind']; i?: number; grab: Vec2; from: Vec2; applied: Vec2; started: boolean };
 let drag: Drag | null = null;
 
 function hoverAt(p: Vec2, free: boolean) {
@@ -146,6 +163,13 @@ function hoverAt(p: Vec2, free: boolean) {
     case 'object':
       ghost.furniture = ops.makeFurniture(c, o.object, snap(p, free), o.turn);
       break;
+    case 'relief': {
+      const q = snap(p, free);
+      ghost.point = q;
+      const points = [...trace, q];
+      if (trace.length) ghost.relief = { points, ring: ops.reliefRing(points, o.ground) };
+      break;
+    }
     case 'light':
       ghost.spot = { p: snap(p, free), color: '#fff1d6' };
       break;
@@ -178,14 +202,14 @@ function press(p: Vec2, free: boolean, at: Vec2) {
     case 'select': {
       const h = handles(vp, st.map.value!, c, st.sel.value).find((x) => dist(x.at, at) < 13);
       if (h) {
-        drag = { sel: st.sel.value!, handle: h.kind, grab: [0, 0], from: at, applied: [0, 0], started: false };
+        drag = { sel: st.sel.value!, handle: h.kind, i: h.i, grab: [0, 0], from: at, applied: [0, 0], started: false };
         return;
       }
       const s = pick(p);
       const again = s?.kind === st.sel.value?.kind && s?.id === st.sel.value?.id;
       st.sel.value = s;
       // A wall moves only once it's selected, so that choosing one never shifts it by accident.
-      if (!s || s.kind === 'room' || (s.kind === 'wall' && !again)) return 'pan';
+      if (!s || s.kind === 'room' || ((s.kind === 'wall' || s.kind === 'relief') && !again)) return 'pan';
       const o0 = origin(s);
       drag = { sel: s, grab: [o0[0] - p[0], o0[1] - p[1]], from: at, applied: [0, 0], started: false };
       return;
@@ -224,6 +248,17 @@ function press(p: Vec2, free: boolean, at: Vec2) {
       if (f) st.editFloor((x) => ops.addFurniture(x, f));
       break;
     }
+    case 'relief': {
+      if (st.level.value !== null) {
+        st.say('El terreno solo cambia en la planta baja.');
+        break;
+      }
+      const q = snap(p, free);
+      // Back to the first point: done.
+      if (o.ground.shape === 'area' && trace.length > 2 && dist(q, trace[0]!) < Math.max(0.1, px(10))) finishTrace();
+      else if (!trace.length || dist(q, trace.at(-1)!) > 0.05) trace.push(q);
+      break;
+    }
     case 'light':
       st.editFloor((x) => ({ ...x, lights: [...x.lights, ops.makeLight(x, snap(p, free))] }));
       break;
@@ -256,6 +291,7 @@ function press(p: Vec2, free: boolean, at: Vec2) {
 function origin(s: ops.Sel): Vec2 {
   const c = st.view.value!;
   if (ops.isSpot(s.kind)) return ops.spotOf(st.map.value!, s)!.p;
+  if (s.kind === 'relief') return c.relief!.find((r) => r.id === s.id)!.ring[0]!;
   if (s.kind === 'node') return c.walls.nodes.find((n) => n.id === s.id)!.p;
   if (s.kind === 'wall') return c.walls.nodes.find((n) => n.id === c.walls.edges.find((e) => e.id === s.id)!.a)!.p;
   const x = s.kind === 'furniture' ? c.furniture.find((f) => f.id === s.id) : c.lights.find((l) => l.id === s.id);
@@ -279,6 +315,10 @@ function dragTo(p: Vec2, at: Vec2, free: boolean) {
     else if (sel.kind === 'lifts') st.edit((m) => ops.patch(m, st.level.value, sel, { rot: a }), live);
     else st.editFloor((c) => ops.moveFurniture(c, sel.id, o, a), live);
     return;
+  }
+  if (d.handle === 'corner') {
+    const [q, o] = [snap(p, free), st.view.value!.relief!.find((r) => r.id === sel.id)!.ring[d.i!]!];
+    return st.editFloor((c) => ops.moveRelief(c, sel.id, [q[0] - o[0], q[1] - o[1]], d.i), live);
   }
   if (d.handle === 'bend') return st.editFloor((c) => ops.bendWallTo(c, sel.id, p), live);
   if (d.handle === 'radius') return st.edit((m) => ops.patch(m, st.level.value, sel, { r: Math.min(10, Math.max(0.8, +dist(p, origin(sel)).toFixed(1))) }), live);
@@ -312,6 +352,10 @@ function dragTo(p: Vec2, at: Vec2, free: boolean) {
     if (sel.kind === 'wall') {
       const o = origin(sel);
       return ops.moveWallBy(c, sel.id, [to[0] - o[0], to[1] - o[1]]);
+    }
+    if (sel.kind === 'relief') {
+      const o = origin(sel);
+      return ops.moveRelief(c, sel.id, [to[0] - o[0], to[1] - o[1]]);
     }
     if (sel.kind === 'light') return { ...c, lights: c.lights.map((l) => (l.id === sel.id ? { ...l, position: [to[0], to[1], l.position[2]] } : l)) };
     const f = c.furniture.find((x) => x.id === sel.id)!;
@@ -403,7 +447,7 @@ function up(e: PointerEvent) {
 }
 function leave() {
   hover = null;
-  if (!chain && !corner) ghost = {};
+  if (!chain && !corner && !trace.length) ghost = {};
   redraw();
 }
 function wheel(e: WheelEvent) {
@@ -430,13 +474,13 @@ function key(e: KeyboardEvent) {
     ? { z: () => (e.shiftKey ? st.redo() : st.undo()), y: st.redo, d: st.duplicateSelected, s: st.saveNow }
     : {
         escape: () => {
-          if (chain || corner) chain = corner = null;
+          if (chain || corner || trace.length) (chain = corner = null), (trace = []);
           else if (st.tool.value !== 'select') st.tool.value = 'select';
           else st.sel.value = null;
           ghost = {};
           redraw();
         },
-        enter: () => ((chain = null), (ghost = {}), redraw()),
+        enter: () => (st.tool.value === 'relief' ? finishTrace() : ((chain = null), (ghost = {}), redraw())),
         delete: st.removeSelected,
         backspace: st.removeSelected,
         ' ': () => (space = true),
@@ -452,6 +496,7 @@ function key(e: KeyboardEvent) {
         e: () => (st.tool.value = 'opening'),
         o: () => (st.tool.value = 'object'),
         l: () => (st.tool.value = 'light'),
+        t: () => (st.tool.value = 'relief'),
         p: () => (st.tool.value = 'spot'),
         f: fit,
         arrowleft: () => st.nudge(-step, 0),
@@ -509,7 +554,7 @@ onBeforeUnmount(() => {
     @pointerleave="leave"
     @wheel.prevent="wheel"
     @contextmenu.prevent
-    @dblclick="(chain = null), (ghost = {}), redraw()"
+    @dblclick="tool === 'relief' ? finishTrace() : ((chain = null), (ghost = {}), redraw())"
   />
 </template>
 

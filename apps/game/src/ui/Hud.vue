@@ -36,6 +36,7 @@ const zoneText = computed(() => {
 <template>
   <div class="hud" :class="{ calm: hud.calm }">
     <div v-if="hud.blind" class="blind" :class="{ soft: settings.softFlash }" :style="{ opacity: hud.blind }" />
+    <div v-if="hud.ice" class="ice" :style="{ opacity: hud.ice }" />
     <div class="danger" :class="{ on: low }" />
 
     <div v-if="dark" class="dark" role="status">
@@ -468,6 +469,12 @@ const zoneText = computed(() => {
 .blind {
   inset: 0;
   background: #fff;
+}
+.ice {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 35%, rgb(190 232 255 / 45%) 75%, rgb(232 248 255 / 85%));
+  transition: opacity 0.15s;
 }
 .blind.soft {
   background: #0b0d10;
