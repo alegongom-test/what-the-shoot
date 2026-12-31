@@ -16,6 +16,7 @@ const room = computed(() => (sel.value?.kind === 'room' ? find(view.value!.rooms
 const item = computed(() => (sel.value?.kind === 'furniture' ? find(view.value!.furniture) : undefined));
 const light = computed(() => (sel.value?.kind === 'light' ? find(view.value!.lights) : undefined));
 const opening = computed(() => (sel.value?.kind === 'opening' ? find(view.value!.openings) : undefined));
+const relief = computed(() => (sel.value?.kind === 'relief' ? find(view.value!.relief ?? []) : undefined));
 const spawn = computed(() => (sel.value?.kind === 'spawns' ? find(map.value!.spawns) : undefined));
 const pickup = computed(() => (sel.value?.kind === 'pickups' ? find(map.value!.pickups) : undefined));
 const zone = computed(() => (sel.value?.kind === 'zones' ? find(map.value!.zones) : undefined));
@@ -100,6 +101,15 @@ function turnTo(d: number) {
       <NumberField label="Alto" unit="m" :value="opening.height" :min="0.3" :max="view.settings.wallHeight - opening.sillHeight" :step="0.1" @change="patch({ height: $event })" />
       <NumberField v-if="opening.kind === 'window'" label="Altura del alféizar" unit="m" :value="opening.sillHeight" :min="0" :max="view.settings.wallHeight - 0.3" :step="0.1" @change="patch({ sillHeight: $event, height: Math.min(opening.height, view.settings.wallHeight - $event) })" />
       <p class="dim">{{ opening.kind === 'window' ? 'El cristal se rompe de un disparo; después se puede saltar por ella.' : 'Las puertas del juego son huecos abiertos.' }}</p>
+    </template>
+
+    <template v-else-if="relief">
+      <h2>{{ relief.height >= 0 ? 'Elevación' : relief.water ? 'Agua' : 'Hundimiento' }}</h2>
+      <NumberField label="Altura" unit="m" :value="relief.height" :min="-2" :max="3" :step="0.1" @change="patch({ height: $event })" />
+      <NumberField label="Ancho de la orilla" unit="m" :value="relief.bank" :min="0.3" :max="12" :step="0.1" @change="patch({ bank: $event })" />
+      <NumberField v-if="relief.height < 0" label="Profundidad del agua" unit="m" :value="relief.water ?? 0" :min="0" :max="2" :step="0.1" @change="patch({ water: $event >= 0.1 ? $event : undefined })" />
+      <p class="dim">La orilla se ensancha sola si hace falta: siempre se puede subir andando. Arrastra el conjunto o una de sus esquinas.</p>
+      <button @click="duplicateSelected">Duplicar</button>
     </template>
 
     <template v-else-if="light">

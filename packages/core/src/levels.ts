@@ -1,5 +1,6 @@
 import { footprintToWalls, newId } from './wallGraph';
 import { detectRooms } from './rooms';
+import { groundOf, settle } from './relief';
 import type { Level, PlanContent } from './schema';
 
 /**
@@ -62,7 +63,7 @@ export function levelView(c: PlanContent, id: LevelId): PlanContent {
   if (id === null) return c;
   const l = (c.levels ?? []).find((x) => x.id === id);
   if (!l) return c;
-  return { ...c, ...pick(l), entrance: undefined, startPoint: undefined };
+  return { ...c, ...pick(l), relief: undefined, entrance: undefined, startPoint: undefined };
 }
 
 /** Write an edited level view back into the full plan. */
@@ -123,7 +124,11 @@ export const renameLevel = (c: PlanContent, id: string, name: string): PlanConte
   levels: (c.levels ?? []).map((l) => (l.id === id ? { ...l, name } : l)),
 });
 
-/** Every floor as a level view with its elevation (ground first). */
+/** Every floor as a level view with its elevation (ground first), and what's on the ground at the height of the ground. */
 export function allLevelViews(c: PlanContent): { info: LevelInfo; content: PlanContent }[] {
-  return listLevels(c).map((info) => ({ info, content: levelView(c, info.id) }));
+  const ground = groundOf(c);
+  return listLevels(c).map((info) => {
+    const content = levelView(c, info.id);
+    return { info, content: ground && info.id === null ? { ...content, furniture: content.furniture.map((f) => settle(f, ground)) } : content };
+  });
 }

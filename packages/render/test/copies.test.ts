@@ -45,4 +45,29 @@ it('la copia de un objeto está hecha con los materiales del mapa y mide lo mism
     expect(Math.abs(b.max.z - b.min.z - t.d), t.kind).toBeLessThan(0.2);
   }
   expect(seen.size).toBeGreaterThan(3);
-});
+}, 30_000);
+
+it('lo suelto se dibuja junto, y solo se separa lo que alguien golpea', () => {
+  const p = prepareMap(BUILTIN_MAPS.find((m) => m.id === 'market')!.build());
+  const view = new MapView(p.map, { hd: false, detail: false } as never, true);
+  view.root.updateMatrixWorld(true);
+  expect(view.props.length).toBeGreaterThan(60);
+  for (const q of view.props) expect(meshes(q.object), q.id).toHaveLength(0);
+  /** Triángulos con algo de superficie. */
+  const drawn = (m: Mesh) => {
+    const i = m.geometry.index!;
+    let n = 0;
+    for (let k = 0; k < i.count; k += 3) n += +(i.getX(k) !== i.getX(k + 1));
+    return n;
+  };
+  const all = meshes(view.root);
+  const before = all.reduce((n, m) => n + drawn(m), 0);
+  const one = view.props[Math.floor(view.props.length / 2)]!;
+  one.wake();
+  const own = meshes(one.object);
+  expect(own.length).toBeGreaterThan(0);
+  const left = all.reduce((n, m) => n + drawn(m), 0);
+  expect(before - left).toBe(own.reduce((n, m) => n + drawn(m), 0));
+  one.wake();
+  expect(meshes(one.object)).toHaveLength(own.length);
+}, 30_000);

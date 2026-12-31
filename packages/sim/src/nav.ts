@@ -1,5 +1,5 @@
 import { inRooms } from './rooms';
-import { STEP, VAULT, type Ladder, type Vec3, type World } from './world';
+import { STEP, VAULT, WADE, type Ladder, type Vec3, type World } from './world';
 
 /**
  * Walkable grid of a map, over every floor: a cell can hold several nodes, one per surface.
@@ -97,7 +97,7 @@ export class Nav {
     for (let a = 0; a < n; a++) {
       let free = 0;
       for (let k = 0; k < 8; k++) if (this.links[a * 8 + k]! >= 0) free++;
-      this.tight[a] = (8 - free) * 0.08;
+      this.tight[a] = (8 - free) * 0.08 + (world.depth(this.nodes[a]!) > WADE.from ? WADE.toil : 0);
     }
     for (const l of world.ladders) this.ladder(l);
     // Components. The playable one has the most nodes inside rooms (the street around may be larger).
@@ -329,7 +329,7 @@ export class Nav {
   }
 
   private levelsAt(x: number, z: number): number[] {
-    const out = [0];
+    const out = [this.world.bed(x, z)];
     for (const s of this.world.slabs) if (!s.roof && x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) out.push(this.world.groundHeight(x, z, s.y1 + 0.01));
     for (const r of this.world.ramps) {
       const h = this.world.rampHeight(r, x, z);
@@ -345,7 +345,8 @@ export class Nav {
     const p = w.resolve(x, z, level + STEP, level + HEIGHT);
     if (Math.hypot(p.x - x, p.z - z) > 0.2) return;
     const y = w.groundHeight(p.x, p.z, level + STEP);
-    if (y < level - 0.05 || !w.fits(p.x, p.z, y, HEIGHT)) return;
+    // (Nudged down a bank, the ground is somewhat lower.)
+    if (y < level - (this.world.ground ? 0.3 : 0.05) || !w.fits(p.x, p.z, y, HEIGHT)) return;
     const on = this.flightAt(p.x, p.z, y);
     if (on >= 0 && !this.inside(on, p.x, p.z, 0)) return;
     const key = j * this.cols + i;

@@ -5,7 +5,7 @@ import {
   autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, flowWater, GateView, HordeView, isTouch, Lighting, MapView, Pickups, PRESETS, QUALITY, REACH, roomFor, Sight, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality, type Rider,
 } from '@wts/render';
 import {
-  aimedThing, AID, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeAt, eyeOf, forwardOf, giftById, RIDES, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, unseen, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, sayable, STREAK_LEVELS, type Phrase, type PhraseId, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally,
+  aimedThing, AID, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, foeById, fullHealth, eyeAt, eyeOf, forwardOf, giftById, RIDES, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, unseen, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, sayable, STREAK_LEVELS, type Phrase, type PhraseId, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally, WADE, applyRoll,
 } from '@wts/sim';
 import { ACESFilmicToneMapping, Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { reactive } from 'vue';
@@ -437,6 +437,7 @@ export class Game {
       const pane = this.view.panes.get(id);
       if (pane) pane.visible = false;
     }
+    for (const r of now.rolls) applyRoll(this.match.world, r);
     const { breaks } = this.match.world;
     if (breaks) {
       breaks.load(now.broken);
@@ -1225,6 +1226,7 @@ export class Game {
           break;
         case 'step':
           if (this.match.player(e.player)?.form) sound.slide(e.player === me.id ? undefined : e.at, e.loud, e.player !== me.id && this.muffled(e.at));
+          else if (this.match.world.depth(e.at) > WADE.from) sound.splash(e.player === me.id ? undefined : e.at, e.player !== me.id && this.muffled(e.at));
           else if (e.player === me.id) sound.step(undefined, e.loud);
           else sound.step(e.at, e.loud, this.muffled(e.at));
           break;
@@ -1599,6 +1601,7 @@ export class Game {
     this.watchHunt(step);
     this.effects.setScale(this.canvas.height, camera.fov);
     flowWater(step);
+    this.view.roll(step, (at, fast) => this.sound.trundle(at, fast));
     this.effects.update(step, match.projectiles);
     this.effects.gadgets(match.gadgets, step, (id) => {
       const o = match.player(id);

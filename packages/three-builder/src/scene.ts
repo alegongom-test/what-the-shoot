@@ -1,9 +1,10 @@
-import { allLevelViews, catalogById, CUSTOM_PREFIX, isLow, levelStairs, levelVoids, SLAB_THICKNESS, stairRing, type FurnitureItem, type LevelStairs, type LevelVoids, type PlanContent } from '@wts/core';
+import { allLevelViews, area, groundOf, interiorPoint, pointInRing, catalogById, CUSTOM_PREFIX, isLow, levelStairs, levelVoids, SLAB_THICKNESS, stairRing, type FurnitureItem, type LevelStairs, type LevelVoids, type PlanContent, type Room } from '@wts/core';
 import { Group, Light, Mesh, type Material, type Object3D } from 'three';
 import { buildCeilingMesh, buildFloorMesh, buildFloors, buildSlabMesh, ceilingHeight, hasCeiling, innerRing } from './floors';
 import { buildFurniture } from './furniture';
 import { buildLight, lightRange } from './lights';
 import { buildStairwell } from './stairwell';
+import { buildRelief } from './relief';
 import { buildRoomTrim } from './trim';
 import { buildWallMesh, wallDescriptors } from './walls';
 
@@ -96,10 +97,14 @@ export class SceneBuilder {
   update(content: PlanContent, opts: { wallBase?: number; stairs?: LevelStairs; voids?: LevelVoids } = {}): Group {
     const arriving = opts.stairs?.arriving ?? [];
     const own = opts.voids?.own ?? [];
-    const floorCuts = [...arriving.map(stairRing), ...own];
+    const ground = groundOf(content);
+    const floorCuts = [...arriving.map(stairRing), ...own, ...(ground?.list ?? []).filter((r) => r.height < 0).map((r) => r.ring)];
     const ceilingCuts = [...(opts.stairs?.leaving ?? []).map(stairRing), ...(opts.voids?.above ?? [])];
     // The rooms that have a floor.
     const solid = own.length ? content.rooms.filter((r) => r.kind !== 'void') : content.rooms;
+    // A house in the middle of a yard or of a deck: each has its own floor, and the big one goes around it.
+    const middles = content.rooms.map((r) => ({ r, size: area(r.polygon), p: interiorPoint(r.polygon) }));
+    const inside = (r: Room) => middles.filter((o) => o.r !== r && o.r.kind !== 'void' && o.size < area(r.polygon) && pointInRing(o.p, r.polygon)).map((o) => o.r.polygon);
     const cutKey = (rings: unknown[]) => (rings.length ? JSON.stringify(rings) : '');
     this.sync(
       'wall',
@@ -116,16 +121,16 @@ export class SceneBuilder {
       this.sync(
         'floor',
         [
-          ...solid.map((r) => ({
+          ...solid.map((r) => ({ r, cuts: [...floorCuts, ...inside(r)] })).map(({ r, cuts }) => ({
             id: r.id,
-            key: JSON.stringify([r.polygon, r.floorMaterial, r.name, r.kind]) + cutKey(floorCuts),
-            build: () => buildFloorMesh(r, floorCuts),
+            key: JSON.stringify([r.polygon, r.floorMaterial, r.name, r.kind]) + cutKey(cuts),
+            build: () => buildFloorMesh(r, cuts),
           })),
           // Upper floors: what the slab shows from below and at its edges.
-          ...(opts.wallBase ? solid : []).map((r) => ({
+          ...(opts.wallBase ? solid : []).map((r) => ({ r, within: inside(r) })).map(({ r, within }) => ({
             id: `slab:${r.id}`,
-            key: JSON.stringify([r.polygon, r.name, opts.wallBase]) + cutKey(floorCuts),
-            build: () => buildSlabMesh(r, floorCuts, arriving.map(stairRing), -opts.wallBase!),
+            key: JSON.stringify([r.polygon, r.name, r.kind, r.floorMaterial?.color, opts.wallBase]) + cutKey([...floorCuts, ...within]),
+            build: () => buildSlabMesh(r, [...floorCuts, ...within], [...arriving.map(stairRing), ...within], -opts.wallBase!),
           })),
           // Skirting boards and (HD) corner shading: they follow the walls, the doors and tiled faces.
           ...solid.map((r) => ({
@@ -141,6 +146,7 @@ export class SceneBuilder {
             build: () => buildRoomTrim(content, r) ?? new Group(),
           })),
           ...stairwellItems(arriving),
+          ...(ground ? [{ id: 'relief', key: JSON.stringify([content.relief, content.rooms.map((r) => [r.polygon, r.kind, r.floorMaterial])]), build: () => buildRelief(content, ground) }] : []),
         ],
       );
     } else {
@@ -157,10 +163,11 @@ export class SceneBuilder {
       'ceiling',
       content.rooms
         .filter((r) => hasCeiling(content, r))
-        .map((r) => ({
+        .map((r) => ({ r, cuts: [...(isLow(content, r) ? [] : ceilingCuts), ...inside(r)] }))
+        .map(({ r, cuts }) => ({
           id: r.id,
-          key: JSON.stringify([innerRing(content, r.polygon), r.ceilingMaterial, ceilingHeight(content, r), r.name]) + cutKey(ceilingCuts),
-          build: () => buildCeilingMesh(content, r, isLow(content, r) ? [] : ceilingCuts),
+          key: JSON.stringify([innerRing(content, r.polygon, true), r.ceilingMaterial, ceilingHeight(content, r), r.name]) + cutKey(cuts),
+          build: () => buildCeilingMesh(content, r, cuts),
         })),
     );
 

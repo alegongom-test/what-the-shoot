@@ -35,7 +35,7 @@ function leaks(plan: PlanContent): string[] {
               const d = { x: Math.cos(g) * Math.cos(up), y: Math.sin(up), z: Math.sin(g) * Math.cos(up) };
               const h = world.raycast(o, d, 3, 'see');
               // Walls of this floor only; railings and panes are thinner than what's drawn.
-              if (!h?.box || h.box.surface !== 'wall' || h.box.hz < 0.04 || o.y + d.y * h.t > top - 0.01) continue;
+              if (!h?.box || h.box.surface !== 'wall' || h.box.item || h.box.hz < 0.04 || o.y + d.y * h.t > top - 0.01) continue;
               ray.set(new Vector3(o.x, o.y, o.z), new Vector3(d.x, d.y, d.z));
               ray.far = 6;
               if ((ray.intersectObjects(near, true)[0]?.distance ?? Infinity) > h.t + 0.12) bad++;

@@ -1,6 +1,6 @@
 import { BUILTIN_MAPS, GameMap, type Team } from '@wts/maps';
 import type { CharacterSkin } from '@wts/render/skin';
-import { checkMap, describeRules, heard, hidersFit, isHunter, Match, modeById, packLift, gifts, prepareMap, rewardsOf, Tally, TICK, type GameEvent, type Loadout, type MatchResult, type PreparedMap, type RewardCounts } from '@wts/sim';
+import { checkMap, describeRules, heard, hidersFit, isHunter, Match, modeById, packLift, packRoller, strayed, gifts, prepareMap, rewardsOf, Tally, TICK, type GameEvent, type Loadout, type MatchResult, type PreparedMap, type RewardCounts } from '@wts/sim';
 import { botProfiles } from './profiles';
 import {
   ClientMessage, packFoe, packGadget, packOwn, packPlayer, packProjectile, PROTOCOL, readInput, secretRow, SNAPSHOT_EVERY, tidy, type MatchStart, type RoomSetup, type RosterEntry, type ServerMessage,
@@ -232,7 +232,7 @@ export class Room {
     return { id: m.id, name: m.name, team: this.match.mode.teams ? (this.live.player(m.id)?.team ?? null) : null, human: true, skin: m.skin };
   }
   private sendStart(m: Member) {
-    const msg: MatchStart = { t: 'match', code: this.code, host: this.host, setup: this.setup, waiting: this.waiting, map: this.map, seed: this.seed, players: this.roster(), panes: [...this.panes], broken: this.match.world.breaks?.list() ?? { cells: [], pieces: [] }, locked: [...this.locked], rewards: this.match.rewards };
+    const msg: MatchStart = { t: 'match', code: this.code, host: this.host, setup: this.setup, waiting: this.waiting, map: this.map, seed: this.seed, players: this.roster(), panes: [...this.panes], broken: this.match.world.breaks?.list() ?? { cells: [], pieces: [] }, rolls: strayed(this.match.world), locked: [...this.locked], rewards: this.match.rewards };
     m.send(JSON.stringify(msg));
   }
   private tell(msg: ServerMessage) {
@@ -429,6 +429,8 @@ export class Room {
     this.pass(all);
     const events = all.filter((e) => e.type !== 'say');
     for (const e of events) if (e.type === 'glass') this.panes.add(e.id);
+    const rolled = [...match.rolled].map(packRoller);
+    match.rolled.clear();
     if (!this.members.size) return;
     const lots = match.pickups.map((u) => (u.backIn > 0 ? -2 : u.spot));
     const rows = match.players.filter((p) => !p.foe).map((p) => packPlayer(match, p));
@@ -439,6 +441,7 @@ export class Room {
     const common =
       `"n":${match.time.toFixed(4)},"u":${JSON.stringify(lots)},` +
       `"r":${JSON.stringify(match.projectiles.map(packProjectile))},"s":[${match.teamScore.a},${match.teamScore.b}],"z":${tidy(match.zone)},"g":${JSON.stringify(match.gadgets.map(packGadget))},"w":${tidy(match.weather)},"l":${JSON.stringify(match.world.lifts.map(packLift))}` +
+      (rolled.length ? `,"k":${JSON.stringify(rolled)}` : '') +
       (match.horde ? `,"h":${tidy(match.horde)},"f":${JSON.stringify(match.players.filter((p) => p.foe).map(packFoe))},"b":${tidy(match.walls.map(({ id, x, y, z, yaw, half, health, kind, aim }) => ({ id, x, y, z, yaw, half, health, kind: kind === 'wall' ? undefined : kind, aim })))}` : '') +
       (match.hunt ? `,"o":${tidy(match.hunt)}` : '');
     for (const m of this.members.values()) {

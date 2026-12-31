@@ -3,6 +3,7 @@ import {
   BRIDGE,
   catalogById,
   furnitureObb,
+  groundOf,
   isLow,
   isOutdoor,
   isStraightStair,
@@ -23,6 +24,7 @@ import {
   wallPoint,
   wallTangent,
   type FurnitureItem,
+  type Ground,
   type PlanContent,
   type Ring,
   type Vec2,
@@ -32,6 +34,7 @@ import { buildBorder, type Border } from './border';
 import { Breaks } from './breaks';
 import { CABIN, Lift } from './lifts';
 import hitboxes from './hitboxes.json';
+import { findRollers, placeRoller, type Roller } from './rolls';
 import { canHide, type Part, type Thing } from './things';
 
 /**
@@ -42,6 +45,7 @@ import { canHide, type Part, type Thing } from './things';
  *   bullets, one per part of the model: you can shoot under a table).
  * - Slabs: floors of upper levels and ceilings, with the stairwells cut out.
  * - Ramps: straight flights of stairs.
+ * - The ground: flat, but for its hollows and mounds.
  * - The natural bank that closes the map (see border.ts).
  */
 export interface Vec3 {
@@ -151,6 +155,8 @@ export const BODY_RADIUS = 0.28;
 export const STEP = 0.42;
 /** Highest fence one can jump over. */
 export const VAULT = 1.45;
+/** Through the water: how deep it has to be to slow somebody down, how much, and what a metre of it costs on top. */
+export const WADE = { from: 0.18, slow: 0.7, toil: 0.4 } as const;
 const CELL = 2;
 /** Highest thing one can stand on in a sealed map, and how far up what closes it goes. */
 const PERCH = 1.6;
@@ -208,6 +214,8 @@ export class World {
   private solid: BoxCollider[] = [];
 
   readonly border: Border | null;
+  /** Hollows and mounds; null: it's all flat. */
+  readonly ground: Ground | null;
 
   constructor(
     readonly plan: PlanContent,
@@ -216,6 +224,7 @@ export class World {
     /** Nobody gets over the outer wall, up to a roof or onto anything the undead can't reach (see `lid`). */
     readonly sealed = false,
   ) {
+    this.ground = groundOf(plan);
     const stairsByLevel = allLevelViews(plan);
     const levels = listLevels(plan);
     stairsByLevel.forEach(({ info, content }, i) => {
@@ -623,6 +632,29 @@ export class World {
     return hit;
   }
 
+  // ---------- what rolls ----------
+  private wheeled: Roller[] | null = null;
+  /** Things on wheels. */
+  get rollers(): readonly Roller[] {
+    return (this.wheeled ??= findRollers(this, (kind) => catalogById(kind)?.wheels));
+  }
+  /** Whether they can be pushed. If not, they're as solid as any other furniture. */
+  rolling = false;
+  /** Puts them all back in their place, on their wheels or not. */
+  allowRolls(on: boolean) {
+    for (const r of this.rollers) {
+      placeRoller(this, r, r.home.x, r.home.y, r.home.z, r.home.yaw);
+      Object.assign(r, { vx: 0, vz: 0, spin: 0 });
+      if (on === this.rolling) continue;
+      if (!on) for (const { box } of r.boxes) this.index(box);
+    }
+    if (on && !this.rolling && this.rollers.length) {
+      const mine = new Set(this.rollers.flatMap((r) => r.boxes.map((b) => b.box)));
+      for (const grid of [this.grid, this.fine]) for (const [k, list] of grid) if (list.some((b) => mine.has(b))) grid.set(k, list.filter((b) => !mine.has(b)));
+    }
+    this.rolling = on && this.rollers.length > 0;
+  }
+
   // ---------- what breaks ----------
   breaks: Breaks | null = null;
   /** Lets the match break it: 1, furniture and fences; 2, walls and floors too. Always starts whole. */
@@ -689,9 +721,19 @@ export class World {
     return best;
   }
 
+  /** Height of the ground itself, whatever there is on it. */
+  bed(x: number, z: number): number {
+    return this.ground ? this.ground.at(x, -z) : 0;
+  }
+  /** How deep in the water somebody's feet are; 0: they aren't. */
+  depth(p: Vec3): number {
+    if (!this.ground || p.y >= 0) return 0;
+    return Math.max(0, (this.ground.water(p.x, -p.z) ?? -Infinity) - p.y);
+  }
+
   /** Highest surface under a body at (x, z) whose top is at or below `maxY`. `fine`: the body is the size of an object. */
   groundHeight(x: number, z: number, maxY: number, radius = BODY_RADIUS * 0.6, fine = false): number {
-    let best = 0;
+    let best = this.bed(x, z);
     for (const s of this.slabs) {
       if (s.y1 <= best || s.y1 > maxY || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
       if (inRing(x, z, s.ring) && !s.cuts.some((c) => inRing(x, z, c))) best = s.y1;
@@ -807,8 +849,15 @@ export class World {
       const t = (y - o.y) / d.y;
       return t > 1e-6 && t < best && Math.sign(d.y) === -ny ? t : -1;
     };
+    if (this.ground) {
+      const g = this.rayGround(this.ground, o, d, best);
+      if (g) {
+        best = g.t;
+        hit = g;
+      }
+    }
     if (d.y !== 0) {
-      const g = plane(0, 1);
+      const g = this.ground ? -1 : plane(0, 1);
       if (g > 0) {
         best = g;
         hit = { t: g, n: { x: 0, y: 1, z: 0 }, surface: 'ground' };
@@ -873,6 +922,42 @@ export class World {
       hit = { t: t0, n, surface: b.surface, box: b, panel: axis === 2 ? b.panel : undefined };
     }
     return hit;
+  }
+
+  /** Where a ray goes into the ground, when it isn't flat: in small steps, but only along the stretch at the height of its ups and downs. */
+  private rayGround(g: Ground, o: Vec3, d: Vec3, max: number): RayHit | null {
+    const flat = Math.abs(d.y) < 1e-9;
+    if (flat ? o.y > g.high || o.y < g.low : false) return null;
+    let [t0, t1] = [0, max];
+    if (!flat) {
+      const [a, b] = [(g.high + 1e-4 - o.y) / d.y, (g.low - 1e-4 - o.y) / d.y];
+      t0 = Math.max(0, Math.min(a, b));
+      t1 = Math.min(max, Math.max(a, b));
+      if (t0 >= t1) return null;
+    }
+    const over = (t: number) => o.y + d.y * t - this.bed(o.x + d.x * t, o.z + d.z * t);
+    const step = Math.min(0.2 / Math.max(Math.hypot(d.x, d.z), 1e-3), Math.max((t1 - t0) / 2, 1e-4));
+    let before = over(t0);
+    for (let t = t0; t < t1; ) {
+      const next = Math.min(t1, t + step);
+      const now = over(next);
+      if (before > 0 && now <= 0) {
+        let [lo, hi] = [t, next];
+        for (let i = 0; i < 12; i++) {
+          const mid = (lo + hi) / 2;
+          if (over(mid) > 0) lo = mid;
+          else hi = mid;
+        }
+        if (hi <= 1e-6) return null;
+        const [x, z] = [o.x + d.x * hi, o.z + d.z * hi];
+        const [sx, sz] = [this.bed(x + 0.1, z) - this.bed(x - 0.1, z), this.bed(x, z + 0.1) - this.bed(x, z - 0.1)].map((v) => -v / 0.2) as [number, number];
+        const l = Math.hypot(sx, 1, sz);
+        return { t: hi, n: { x: sx / l, y: 1 / l, z: sz / l }, surface: 'ground' };
+      }
+      before = now;
+      t = next;
+    }
+    return null;
   }
 
   /** Whether `a` and `b` see each other. */

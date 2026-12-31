@@ -193,6 +193,7 @@ interface Body {
   vel: Vector3;
   spin: Vector3;
   asleep: boolean;
+  wake: () => void;
 }
 
 const DUST: Record<Surface | 'body', string> = { wall: '#d6d1c7', wood: '#a98660', metal: '#ffd9a0', glass: '#dff1f7', soft: '#d9d4cc', ground: '#9a8f7d', body: '#f0b23a' };
@@ -260,7 +261,7 @@ export class Effects {
       this.root.add(mesh);
     }
     this.root.add(this.particles.points);
-    for (const p of view.props) this.bodies.set(p.id, { object: p.object, half: (p.object.userData.half as number) ?? 0.1, vel: new Vector3(), spin: new Vector3(), asleep: true });
+    for (const p of view.props) this.bodies.set(p.id, { object: p.object, half: (p.object.userData.half as number) ?? 0.1, vel: new Vector3(), spin: new Vector3(), asleep: true, wake: p.wake });
   }
 
   setScale(height: number, fov: number) {
@@ -503,6 +504,7 @@ export class Effects {
     // Small things fly, big ones just topple.
     const k = (force * 1.9) / (0.55 + b.half * 2.2);
     b.asleep = false;
+    b.wake();
     b.vel.add(v2.set(dir.x * k + rnd(-0.3, 0.3), Math.max(0.9, dir.y * k + k * 0.55), dir.z * k + rnd(-0.3, 0.3)));
     b.vel.clampLength(0, 9);
     b.spin.set(dir.z * rnd(4, 9) + rnd(-2, 2), rnd(-5, 5), -dir.x * rnd(4, 9) + rnd(-2, 2));

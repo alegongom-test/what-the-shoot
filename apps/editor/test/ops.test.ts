@@ -209,3 +209,39 @@ describe('puertas de pago', () => {
     expect(ops.exists(ops.remove(with1, null, sel), null, sel)).toBe(false);
   });
 });
+
+describe('terreno', () => {
+  const pool: ops.Ground = { shape: 'area', height: -0.8, bank: 1, water: 0.5, width: 3 };
+  const yard = () => floor(blank(), (c) => ops.drawRect(c, [0, 0], [20, 16], 'hedge'));
+
+  it('se dibuja, se cambia, se mueve por entero o por una esquina, se duplica y se borra', () => {
+    let m = yard();
+    const made = ops.addRelief(levelView(m.plan, null), [[4, 4], [10, 4], [10, 10], [4, 10], [4, 10]], pool)!;
+    m = floor(m, () => made.content);
+    expect(m.plan.relief).toHaveLength(1);
+    expect(m.plan.relief![0]!.ring).toHaveLength(4);
+    expect(ops.reliefAt(m.plan, [5, 5])!.id).toBe(made.sel.id);
+    m = ops.patch(m, null, made.sel, { height: 1.2, water: undefined });
+    expect(m.plan.relief![0]).toMatchObject({ height: 1.2 });
+    m = floor(m, (c) => ops.moveRelief(c, made.sel.id, [1, 0]));
+    m = floor(m, (c) => ops.moveRelief(c, made.sel.id, [0, -1], 0));
+    expect(m.plan.relief![0]!.ring).toEqual([[5, 3], [11, 4], [11, 10], [5, 10]]);
+    const two = ops.duplicate(m, null, made.sel)!;
+    expect(two.map.plan.relief).toHaveLength(2);
+    expect(ops.exists(two.map, null, two.sel)).toBe(true);
+    expect(ops.remove(two.map, null, two.sel).plan.relief).toHaveLength(1);
+    expect(GameMap.parse(JSON.parse(JSON.stringify(m))).plan.relief).toEqual(m.plan.relief);
+  });
+
+  it('un río sigue su línea, y el mapa se puede jugar', () => {
+    let m = yard();
+    const river = { ...pool, shape: 'river' as const };
+    expect(ops.addRelief(m.plan, [[4, 4]], river)).toBeNull();
+    expect(ops.addRelief(m.plan, [[4, 4], [5, 4]], pool)).toBeNull();
+    m = floor(m, (c) => ops.addRelief(c, [[2, 8], [10, 7], [18, 9]], river)!.content);
+    expect(ops.reliefAt(m.plan, [10, 7])).toBeDefined();
+    const { errors, prepared } = checkMap(m);
+    expect(errors).toEqual([]);
+    expect(prepared!.world.depth({ x: 10, y: -1, z: -7 })).toBeGreaterThan(0.3);
+  });
+});

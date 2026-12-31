@@ -66,7 +66,7 @@ function stone(b: Builder, seed: number, color: string, [x0, x1, y0, y1, z0, z1]
 }
 
 /** Surface of the water: the renderer makes it move (see water.ts there). */
-function water(color: string, opacity = 0.8) {
+export function water(color: string, opacity = 0.8) {
   const m = new MeshStandardMaterial({ color, transparent: true, opacity, roughness: 0.12, metalness: 0.1, depthWrite: false });
   m.userData.water = true;
   return m;
@@ -577,6 +577,24 @@ export const THEMED_MODELS: Record<string, (b: Builder, c: string) => void> = {
     b.box([-0.48, 0.3, 0.84, 0.95, -0.48, 0.36], c, 0.5);
     b.beam([0.4, 0.86, 0.4], [0.4, 0.98, 0.1], 0.18, 0.03, DARK);
     b.beam([0.4, 0.89, 0.385], [0.4, 0.98, 0.16], 0.14, 0.03, glow('#4a9fd8', 0.7));
+  },
+  'shop-shelf': (b, c) => {
+    b.box([-0.5, 0.5, 0, 0.1, -0.5, 0.5], shade(c, -0.35), 0.5);
+    b.box([-0.489, 0.489, 0.1, 0.99, -0.04, 0.04], '#e4e6e4', 0.6);
+    for (const x of [-0.5, 0.49]) b.box([x, x + 0.01, 0.1, 1, -0.5, 0.5], c, 0.4);
+    const goods = ['#d8432f', '#e8b83a', '#3f8a5a', '#2f6fa8', '#f0ece2', '#c86a2a', '#7a4f8c', '#5fb0c0'];
+    [0.1, 0.4, 0.7, 0.97].forEach((y, k) => {
+      if (k) b.box([-0.49, 0.49, y, y + 0.03, -0.5, 0.5], '#d5d8da', 0.4);
+      if (k === 3) return;
+      // What's for sale, on both sides: each kind takes a stretch, with a gap here and there.
+      for (const s of [-1, 1])
+        for (let i = 0; i < 7; i++) {
+          const n = (i * 5 + k * 3 + (s > 0 ? 2 : 0)) % 11;
+          if (n === 7) continue;
+          const [x, z] = [-0.475 + i * 0.136, [0.1, 0.44].map((v) => v * s).sort((p, q) => p - q)];
+          b.box([x, x + 0.125, y + 0.03, y + 0.14 + (n % 4) * 0.035, z[0]!, z[1]!], goods[n % goods.length]!);
+        }
+    });
   },
   'water-cooler': (b, c) => {
     b.box([-0.46, 0.46, 0, 0.72, -0.48, 0.42], c, 0.5);

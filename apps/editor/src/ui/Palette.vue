@@ -29,6 +29,12 @@ const vModel3d: Directive<HTMLCanvasElement, { id: string; n: number }> = {
   mounted: (el, { value }) => paint(el, value.id),
   updated: (el, { value }) => paint(el, value.id),
 };
+const GROUNDS = [
+  { name: 'Hundimiento', set: { shape: 'area', height: -0.8, water: 0 } },
+  { name: 'Elevación', set: { shape: 'area', height: 1, water: 0 } },
+  { name: 'Charca', set: { shape: 'area', height: -0.8, water: 0.5 } },
+  { name: 'Río', set: { shape: 'river', height: -0.8, water: 0.5 } },
+] as const;
 const PICKUPS = Object.entries(PICKUP_LOOK) as [keyof typeof PICKUP_LOOK, (typeof PICKUP_LOOK)[keyof typeof PICKUP_LOOK]][];
 </script>
 
@@ -51,6 +57,15 @@ const PICKUPS = Object.entries(PICKUP_LOOK) as [keyof typeof PICKUP_LOOK, (typeo
       </div>
       <p v-if="!found.length">Nada con ese nombre.</p>
       <p>R gira el objeto. Lo pequeño se apoya encima de lo que haya debajo.</p>
+    </template>
+    <template v-else-if="tool === 'relief'">
+      <p>{{ options.ground.shape === 'river' ? 'Marca por dónde pasa el río. Intro o doble clic para terminar.' : 'Marca el contorno. Se cierra al volver al primer punto, con Intro o con doble clic.' }}</p>
+      <button v-for="g in GROUNDS" :key="g.name" :class="{ on: options.ground.shape === g.set.shape && options.ground.height > 0 === g.set.height > 0 && options.ground.water > 0 === g.set.water > 0 }" @click="Object.assign(options.ground, g.set)">{{ g.name }}</button>
+      <NumberField label="Altura" unit="m" :value="options.ground.height" :min="-2" :max="3" :step="0.1" @change="options.ground.height = $event" />
+      <NumberField label="Ancho de la orilla" unit="m" :value="options.ground.bank" :min="0.3" :max="12" :step="0.1" @change="options.ground.bank = $event" />
+      <NumberField v-if="options.ground.height < 0" label="Profundidad del agua" unit="m" :value="options.ground.water" :min="0" :max="2" :step="0.1" @change="options.ground.water = $event" />
+      <NumberField v-if="options.ground.shape === 'river'" label="Ancho del río" unit="m" :value="options.ground.width" :min="1" :max="12" :step="0.5" @change="options.ground.width = $event" />
+      <p>Solo en la planta baja. Los objetos se apoyan en el terreno. El agua frena a la gente, pero no a los no muertos.</p>
     </template>
     <p v-else-if="tool === 'light'">Pulsa donde quieras una lámpara de techo.</p>
     <template v-else>

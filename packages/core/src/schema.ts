@@ -243,6 +243,21 @@ export const RoomPhoto = z.object({
 });
 export type RoomPhoto = z.infer<typeof RoomPhoto>;
 
+/**
+ * A stretch of the ground floor that sinks or rises: from its outline, a bank goes down or up to
+ * `height` (see relief.ts). `water`: how deep it is at the bottom of a hollow.
+ */
+export const Relief = z.object({
+  id: z.string(),
+  ring: Ring.min(3),
+  height: z.number().min(-2).max(3),
+  bank: z.number().min(0.3).max(12).default(1.5),
+  water: z.number().min(0.1).max(2).optional(),
+  /** Of its bed; default: whatever the room it's in has. */
+  material: Material.optional(),
+});
+export type Relief = z.infer<typeof Relief>;
+
 /** The editable content of a plan (what the editor works on and the API stores). */
 export const PlanContent = z.object({
   propertyType: PropertyType.default('apartment'),
@@ -261,6 +276,8 @@ export const PlanContent = z.object({
   backgroundImage: BackgroundImage.optional(),
   /** Photos of the rooms, taken while measuring them with the phone (kept if the user chose to). */
   photos: z.array(RoomPhoto).optional(),
+  /** Hollows and mounds of the ground floor. */
+  relief: z.array(Relief).max(40).optional(),
   /** Floors above the ground floor, bottom to top. */
   levels: z.array(Level).default([]),
 });

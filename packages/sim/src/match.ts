@@ -20,11 +20,12 @@ import { CRAZY } from './crazy';
 import { dismount, drive, HIRED, hiredName, RIDES, type Ride, type RideKind } from './rides';
 import { AMMO, DECOYS, DRONE, MINES, PERK, QUAKE, STATUS, STREAK_LEVELS, streakFor, streakById, WASPS, type Ammo, type Perk, type StreakCounts } from './streaks';
 import { damageAt, GRENADE, GRENADE_SPEC, isWeapon, KNIFE, KNIFE_SPEC, LADDER, THROWABLES, throwableById, weaponById, WEAPONS, type ProjectileSpec, type WeaponDef } from './weapons';
-import { chance, WEAKER, type BreakState, type Piece } from './breaks';
+import { BLAST_HOLES, chance, WEAKER, type BreakState, type Piece } from './breaks';
 import { MEND } from './mend';
 import type { Lift } from './lifts';
+import { blowRollers, shove, stepRollers, type Roller } from './rolls';
 import { rayThing } from './things';
-import { BODY_RADIUS, STEP, type BoxCollider, type RayHit, type Surface, type Vec3, type World } from './world';
+import { BODY_RADIUS, STEP, WADE, type BoxCollider, type RayHit, type Surface, type Vec3, type World } from './world';
 
 /**
  * A match: the whole game state and its rules, advanced in fixed steps. It knows nothing about
@@ -451,6 +452,8 @@ export class Match {
     this.rewards = opts.rewards ?? rewardsOf(this.mode);
     if (opts.scoreLimit === undefined) this.scoreLimit = this.mode.loadout === 'ladder' ? this.mode.scoreLimit : Math.round((this.mode.scoreLimit * this.rules.goal) / 100);
     if (opts.timeLimit === undefined) this.timeLimit = this.mode.timeLimit && this.rules.time * 60;
+    // (Among those who hide, a chair that moves is somebody.)
+    world.allowRolls(!this.mode.hide);
     world.allowBreaks(this.rules.breaks);
     const { crazy } = this.rules;
     // An explosion would search a whole room at once.
@@ -486,6 +489,7 @@ export class Match {
     this.calm = this.over = false;
     this.time = 0;
     for (const l of this.world.lifts) l.reset();
+    this.world.allowRolls(!this.mode.hide);
     this.gates?.reset(true);
     if (this.mode.coop || this.mode.lab) this.horde = freshHorde();
     if (this.mode.hide) this.hunt = freshHunt();
@@ -749,6 +753,7 @@ export class Match {
         }
       if (p.alive && !p.decoyOf && !p.ride && p.down <= 0 && !this.calm && !(this.hunt && isProp(p))) this.collect(p);
     }
+    if (!this.replica) for (const r of stepRollers(this, dt)) this.rolled.add(r);
     for (const id of this.gone.splice(0)) this.remove(id);
     for (const p of this.players.filter((q) => q.decoyOf && !q.alive)) this.remove(p.id);
     this.remember();
@@ -764,6 +769,8 @@ export class Match {
     this.chat.tick(news);
   }
 
+  /** Things on wheels that have moved since somebody last looked. */
+  readonly rolled = new Set<Roller>();
   /** Foes to be taken away at the end of the step. */
   private gone: string[] = [];
 
@@ -912,7 +919,7 @@ export class Match {
     const state = this.world.breaks!.wearPiece(p, damage);
     if (state !== null) this.events.push({ type: 'piece', piece: p.index, state });
   }
-  /** A blast, or a blow of the big ones: opens up to three holes in each wall and floor it reaches, and breaks furniture. */
+  /** A blast, or a blow of the big ones: opens some holes in each wall and floor it reaches, and breaks furniture. */
   shatter(at: Vec3, radius: number, damage: number) {
     const { breaks } = this.world;
     if (!breaks || this.replica || this.calm) return;
@@ -921,7 +928,7 @@ export class Match {
       return l < 0.02 || !this.world.raycast(at, { x: (to.x - at.x) / l, y: (to.y - at.y) / l, z: (to.z - at.z) / l }, l, 'shot', (b) => !!b.loose || !!b.pane || (b.item !== undefined && !own) || !!own?.boxes.includes(b), true);
     };
     const reach = radius * 0.6;
-    const cells = breaks.closest(at, reach, 3).filter((c) => reaches(c.on));
+    const cells = breaks.closest(at, reach, BLAST_HOLES).filter((c) => reaches(c.on));
     const pieces = breaks.pieces.map((p) => ({ p, d: Math.max(0, far(p.at, at) - p.size / 2) })).filter(({ p, d }) => d < radius && p.state < 2 && !this.shut(p.at) && reaches(p.at, p));
     for (const { cell, d } of cells) this.wearCell(cell, damage * 4 * (1 - d / reach));
     for (const { p, d } of pieces) this.wearPiece(p, damage * 2 * (1 - d / radius));
@@ -1071,12 +1078,15 @@ export class Match {
       f /= mag;
       r /= mag;
     }
-    p.sprinting = i.sprint && f > 0.4 && p.crouch < 0.5 && !i.ads && !i.fire && p.throwing <= 0;
+    // (The undead don't mind the water.)
+    const wading = !p.foe && w.depth(p) > WADE.from;
+    p.sprinting = !wading && i.sprint && f > 0.4 && p.crouch < 0.5 && !i.ads && !i.fire && p.throwing <= 0;
     let speed = p.sprinting ? SPEED.sprint : SPEED.run + (SPEED.crouch - SPEED.run) * p.crouch;
     if (p.down > 0) speed = SPEED.crawl;
     if (p.foe) speed = p.foe.speed;
     else if (p.ride) speed = RIDES[p.ride.kind].speed;
     else speed *= def.mobility * (p.powers.includes('legs') ? POWER.speed : 1) * (p.perk === 'turbo' ? PERK.speed : 1) * (1 + (SPEED.ads - 1) * p.ads);
+    if (wading) speed *= WADE.slow;
     if (p.slow > 0 && !(p.foe && foeById(p.foe.kind).boss)) speed *= STATUS.slow;
     if (p.foe && p.foe.cold > 0) speed *= 0.5;
     const sin = Math.sin(p.yaw);
@@ -1366,6 +1376,12 @@ export class Match {
       // Once every pellet is on its way, so that they all meet the same.
       if (!this.replica)
         for (const { t, power } of worn) {
+          const roller = this.world.rolling && t.hit?.box?.item !== undefined ? this.world.rollers.find((r) => r.thing.index === t.hit!.box!.item) : undefined;
+          if (roller) {
+            const l = Math.hypot(t.to.x - from.x, t.to.z - from.z) || 1;
+            const k = Math.min(1.6, power * 0.025);
+            shove(roller, t.to, ((t.to.x - from.x) / l) * k, ((t.to.z - from.z) / l) * k);
+          }
           for (const q of t.pieces) this.wearPiece(q, power);
           if (t.cell !== null) this.wearCell(t.cell, power);
         }
@@ -1578,7 +1594,7 @@ export class Match {
           left = 0;
         }
       }
-      if (r.y < 0.02) r.y = 0.02;
+      r.y = Math.max(r.y, this.world.bed(r.x, r.z) + 0.02);
       if (done && r.spec.sticks && r.age < r.spec.life) {
         r.fuse = r.spec.sticks;
         r.vx = r.vy = r.vz = 0;
@@ -1600,7 +1616,10 @@ export class Match {
     const soft = foes && r.weapon !== 'rock';
     if (r.weapon === 'flask') puddle(this, r.owner, r);
     this.events.push({ type: 'explosion', at, radius: R, weapon: r.weapon });
-    if (!soft) this.shatter(at, R, r.spec.damage);
+    if (!soft) {
+      this.shatter(at, R, r.spec.damage);
+      if (!this.replica) blowRollers(this, at, R, 7);
+    }
     for (const b of this.world.boxes) {
       if (b.gone || (!b.pane && !b.loose)) continue;
       const c = { x: b.cx, y: (b.y0 + b.y1) / 2, z: b.cz };

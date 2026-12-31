@@ -81,7 +81,7 @@ describe.each(BUILTIN_MAPS.map((m) => [m.id, m] as const))('map %s', (_id, def) 
         const l = last.get(p.id);
         if (l) moved.set(p.id, (moved.get(p.id) ?? 0) + Math.min(0.5, Math.hypot(p.x - l[0], p.z - l[1])));
         last.set(p.id, [p.x, p.z]);
-        if (p.alive) expect(p.y).toBeGreaterThan(-0.01);
+        if (p.alive) expect(p.y).toBeGreaterThan(Math.min(0, m.world.bed(p.x, p.z)) - 0.01);
       }
     }
     expect(kills).toBeGreaterThan(5);

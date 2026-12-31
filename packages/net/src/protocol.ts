@@ -1,6 +1,6 @@
 import { MAX_PLAYERS, type GameMap, type Team } from '@wts/maps';
 import { CharacterSkin } from '@wts/render/skin';
-import { ACT_LIST, ACTS, ALL_WEAPONS, bitsToMods, bitsToPowers, BOT_LEVELS, cleanRules, foeById, FOES, GADGETS, idleInput, isUsual, MODES, modsToBits, PERKS, powersToBits, RIDE_KINDS, RIDES, weaponById, weaponWith, isWeapon, PHRASES, SHRUNK, WEAPONS, type Ammo, type Gadget, type GameEvent, type HordeState, type HuntState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type WallRow, type Weather, type StreakCounts, type ZoneState, type PhraseId } from '@wts/sim';
+import { ACT_LIST, ACTS, ALL_WEAPONS, bitsToMods, bitsToPowers, BOT_LEVELS, cleanRules, foeById, FOES, GADGETS, idleInput, isUsual, MODES, modsToBits, PERKS, powersToBits, RIDE_KINDS, RIDES, weaponById, weaponWith, isWeapon, PHRASES, SHRUNK, WEAPONS, type Ammo, type Gadget, type GameEvent, type HordeState, type HuntState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type RollRow, type WallRow, type Weather, type StreakCounts, type ZoneState, type PhraseId } from '@wts/sim';
 import { z } from 'zod';
 
 /**
@@ -8,7 +8,7 @@ import { z } from 'zod';
  * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
  * through the schemas below, inputs through `readInput`.
  */
-export const PROTOCOL = 17;
+export const PROTOCOL = 18;
 /** Steps of the simulation between snapshots: 30 per second. */
 export const SNAPSHOT_EVERY = 2;
 /** Path of the WebSocket on the server. */
@@ -115,6 +115,8 @@ export interface MatchStart {
   panes: string[];
   /** What's cracked, open or broken (see Breaks.list). */
   broken: { cells: number[]; pieces: number[] };
+  /** Things on wheels that aren't in their place. */
+  rolls: RollRow[];
   /** Weapons, attachments, grenades and rewards this server doesn't allow. */
   locked: string[];
   /** Kills in a row that earn each reward here. */
@@ -137,6 +139,8 @@ export interface Snapshot {
   g: GadgetRow[];
   w: Weather;
   l: LiftRow[];
+  /** Things on wheels that have moved. */
+  k?: RollRow[];
   /** Against the undead: how it's going, them, and the barricades. */
   h?: HordeState;
   f?: FoeRow[];

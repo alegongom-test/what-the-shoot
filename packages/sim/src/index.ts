@@ -24,6 +24,7 @@ export * from './walls';
 export * from './match';
 export * from './rides';
 export * from './things';
+export * from './rolls';
 export * from './props';
 export * from './seek';
 export * from './bot';

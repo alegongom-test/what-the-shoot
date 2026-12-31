@@ -370,6 +370,14 @@ export class Sound {
     this.hiss(out, { from: 700 + Math.random() * 350, to: 170, time: 0.085, gain: 0.9 });
     this.hiss(out, { type: 'bandpass', from: 2200 + Math.random() * 900, time: 0.03, gain: 0.16, delay: 0.012 });
   }
+  /** A step in the water. */
+  splash(at: Vec3 | undefined, muffled = false) {
+    const out = this.out({ at, muffled, gain: 0.34 }, 14, 0.4);
+    if (!out) return;
+    this.hiss(out, { type: 'bandpass', from: 900 + Math.random() * 500, to: 2600, q: 0.8, time: 0.2, gain: 0.8, attack: 0.02 });
+    this.hiss(out, { from: 480, to: 140, time: 0.16, gain: 0.8 });
+    this.tone(out, { from: 300 + Math.random() * 160, to: 620, time: 0.07, gain: 0.12, delay: 0.07 });
+  }
   jump(at?: Vec3) {
     const out = this.out({ at, gain: 0.22 }, 10, 0.2);
     if (out) this.hiss(out, { type: 'bandpass', from: 500, to: 1100, time: 0.13, gain: 0.7, attack: 0.03 });
@@ -518,6 +526,13 @@ export class Sound {
   slide(at: Vec3 | undefined, loud: boolean, muffled = false) {
     const out = this.out({ at, muffled, gain: loud ? 0.2 : 0.1 }, 9, 0.22);
     if (out) this.hiss(out, { type: 'bandpass', from: 520 + Math.random() * 200, to: 300, q: 0.8, time: 0.2, gain: 0.8, attack: 0.05 });
+  }
+  /** Little wheels over the floor. */
+  trundle(at: Vec3, fast: boolean) {
+    const out = this.out({ at, gain: fast ? 0.24 : 0.12 }, 12, 0.24);
+    if (!out) return;
+    this.hiss(out, { type: 'bandpass', from: 260 + Math.random() * 120, to: 210, q: 1.4, time: 0.2, gain: 0.9, attack: 0.04 });
+    this.tone(out, { from: 1500 + Math.random() * 500, to: 1350, time: 0.05, gain: 0.05, delay: Math.random() * 0.1 });
   }
   /** Each one whistles in its own way, so that one learns whom it's after. */
   whistle(at: Vec3 | undefined, voice: number, muffled = false) {

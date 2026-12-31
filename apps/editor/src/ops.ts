@@ -1,6 +1,6 @@
 import {
-  addArcWall, catalogById, catalogPlacement, constrainObjects, constrainOpenings, detectRooms, dist, furnitureObb, levelExists, mergeLevelView, levelView, newId, nodeMap, pointInRing, projectOnWall, removeWall, roomAt, sagittaThrough, snapToNearestWall, stairRing, updateWall, wallKindInfo, wallLength, wallPoint, clampSagitta,
-  type FurnitureItem, type Light, type LevelId, type Opening, type PlanContent, type Vec2, type WallGraph, type WallKind,
+  addArcWall, area, catalogById, catalogPlacement, constrainObjects, constrainOpenings, detectRooms, dist, furnitureObb, levelExists, mergeLevelView, levelView, newId, nodeMap, pointInRing, projectOnWall, removeWall, riverRing, roomAt, sagittaThrough, snapToNearestWall, stairRing, updateWall, wallKindInfo, wallLength, wallPoint, clampSagitta,
+  type FurnitureItem, type Light, type LevelId, type Opening, type PlanContent, type Relief, type Vec2, type WallGraph, type WallKind,
 } from '@wts/core';
 import { liftRing, type GameMap, type Gate, type Lift, type Pickup, type Spawn, type Zone } from '@wts/maps';
 
@@ -8,7 +8,7 @@ import { liftRing, type GameMap, type Gate, type Lift, type Pickup, type Spawn, 
  * Everything the editor can do to a map, as functions from one map (or one floor of its plan) to
  * the next. No state and no screen here: the store keeps the history, the canvas draws.
  */
-export type SelKind = 'wall' | 'node' | 'room' | 'furniture' | 'light' | 'opening' | 'spawns' | 'pickups' | 'zones' | 'lifts' | 'gates' | 'depot';
+export type SelKind = 'wall' | 'node' | 'room' | 'furniture' | 'light' | 'opening' | 'relief' | 'spawns' | 'pickups' | 'zones' | 'lifts' | 'gates' | 'depot';
 export type Sel = { kind: SelKind; id: string };
 /** Things of the map itself, not of its plan. Lifts belong to every floor. */
 export type SpotKind = 'spawns' | 'pickups' | 'zones' | 'lifts' | 'gates' | 'depot';
@@ -268,6 +268,37 @@ export function makeLight(c: PlanContent, at: Vec2): Light {
   return { id: newId('l_'), kind: 'ceiling', position: [at[0], at[1], (room?.ceilingHeight ?? c.settings.wallHeight) - 0.05], color: '#fff1d6', intensity: 1, lumens: 1000, on: true, roomId: room?.id };
 }
 
+/** The most hollows and mounds a plan may have. */
+export const MOST_RELIEF = 40;
+/** How the ground is about to change. `water`: how deep, or 0; `width`: of a river. */
+export interface Ground {
+  shape: 'area' | 'river';
+  height: number;
+  bank: number;
+  water: number;
+  width: number;
+}
+/** What the chosen points enclose, or the river that runs through them. */
+export function reliefRing(points: Vec2[], g: Pick<Ground, 'shape' | 'width'>): Vec2[] | null {
+  const pts = points.filter((p, i) => !i || dist(p, points[i - 1]!) > 0.05);
+  if (g.shape === 'river') return pts.length > 1 ? riverRing(pts, g.width).map((p) => [round(p[0]), round(p[1])] as Vec2) : null;
+  if (pts.length > 2 && dist(pts[0]!, pts.at(-1)!) < 0.05) pts.pop();
+  return pts.length > 2 && area(pts) > 0.5 ? pts : null;
+}
+export function addRelief(c: PlanContent, points: Vec2[], g: Ground): { content: PlanContent; sel: Sel } | null {
+  const ring = reliefRing(points, g);
+  if (!ring || (c.relief?.length ?? 0) >= MOST_RELIEF) return null;
+  const r: Relief = { id: newId('t_'), ring, height: g.height, bank: g.bank, ...(g.height < 0 && g.water > 0 ? { water: g.water } : {}) };
+  return { content: { ...c, relief: [...(c.relief ?? []), r] }, sel: { kind: 'relief', id: r.id } };
+}
+/** Moves it whole, or only one of its corners. */
+export const moveRelief = (c: PlanContent, id: string, by: Vec2, corner?: number): PlanContent => ({
+  ...c,
+  relief: c.relief?.map((r) => (r.id === id ? { ...r, ring: r.ring.map((p, i) => (corner === undefined || i === corner ? ([round(p[0] + by[0]), round(p[1] + by[1])] as Vec2) : p)) } : r)),
+});
+/** The one on top at a point: the smallest. */
+export const reliefAt = (c: PlanContent, p: Vec2): Relief | undefined => c.relief?.filter((r) => pointInRing(p, r.ring)).sort((a, b) => area(a.ring) - area(b.ring))[0];
+
 const patchIn = <T extends { id: string }>(list: T[], id: string, patch: Partial<T>) => list.map((x) => (x.id === id ? { ...x, ...patch } : x));
 
 /** Changes the fields of the selected thing. */
@@ -286,6 +317,8 @@ export function patch(map: GameMap, level: LevelId, sel: Sel, p: Record<string, 
         return { ...c, lights: patchIn(c.lights, sel.id, p) };
       case 'opening':
         return { ...c, openings: patchIn(c.openings, sel.id, p) };
+      case 'relief':
+        return { ...c, relief: patchIn(c.relief ?? [], sel.id, p) };
       default:
         return c;
     }
@@ -308,6 +341,8 @@ export function remove(map: GameMap, level: LevelId, sel: Sel): GameMap {
         return { ...c, lights: without(c.lights) };
       case 'opening':
         return { ...c, openings: without(c.openings) };
+      case 'relief':
+        return { ...c, relief: without(c.relief ?? []) };
       default:
         return c;
     }
@@ -321,6 +356,13 @@ export function duplicate(map: GameMap, level: LevelId, sel: Sel): { map: GameMa
   if (isSpot(sel.kind)) {
     const s = map[sel.kind].find((x) => x.id === sel.id);
     return s ? { map: { ...map, [sel.kind]: [...map[sel.kind], { ...s, id, p: [s.p[0] + (sel.kind === 'lifts' ? 3 : 0.8), s.p[1]] }] }, sel: { ...sel, id } } : null;
+  }
+  if (sel.kind === 'relief') {
+    const next = editFloor(map, level, (c) => {
+      const r = c.relief?.find((x) => x.id === sel.id);
+      return r && c.relief!.length < MOST_RELIEF ? moveRelief({ ...c, relief: [...c.relief!, { ...r, id }] }, id, [1, 1]) : c;
+    });
+    return next === map ? null : { map: next, sel: { ...sel, id } };
   }
   if (sel.kind !== 'furniture' && sel.kind !== 'light') return null;
   const key = sel.kind === 'furniture' ? 'furniture' : 'lights';
@@ -389,7 +431,7 @@ export function exists(map: GameMap, level: LevelId, sel: Sel): boolean {
   if (sel.kind === 'lifts') return map.lifts.some((x) => x.id === sel.id);
   if (isSpot(sel.kind)) return spotOf(map, sel)?.level === level;
   const c = levelView(map.plan, level);
-  const list = { wall: c.walls.edges, node: c.walls.nodes, room: c.rooms, furniture: c.furniture, light: c.lights, opening: c.openings }[sel.kind as 'wall'];
+  const list = { wall: c.walls.edges, node: c.walls.nodes, room: c.rooms, furniture: c.furniture, light: c.lights, opening: c.openings, relief: c.relief ?? [] }[sel.kind as 'wall'];
   return list.some((x) => x.id === sel.id);
 }
 

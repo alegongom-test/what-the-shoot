@@ -1,7 +1,9 @@
 import { buildPlan, rect, SAMPLE_PLANS, type FloorSpec, type PlanContent } from '@wts/core';
 import { bigMaps } from './big';
 import { castle } from './castle';
+import { jungle } from './jungle';
 import { lunar } from './lunar';
+import { market } from './market';
 import { newMap, type GameMap, type Gate, type Pickup, type Spawn, type Zone } from './schema';
 import { submarine } from './submarine';
 
@@ -427,6 +429,8 @@ export const BUILTIN_MAPS: BuiltinMap[] = [
       ...[[24, 28], [17, 31], [31, 31]].map(([x, y]): Door => [x!, y!, 2000, 'Refuerzos']),
     ],
     depot: { p: [24, 31], level: null } }),
+  make('jungle', 'Selva del Jaguar', 'Un río que se cruza por los puentes o a pie, un campamento, un templo en ruinas y, en medio, la casa del árbol con su puente colgante.', () => paint(jungle(), { Templo: '#a59a8a', Cabaña: '#a58560', 'Casa del árbol': '#b08d5f' }), { max: 18, bots: 8, border: 'forest' }),
+  make('market', 'Hipermercado Ganga', 'Pasillos llenos de cosas, carritos que se empujan, almacén y una exposición de muebles arriba. El mejor sitio para esconderse de objeto.', () => paint(market(), { Tienda: '#dfe5e2', Almacén: '#b7a98f', Personal: '#8fa9b0', Cafetería: '#d0a878', Exposición: '#e2d6c2' }), { max: 20, bots: 9 }),
   make('house', 'Casa de dos plantas', 'Chalet con jardín y escalera entre plantas: combates a corta distancia.', sample('house'), { bots: 4 }),
   make('office', 'Oficina', 'Planta diáfana con columnas, sala de reuniones y despacho.', sample('office'), { bots: 4 }),
   make('curved-garden', 'Casa del jardín curvo', 'Terraza y jardín redondeados, con seto y barandilla de cristal.', sample('curved-garden'), { bots: 4, border: 'forest', sky: 'sunset' }),

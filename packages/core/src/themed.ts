@@ -45,7 +45,7 @@ export const THEMED_OBJECTS: CatalogItem[] = [
   { id: 'park-bench', name: 'Banco de parque', category: 'tematicos', size: { w: 1.6, d: 0.6, h: 0.85 }, color: '#8d6748' },
   { id: 'fountain', name: 'Fuente', category: 'tematicos', size: { w: 2.2, d: 2.2, h: 1.7 }, color: '#a9a49a', sturdy: true },
   { id: 'hand-truck', name: 'Carretilla de carga', category: 'tematicos', size: { w: 0.5, d: 0.55, h: 1.25 }, color: '#c8402f' },
-  { id: 'wheelbarrow', name: 'Carretilla de obra', category: 'tematicos', size: { w: 0.65, d: 1.4, h: 0.65 }, color: '#3f7f4a' },
+  { id: 'wheelbarrow', name: 'Carretilla de obra', category: 'tematicos', size: { w: 0.65, d: 1.4, h: 0.65 }, color: '#3f7f4a', wheels: 1.4 },
   { id: 'lifebuoy', name: 'Salvavidas', category: 'tematicos', size: { w: 0.72, d: 0.16, h: 0.72 }, color: '#d8432f', elevation: 1.2, wallMounted: true },
   { id: 'anchor', name: 'Ancla', category: 'tematicos', size: { w: 1.1, d: 0.35, h: 1.5 }, color: '#3a4148' },
   { id: 'rope-coil', name: 'Rollo de cuerda', category: 'tematicos', size: { w: 0.7, d: 0.7, h: 0.3 }, color: '#c2a56b' },
@@ -53,9 +53,10 @@ export const THEMED_OBJECTS: CatalogItem[] = [
   { id: 'fishing-net', name: 'Nasas de pesca', category: 'tematicos', size: { w: 0.9, d: 0.6, h: 0.75 }, color: '#4b7fa3' },
 
   // ---- Shops and offices ----
-  { id: 'shopping-cart', name: 'Carrito de la compra', category: 'tematicos', size: { w: 0.55, d: 0.95, h: 1 }, color: '#b9bec4' },
-  { id: 'pram', name: 'Carrito de bebé', category: 'tematicos', size: { w: 0.55, d: 0.95, h: 1.05 }, color: '#34608a' },
-  { id: 'shelf-cart', name: 'Carro con baldas', category: 'tematicos', size: { w: 1, d: 0.5, h: 1.3 }, color: '#8d939a' },
+  { id: 'shopping-cart', name: 'Carrito de la compra', category: 'tematicos', size: { w: 0.55, d: 0.95, h: 1 }, color: '#b9bec4', wheels: 1.1 },
+  { id: 'pram', name: 'Carrito de bebé', category: 'tematicos', size: { w: 0.55, d: 0.95, h: 1.05 }, color: '#34608a', wheels: 1 },
+  { id: 'shelf-cart', name: 'Carro con baldas', category: 'tematicos', size: { w: 1, d: 0.5, h: 1.3 }, color: '#8d939a', wheels: 1.7 },
+  { id: 'shop-shelf', name: 'Góndola de supermercado', category: 'tematicos', size: { w: 2.8, d: 0.8, h: 1.35 }, color: '#c8402f' },
   { id: 'fruit-crate', name: 'Caja de fruta', category: 'tematicos', size: { w: 0.6, d: 0.4, h: 0.32 }, color: '#c79a5e' },
   { id: 'market-stall', name: 'Puesto de mercado', category: 'tematicos', size: { w: 2.2, d: 1.3, h: 2.3 }, color: '#c8402f' },
   { id: 'cash-register', name: 'Caja registradora', category: 'tematicos', size: { w: 0.42, d: 0.42, h: 0.36 }, color: '#3a4148' },
@@ -63,7 +64,7 @@ export const THEMED_OBJECTS: CatalogItem[] = [
   { id: 'water-cooler', name: 'Dispensador de agua', category: 'tematicos', size: { w: 0.34, d: 0.36, h: 1.3 }, color: '#e9ebee' },
   { id: 'arcade', name: 'Máquina recreativa', category: 'tematicos', size: { w: 0.75, d: 0.85, h: 1.8 }, color: '#4a3b8c' },
   { id: 'ticket-machine', name: 'Máquina de billetes', category: 'tematicos', size: { w: 0.8, d: 0.55, h: 1.75 }, color: '#2f6fa8' },
-  { id: 'luggage-cart', name: 'Carro de equipaje', category: 'tematicos', size: { w: 0.7, d: 1.2, h: 1.25 }, color: '#c9a545' },
+  { id: 'luggage-cart', name: 'Carro de equipaje', category: 'tematicos', size: { w: 0.7, d: 1.2, h: 1.25 }, color: '#c9a545', wheels: 1.5 },
 
   // ---- Of a shooter ----
   { id: 'weapon-crate', name: 'Caja de armas', category: 'cobertura', size: { w: 1.3, d: 0.6, h: 0.5 }, color: '#5d6a45' },

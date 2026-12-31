@@ -73,6 +73,8 @@ export interface CatalogItem {
   ladder?: boolean;
   /** Leaves thick enough to hide behind: they stop neither bodies nor bullets, only sight. */
   leafy?: boolean;
+  /** It has wheels: whoever walks into it pushes it along. How heavy it is (1: an office chair). */
+  wheels?: number;
   /** Stone, thick iron or something that leads somewhere: never breaks. */
   sturdy?: boolean;
 }
@@ -152,7 +154,7 @@ export const CATALOG: CatalogItem[] = [
   { id: 'doormat', name: 'Felpudo', category: 'recibidor', size: { w: 0.6, d: 0.4, h: 0.015 }, color: '#8b6b45' },
   // ---- Despacho ----
   { id: 'desk', name: 'Escritorio', category: 'oficina', size: { w: 1.4, d: 0.7, h: 0.75 }, color: W },
-  { id: 'office-chair', name: 'Silla de oficina', category: 'oficina', size: { w: 0.62, d: 0.62, h: 1.1 }, color: '#2b2d31' },
+  { id: 'office-chair', name: 'Silla de oficina', category: 'oficina', size: { w: 0.62, d: 0.62, h: 1.1 }, color: '#2b2d31', wheels: 1 },
   { id: 'monitor', name: 'Monitor', category: 'oficina', size: { w: 0.62, d: 0.2, h: 0.45 }, color: '#16171a', elevation: 0.75 },
   { id: 'laptop', name: 'Ordenador portátil', category: 'oficina', size: { w: 0.34, d: 0.24, h: 0.22 }, color: '#a9adb3', elevation: 0.75, loose: true },
   { id: 'desktop-pc', name: 'Torre de ordenador', category: 'oficina', size: { w: 0.2, d: 0.45, h: 0.45 }, color: '#1e1f22' },

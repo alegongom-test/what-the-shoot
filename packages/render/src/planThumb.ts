@@ -1,4 +1,4 @@
-import { isOutdoor, nodeMap, wallLength, wallPieces, type PlanContent } from '@wts/core';
+import { isOutdoor, nodeMap, surfaceOf, wallLength, wallPieces, type PlanContent } from '@wts/core';
 import { liftRing, type Lift } from '@wts/maps';
 
 /** Draws the ground floor of a map, fitted to the canvas. */
@@ -19,6 +19,13 @@ export function drawPlan(canvas: HTMLCanvasElement, plan: PlanContent, lifts: re
     r.polygon.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](X(p[0]), Y(p[1])));
     ctx.closePath();
     ctx.fillStyle = isOutdoor(r) ? '#3d5a3a' : '#33404d';
+    ctx.fill();
+  }
+  for (const r of plan.relief ?? []) {
+    ctx.beginPath();
+    r.ring.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](X(p[0]), Y(p[1])));
+    ctx.closePath();
+    ctx.fillStyle = surfaceOf(r) !== null ? '#3f7480' : r.height < 0 ? '#2f4530' : '#4d6b47';
     ctx.fill();
   }
   ctx.fillStyle = '#5b6b7a';

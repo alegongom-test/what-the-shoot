@@ -1,5 +1,6 @@
 export * from './walls';
 export * from './floors';
+export * from './relief';
 export * from './furniture';
 export * from './scene';
 export * from './lights';
