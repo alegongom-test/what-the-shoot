@@ -4,7 +4,7 @@ Estado: propuesta, sin nada hecho. Amplía [modelos.md](modelos.md) y [servidor.
 
 ## Respuesta corta
 
-- **El lag con las armas locas apunta a la gráfica, no al servidor ni a la RAM.** Una partida gasta un 10 % de un núcleo. En pantalla, en cambio, el Dragón dobla los triángulos y multiplica por 20 o más lo que pintan las partículas. Falta confirmarlo con registros de tu PC.
+- **El lag con las armas locas apunta a la gráfica, no al servidor ni a la RAM.** Una partida gasta un 10 % de un núcleo. En pantalla, en cambio, el Dragón sube los triángulos entre un 30 % y el doble, y en los picos multiplica por 20 o más lo que pintan las partículas. Falta confirmarlo con registros de tu PC.
 - **Modelos: no hace falta cambiar de PC ni comprar gráfica.** Claude puede usar Blender por código en su propio entorno, sin gráfica. Está probado.
 - **El PC de gama baja sirve para probar**, no para modelar: si ahí va fluido, irá bien en casi todos.
 - **VPS:** 2 vCPU y 4 GB en Europa. Sobra para empezar.
