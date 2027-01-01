@@ -69,19 +69,19 @@ describe('escaleras de mano', () => {
       }
   });
 
-  it('los no muertos suben por ellas', () => {
+  it('los no muertos no suben por ellas: se acercan y esperan abajo', () => {
     for (const [foot, top] of ends) {
       const m = new Match(ship, { mode: 'horde', seed: 5 });
       const me = m.add({ id: 'me', name: 'Yo', loadout: { primary: 'smg', secondary: 'pistol' } });
       for (let t = 0; t < 1; t += TICK) m.step();
-      const foe = m.brain!.bring('walker', foot);
-      let up = false;
-      for (let t = 0; t < 9 && !up; t += TICK) {
+      const foes = (['walker', 'runner', 'leaper'] as const).map((k) => m.brain!.bring(k, foot));
+      let held = false;
+      for (let t = 0; t < 9; t += TICK) {
         Object.assign(me, { x: top.x, y: top.y, z: top.z, vx: 0, vz: 0, health: 100 });
         m.step();
-        up = foe.y > top.y - 0.2;
+        for (const f of foes) if (f.y > foot.y + 0.7 && f.y < top.y - 0.3 && world.ladderAt(f)) held = true;
       }
-      expect(up, JSON.stringify([foot, foe.x, foe.y, foe.z])).toBe(true);
+      expect(held).toBe(false);
     }
   });
 });

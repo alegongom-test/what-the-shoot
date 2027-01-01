@@ -260,6 +260,10 @@ export interface ZoneState extends Vec3 {
   acc: number;
 }
 
+/** Why somebody can't be born again: on the ground, somebody has just hurt them, or they've just done it. */
+export type Stuck = 'down' | 'hurt' | 'soon';
+/** Seconds without being hurt and between two, where being born again doesn't kill. */
+export const REBORN = { calm: 5, every: 30 };
 export type GameEvent =
   | { type: 'shot'; player: string; weapon: string; from: Vec3; traces: { to: Vec3; n: Vec3 | null; surface: Surface | 'body' | null }[] }
   | { type: 'launch'; player: string; weapon: string; from: Vec3 }
@@ -309,6 +313,10 @@ export type GameEvent =
   | { type: 'sold'; player: string; points: number }
   /** Somebody would like a mate to take away what they built. */
   | { type: 'ask'; player: string; owner: string; kind: BuiltKind; at: Vec3 }
+  /** Somebody falls into the sea. */
+  | { type: 'splash'; at: Vec3 }
+  /** Somebody wanted to be born again (see `rebirth`), and can't. */
+  | { type: 'stuck'; player: string; why: Stuck }
   /** One freezes, one hits a wall flying, somebody stomps, a turret fires a missile, a crate comes. */
   | { type: 'freeze' | 'crash' | 'stomp' | 'squash' | 'pop' | 'crate' | 'aid'; at: Vec3 }
   /** Somebody starts driving something, or stops. */
@@ -599,6 +607,14 @@ export class Match {
     this.players.splice(this.players.indexOf(p), 1);
   }
 
+  /** Out until the next round or, if one was seeking, in the whole match: nothing to do but watching. */
+  isOut(p: Player): boolean {
+    return !p.alive && (!!this.mode.coop || (!!this.hunt && isHunter(p)));
+  }
+  /** Whether somebody who is out may look through another's eyes: never where those who hide are. */
+  watches(p: Player, q: Player): boolean {
+    return p !== q && q.alive && !q.foe && this.isOut(p) && (!this.hunt || isHunter(q));
+  }
   player(id: string | null | undefined): Player | undefined {
     return id ? this.byId.get(id) : undefined;
   }
@@ -739,7 +755,10 @@ export class Match {
         if (!p.alive || !this.brain) continue;
         this.brain.heal(p, dt);
         this.brain.think(p, dt);
-        if (p.alive && p.foe.kind !== 'egg' && p.foe.act !== 'climb' && !p.foe.aloft) this.move(p, dt);
+        if (p.alive && p.foe.kind !== 'egg' && p.foe.act !== 'climb' && !p.foe.aloft) {
+          this.move(p, dt);
+          if (p.alive && this.world.atSea(p)) this.drown(p);
+        }
         continue;
       }
       if (!p.alive && p.hired) {
@@ -768,6 +787,7 @@ export class Match {
           p.input = i;
           this.act(p, dt);
         }
+      if (p.alive && !this.replica && this.world.atSea(p)) this.drown(p);
       if (p.alive && !p.decoyOf && !p.ride && p.down <= 0 && !this.calm && !(this.hunt && isProp(p))) this.collect(p);
     }
     if (!this.replica) for (const r of stepRollers(this, dt)) this.rolled.add(r);
@@ -1122,8 +1142,8 @@ export class Match {
     p.vx += (tx - p.vx) * k;
     p.vz += (tz - p.vz) * k;
 
-    // Ladders: towards it goes up, away from it goes down, and a jump lets go.
-    const ladder = !p.ride && p.down <= 0 && p.float <= 0 && !(p.foe && p.foe.aloft) && w.ladders.length ? w.ladderAt(p) : null;
+    // Ladders: towards it goes up, away from it goes down, and a jump lets go. The undead don't know how.
+    const ladder = !p.ride && p.down <= 0 && p.float <= 0 && !p.foe && w.ladders.length ? w.ladderAt(p) : null;
     let held = false;
     if (ladder) {
       const go = Math.hypot(tx, tz);
@@ -1147,7 +1167,7 @@ export class Match {
         p.stride += Math.abs(p.vy) * dt;
         if (p.stride > 0.75) {
           p.stride = 0;
-          if (!p.foe) this.events.push({ type: 'step', player: p.id, at: pos(p), loud: false });
+          this.events.push({ type: 'step', player: p.id, at: pos(p), loud: false });
         }
       }
     }
@@ -1229,7 +1249,7 @@ export class Match {
             if (speed > 4) this.brain?.stomp(p);
           } else if (fall > 0) {
             p.y = y;
-            this.damage(null, p, fall * 14, 'fall', false, pos(p), { x: 0, y: -1, z: 0 });
+            this.damage(null, p, fall * 14 * this.splash(p), 'fall', false, pos(p), { x: 0, y: -1, z: 0 });
           }
         }
       }
@@ -1243,7 +1263,8 @@ export class Match {
         if (v > 1 && !p.foe) this.events.push({ type: 'step', player: p.id, at: pos(p), loud: v > 3.2 });
       }
     }
-    // Bodies don't overlap.
+    // Bodies don't overlap. On stairs and ladders people do go through each other, or nobody would get up while somebody comes down.
+    let aside: boolean | null = null;
     for (const q of this.players) {
       if (q === p || !q.alive || Math.abs(q.y - p.y) > 1.5 || (q.form && (q.form.fixed || p.y > q.y + q.form.thing.h - 0.05))) continue;
       const dx = p.x - q.x;
@@ -1251,12 +1272,21 @@ export class Match {
       const d = Math.hypot(dx, dz);
       const min = BODY_RADIUS * 2;
       if (d >= min) continue;
+      if (!p.foe && !q.foe && ((aside ??= this.onSteps(p)) || this.onSteps(q))) continue;
       const push = Math.min(min - d, dt * 3);
       const [ux, uz] = d > 1e-4 ? [dx / d, dz / d] : [1, 0];
       const r2 = w.resolve(p.x + ux * push, p.z + uz * push, p.y + STEP, p.y + height - 0.02);
       p.x = r2.x;
       p.z = r2.z;
     }
+  }
+
+  private onSteps(p: Player): boolean {
+    return !!this.world.ladderAt(p) || this.world.slopeUnder(p.x, p.z, p.y - 0.1, p.y + 0.1) !== null;
+  }
+  /** What's left of a fall's damage: water softens it. */
+  splash(p: Vec3): number {
+    return this.world.depth(p) > WADE.from ? WADE.fall : 1;
   }
 
   // ---------- weapons ----------
@@ -2024,12 +2054,76 @@ export class Match {
     this.damage(by, next, damage * PERK.carom, 'carom', false, to, { x: (to.x - o.x) / l, y: (to.y - o.y) / l, z: (to.z - o.z) / l });
   }
 
+  // ---------- starting over ----------
+  /** Whoever threw them, or has just hurt them: a way out isn't a way of not being beaten. */
+  private culprit(p: Player): Player | null {
+    const last = [...p.hurts].filter(([, h]) => this.time - h.at < REBORN.calm).sort((a, b) => b[1].at - a[1].at)[0];
+    return this.player(p.foe ? p.foe.tossedBy : p.tossed > 0 ? p.tossedBy : null) ?? this.player(last?.[0]) ?? null;
+  }
+  /** Puts somebody at a spawn with what they had. */
+  private relocate(p: Player, health = p.health) {
+    if (p.ride) dismount(this, p, false);
+    // (Somebody disguised would come back as one of those who seek.)
+    p.form = null;
+    const { weapons, current, grenades, throwable, armor, streak, perk, perkFor, ammo, ammoFor } = p;
+    this.spawn(p);
+    Object.assign(p, { weapons, current, grenades, throwable, armor, streak, perk, perkFor, ammo, ammoFor, health });
+  }
+  /** Into the sea: there's no way back up, so it's over for whoever falls, whatever they had left. */
+  private drown(p: Player) {
+    this.events.push({ type: 'splash', at: { x: p.x, y: this.world.sea!, z: p.z } });
+    if (p.ride) return dismount(this, p, true);
+    const by = this.culprit(p);
+    if (p.foe) {
+      if (foeById(p.foe.kind).boss) return this.brain?.surface(p);
+      Object.assign(p, { protectedFor: 0, armor: 0 });
+      this.damage(by, p, 1e6, 'sea', false, pos(p), { x: 0, y: -1, z: 0 });
+    } else if (this.calm || this.mode.lab || (this.hunt && this.hunt.phase !== 'hunt')) this.relocate(p);
+    else if (this.mode.coop && !p.hired) this.lose(p, 'sea');
+    else {
+      p.protectedFor = 0;
+      this.damage(by, p, 1e6, 'sea', false, pos(p), { x: 0, y: -1, z: 0 });
+    }
+  }
+  /**
+   * Somebody asks to start over, because they're stuck somewhere. It's a death like any other, except where
+   * dying costs the match (against the undead) or a side (playing hide and seek): there it takes them
+   * to a spawn with what they had, but not to get out of trouble nor to travel.
+   */
+  rebirth(p: Player): boolean {
+    if (this.replica || this.over || !p.alive || p.bot || p.foe) return false;
+    if (this.calm) {
+      this.relocate(p);
+      return true;
+    }
+    const seeks = !!this.hunt && !(isProp(p) && this.hunt.phase === 'hunt');
+    if (!this.mode.coop && !this.mode.lab && !seeks) {
+      if (p.ride) dismount(this, p, false);
+      p.protectedFor = 0;
+      this.damage(this.culprit(p), p, 1e6, 'reborn', false, pos(p), { x: 0, y: -1, z: 0 });
+      return !p.alive;
+    }
+    const why: Stuck | null = this.mode.lab ? null : p.down > 0 ? 'down' : p.sinceHurt < REBORN.calm ? 'hurt' : this.time - (this.reborn.get(p.id) ?? -99) < REBORN.every ? 'soon' : null;
+    if (why) {
+      this.events.push({ type: 'stuck', player: p.id, why });
+      return false;
+    }
+    this.reborn.set(p.id, this.time);
+    p.deaths++;
+    p.streak = 0;
+    if (this.mode.coop) Object.assign(p, { armor: 0 });
+    this.relocate(p, this.mode.coop ? Math.min(p.health, fullHealth(p) / 2) : p.health);
+    return true;
+  }
+  /** When each one did it last. */
+  private reborn = new Map<string, number>();
+
   // ---------- against the undead ----------
   /** Nobody came in time: out until the next round. */
-  lose(p: Player) {
+  lose(p: Player, weapon = 'bled') {
     Object.assign(p, { alive: false, down: 0, helped: 0, health: 0, respawnIn: 9999 });
     p.deaths++;
-    this.events.push({ type: 'kill', killer: null, victim: p.id, weapon: 'bled', head: false, dir: { x: 0, y: -1, z: 0 }, assists: [] });
+    this.events.push({ type: 'kill', killer: null, victim: p.id, weapon, head: false, dir: { x: 0, y: -1, z: 0 }, assists: [] });
   }
 
   /** Spends points. False if it can't be. */

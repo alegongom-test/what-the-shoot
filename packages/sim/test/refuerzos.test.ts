@@ -1,6 +1,6 @@
 import { BUILTIN_MAPS } from '@wts/maps';
 import { describe, expect, it } from 'vitest';
-import { AID, idleInput, Match, noSale, prepareMap, RIDES, TICK, useOf, type GameEvent, type Input, type PreparedMap } from '../src';
+import { AID, giftById, idleInput, leastGift, Match, noSale, prepareMap, RIDES, TICK, useOf, type GameEvent, type Input, type PreparedMap } from '../src';
 
 /** The box of reinforcements: a drone and a little tank to drive, and two people to help. */
 const maps = new Map<string, PreparedMap>();
@@ -35,11 +35,22 @@ describe('la caja', () => {
     expect(g.m.buy(g.me, 'x:aid')).toBe(false);
     box(g, 'tank');
     expect(useOf(g.m, g.me)?.kind).toBe('aid');
-    g.me.points = AID.price - 1;
+    g.me.points = giftById('tank')!.price - 1;
     expect(g.m.buy(g.me, 'x:aid')).toBe(false);
-    g.me.points = AID.price;
+    g.me.points = giftById('tank')!.price;
     g.run(TICK, { use: true });
     expect([g.me.points, g.me.ride?.kind, g.m.horde!.aid]).toEqual([0, 'tank', null]);
+  });
+  it('cada cosa tiene su precio', () => {
+    expect((['tank', 'drone', 'squad'] as const).map((id) => giftById(id)!.price)).toEqual([2000, 2500, 5000]);
+    expect(leastGift()).toBe(2000);
+    const g = game();
+    box(g, 'squad');
+    g.me.points = 4999;
+    expect(g.m.buy(g.me, 'x:aid')).toBe(false);
+    g.me.points = 5000;
+    expect(g.m.buy(g.me, 'x:aid')).toBe(true);
+    expect([g.me.points, g.m.hired.length]).toEqual([0, 2]);
   });
   it('aparece entre rondas, y se va', () => {
     const m = new Match(map('warehouse'), { mode: 'horde', seed: 2 });

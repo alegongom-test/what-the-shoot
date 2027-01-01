@@ -18,6 +18,8 @@ export class OnlineMatch {
   readonly me: Player;
   /** Playing already, or still looking at the map. */
   joined = false;
+  /** Once out, everything about whoever one watches, as the server tells it. */
+  watching: Player | null = null;
   /** Movement of the last corrections, for the camera to hide it. */
   shift = { x: 0, y: 0, z: 0 };
   private pending: Input[] = [];
@@ -151,6 +153,13 @@ export class OnlineMatch {
         for (const k of ['x', 'y', 'z'] as const) this.shift[k] += me[k] - was[k];
     }
 
+    const seen = s.v && match.player(s.v[0]);
+    if (seen) {
+      const copy = this.watching?.id === seen.id ? this.watching : { ...seen };
+      applyOwn(match, copy, s.v![1]);
+      this.watching = Object.assign(copy, { team: seen.team, name: seen.name });
+    } else if (!s.v) this.watching = null;
+
     const now_: GameEvent[] = [];
     for (const e of s.e) {
       if (e.type === 'glass') match.world.breakPane(e.id);
@@ -180,6 +189,7 @@ export class OnlineMatch {
       case 'gate':
         return true;
       case 'spawn':
+      case 'stuck':
       case 'pickup':
       case 'earned':
       case 'down':

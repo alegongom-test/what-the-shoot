@@ -1,6 +1,7 @@
 import { catalogById, type FurnitureItem } from '@wts/core';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { OBJECT_MODELS } from './objects';
+import { PLACE_MODELS } from './places';
 import { THEMED_MODELS } from './themed';
 import { finishMaterial, finishTile, isHighDetail, metricUVs, type Finish } from './finish';
 import {
@@ -231,6 +232,12 @@ const BODY_FINISH: Record<string, Finish> = {
   ...Object.fromEntries(['wall-ladder', 'anchor', 'bollard', 'shopping-cart', 'shelf-cart', 'cannon', 'cannonballs', 'armour', 'periscope', 'luggage-cart', 'trophy', 'street-lamp'].map((id) => [id, 'metal'])),
   ...Object.fromEntries(['motorbike', 'moped', 'hand-truck', 'wheelbarrow', 'ticket-machine', 'arcade', 'photocopier', 'water-cooler', 'torpedo', 'oxygen-tanks', 'typewriter', 'toy-robot'].map((id) => [id, 'appliance'])),
   ...Object.fromEntries(['teapot'].map((id) => [id, 'ceramic'])),
+  // Of a railway, a park, a village and a hangar (places.ts).
+  ...Object.fromEntries(['rails', 'well', 'bandstand', 'pergola', 'sandpit', 'gable-roof'].map((id) => [id, 'stone'])),
+  ...Object.fromEntries(['topiary', 'flower-bed'].map((id) => [id, 'leaf'])),
+  ...Object.fromEntries(['park-gate', 'rail-signal', 'anvil', 'spare-engine', 'flat-wagon'].map((id) => [id, 'metal'])),
+  ...Object.fromEntries(['slide', 'seesaw', 'spring-horse', 'play-tower'].map((id) => [id, 'plastic'])),
+  ...Object.fromEntries(['boxcar', 'tank-wagon', 'locomotive', 'buffer-stop', 'statue', 'swings', 'climbing-frame', 'merry-go-round', 'drinking-fountain', 'litter-bin', 'ping-pong', 'plane-cabin', 'plane-nose', 'plane-tail', 'plane-wing', 'plane-engine', 'airstair', 'tow-tug', 'fuel-truck', 'tool-cart'].map((id) => [id, 'appliance'])),
 };
 
 /** Warm, mid-saturated browns read as wood. */
@@ -343,6 +350,7 @@ function mat(b: Builder, c: string, inner: number) {
 export const MODELS: Record<string, (b: Builder, c: string) => void> = {
   ...OBJECT_MODELS,
   ...THEMED_MODELS,
+  ...PLACE_MODELS,
   'bed-double': (b, c) => bed(b, c, true),
   'bed-single': (b, c) => bed(b, c, false),
   sofa: (b, c) => sofa(b, c, 0.12),

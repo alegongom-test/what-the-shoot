@@ -1,7 +1,7 @@
 import { buildPlan, rect, type FloorSpec } from '@wts/core';
 import { BUILTIN_MAPS, newMap, type GameMap } from '@wts/maps';
 import { describe, expect, it } from 'vitest';
-import { AID, checkMap, idleInput, Match, noSale, portalAt, prepareMap, Rng, TICK, useOf, type GameEvent, type Input, type ModeId, type PreparedMap, type Vec3 } from '../src';
+import { checkMap, giftById, idleInput, Match, noSale, portalAt, prepareMap, Rng, TICK, useOf, type GameEvent, type Input, type ModeId, type PreparedMap, type Vec3 } from '../src';
 import { tower } from './tower';
 
 /** Doors to pay for, against the undead. */
@@ -264,7 +264,7 @@ describe('el baúl fijo', () => {
     expect(['d:drone', 'd:tank', 'd:squad'].map((id) => noSale(m, a!, id))).toEqual([null, null, null]);
     expect(noSale(m, a!, 'd:nada')).toBe('No disponible');
     expect(m.buy(a!, 'd:squad')).toBe(true);
-    expect([a!.points, m.hired.length, m.horde!.sold]).toEqual([20000 - AID.price, 2, true]);
+    expect([a!.points, m.hired.length, m.horde!.sold]).toEqual([20000 - giftById('squad')!.price, 2, true]);
     expect(noSale(m, b!, 'd:tank')).toBe('Vuelve en el próximo descanso');
     expect(m.buy(b!, 'd:tank')).toBe(false);
     m.brain!.begin(1);

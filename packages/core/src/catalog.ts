@@ -1,5 +1,6 @@
 import { SLAB_THICKNESS } from './levels';
 import { GAME_OBJECTS } from './objects';
+import { PLACE_OBJECTS } from './places';
 import { THEMED_OBJECTS } from './themed';
 
 export type CatalogCategory =
@@ -18,7 +19,10 @@ export type CatalogCategory =
   | 'objetos'
   | 'cobertura'
   | 'naturaleza'
-  | 'tematicos';
+  | 'tematicos'
+  | 'ferrocarril'
+  | 'parque'
+  | 'aviacion';
 
 /** Palette order and labels of the catalog categories. */
 export const CATALOG_CATEGORIES: { id: CatalogCategory; name: string }[] = [
@@ -38,6 +42,9 @@ export const CATALOG_CATEGORIES: { id: CatalogCategory; name: string }[] = [
   { id: 'cobertura', name: 'Coberturas y exteriores' },
   { id: 'naturaleza', name: 'Naturaleza y agua' },
   { id: 'tematicos', name: 'Objetos temáticos' },
+  { id: 'ferrocarril', name: 'Trenes y vías' },
+  { id: 'parque', name: 'Parque' },
+  { id: 'aviacion', name: 'Hangar y avión' },
 ];
 
 /** Predefined furniture. `model` is a GLB path under the web app's /models; size is the default W×D×H in metres. */
@@ -67,6 +74,8 @@ export interface CatalogItem {
   soft?: boolean;
   /** Hangs or stands across a way: nobody goes through until a shot, a blow or a blast brings it down. */
   screen?: 'cloth' | 'glass';
+  /** One bumps into each of its parts and not into the whole of it: there are ways through it, or a floor to stand on. */
+  hollow?: boolean;
   /** Walked up: from the floor at its front to its height at the back, or over it (see BRIDGE). */
   slope?: 'ramp' | 'bridge';
   /** Climbed by its front, up to its height. */
@@ -218,6 +227,7 @@ export const CATALOG: CatalogItem[] = [
   // ---- Objetos del juego (objects.ts) ----
   ...GAME_OBJECTS,
   ...THEMED_OBJECTS,
+  ...PLACE_OBJECTS,
 ];
 
 /** Initial size and elevation of a catalog item for a plan (full-height items follow the wall height). */

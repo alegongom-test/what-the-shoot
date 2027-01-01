@@ -44,6 +44,9 @@ const LOOKS: Record<Sky, SkyLook> = {
   space: { top: '#010206', horizon: '#05070d', ground: '#4a4a4e', sun: '#fffaf0', sunPower: 3, dir: [0.6, 0.62, 0.38], hemi: 1.15, env: 0.5, exposure: 1.1, lamps: 1.2, fog: [80, 320], stars: true, space: true },
 };
 
+/** Colour of the sky where it meets the ground. */
+export const horizonOf = (sky: Sky) => LOOKS[sky].horizon;
+
 const skyMaterial = (l: SkyLook) =>
   new ShaderMaterial({
     side: BackSide,

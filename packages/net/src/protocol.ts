@@ -8,7 +8,7 @@ import { z } from 'zod';
  * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
  * through the schemas below, inputs through `readInput`.
  */
-export const PROTOCOL = 19;
+export const PROTOCOL = 20;
 /** Steps of the simulation between snapshots: 30 per second. */
 export const SNAPSHOT_EVERY = 2;
 /** Path of the WebSocket on the server. */
@@ -68,6 +68,10 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('loadout'), loadout: LoadoutMsg }),
   z.object({ t: z.literal('i'), i: z.array(z.array(z.number().nullable()).max(8)).max(12) }),
   z.object({ t: z.literal('team') }),
+  /** Stuck: starts over (see Match.rebirth). */
+  z.object({ t: z.literal('reborn') }),
+  /** Once out: whom it's looking at, to know everything about them too. */
+  z.object({ t: z.literal('watch'), id: z.string().max(20) }),
   /** Against the undead: spends points (see Match.buy). */
   z.object({ t: z.literal('buy'), item: z.string().max(40) }),
   z.object({ t: z.literal('next'), setup: RoomSetup, map: z.unknown().optional() }),
@@ -129,6 +133,8 @@ export interface Snapshot {
   /** Last input of the receiver that was played, and its whole state. */
   a: number;
   me: OwnState | null;
+  /** Who's being watched by whoever is out, with the same detail. */
+  v?: [id: string, OwnState];
   p: PlayerRow[];
   e: GameEvent[];
   /** For each pickup, the spot of the map it's in (-1: where the map puts it), or -2 if it isn't there. */

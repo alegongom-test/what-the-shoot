@@ -84,7 +84,7 @@ Es la **caja de refuerzos** de ahora, la verde con antena, cambiada de sitio y d
 | Cuándo está | Desde la ronda 3, un 35 % de las veces al acabar cada ronda | Siempre, en cuanto se abre su sala |
 | Dónde | En cualquier punto, al azar | En un sitio fijo que marca el mapa, dentro de una sala cerrada |
 | Qué ofrece | Una de las tres cosas, al azar | Las tres, y se elige: dron de combate, minitanque o dos compañeros |
-| Precio | 2000 | 2000 cada una |
+| Precio | Minitanque 2000, dron 2500, soldados 5000 | Minitanque 2000, dron 2500, soldados 5000 |
 | Después de comprar | Desaparece | Se queda, y vuelve a vender en el descanso siguiente |
 
 - Una compra por ronda **para todo el equipo**. Sin ese límite, con puntos de sobra habría siempre un tanque en marcha.

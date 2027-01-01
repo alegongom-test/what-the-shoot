@@ -64,6 +64,8 @@ export class Nav {
   private readonly fenced = new Set<string>();
   /** Both ends of each ladder: they're linked like neighbours, but they aren't a walk away. */
   readonly climbs = new Map<number, number[]>();
+  /** Where the undead get, who never use a ladder: 1 for the nodes of the largest part joined without them. Null: there are no ladders. */
+  private afoot: Uint8Array | null = null;
   private found: Ledge[] | null = null;
   /** Components again, jumps included. */
   private readonly far: Int32Array;
@@ -144,6 +146,7 @@ export class Nav {
     }
     this.main = main;
     for (let a = 0; a < n; a++) if (this.comp[a] === main) this.mainNodes.push(a);
+    this.afoot = this.climbs.size ? this.walkable() : null;
     const w = this.world;
     this.judge();
     // (Whoever jumps in front of one of those gets as high as it takes.)
@@ -175,9 +178,51 @@ export class Nav {
       this.climbs.set(a, [...(this.climbs.get(a) ?? []), b]);
     }
   }
+  private walkable(): Uint8Array {
+    const part = new Int32Array(this.nodes.length).fill(-1);
+    let best: number[] = [];
+    for (const s of this.mainNodes) {
+      if (part[s] !== -1) continue;
+      const group = [s];
+      part[s] = s;
+      for (let i = 0; i < group.length; i++) {
+        const a = group[i]!;
+        for (let k = 0; k < 8; k++) {
+          const b = this.links[a * 8 + k]!;
+          if (b < 0 || part[b] !== -1 || this.rungs(a, b)) continue;
+          part[b] = s;
+          group.push(b);
+        }
+      }
+      if (group.length > best.length) best = group;
+    }
+    const out = new Uint8Array(this.nodes.length);
+    for (const n of best) out[n] = 1;
+    return out;
+  }
+  /** Whether two linked nodes are the ends of a ladder. */
+  rungs(a: number, b: number): boolean {
+    return this.climbs.size > 0 && !!this.climbs.get(a)?.includes(b);
+  }
+  /** For a node one only gets to by a ladder: the closest one under it that's reached on foot. -1: it's reached on foot itself. */
+  under(n: number): number {
+    if (!this.afoot || this.afoot[n]) return -1;
+    const p = this.nodes[n]!;
+    let best = -1;
+    let low = Infinity;
+    for (const i of this.mainNodes) {
+      const q = this.nodes[i]!;
+      if (!this.afoot[i] || q.y > p.y + 0.4) continue;
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d >= low) continue;
+      low = d;
+      best = i;
+    }
+    return best;
+  }
   /** Metres that going from one node to a linked one costs on top of the walk: none, but by a ladder. */
   toil(a: number, b: number): number {
-    return this.climbs.size && this.climbs.get(a)?.includes(b) ? Math.abs(this.nodes[a]!.y - this.nodes[b]!.y) * RUNGS.metre + RUNGS.extra : 0;
+    return this.rungs(a, b) ? Math.abs(this.nodes[a]!.y - this.nodes[b]!.y) * RUNGS.metre + RUNGS.extra : 0;
   }
 
   /** Looked for the first time somebody asks: only the undead climb. */
@@ -216,6 +261,8 @@ export class Nav {
             for (const foot of this.cells.get((j + dj * s) * this.cols + i + di * s) ?? []) {
               const p = this.nodes[foot]!;
               const up = q.y - p.y;
+              // (By a ladder it would look as if they used it.)
+              if (w.ladders.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < 1.4 && q.y > l.y0 + 0.5 && p.y < l.y1 - 0.5)) continue;
               if (this.comp[foot] !== this.main || this.flight[foot]! >= 0 || up < CLIMB.min || up > CLIMB.max) continue;
               if (!sky.has(foot)) sky.set(foot, w.ceilingHeight(p.x, p.z, p.y + 1));
               const roof = sky.get(foot)!;
@@ -335,7 +382,7 @@ export class Nav {
       const h = this.world.rampHeight(r, x, z);
       if (h !== null) out.push(h);
     }
-    for (const b of this.world.tops(x, z)) if (b.hx >= TOP.half && b.hz >= TOP.half && b.y1 - b.y0 >= TOP.min && b.y1 - b.y0 <= TOP.max) out.push(b.y1);
+    for (const b of this.world.tops(x, z)) if (b.hx >= TOP.half && b.hz >= TOP.half && (b.deck || b.y1 - b.y0 >= TOP.min) && b.y1 - b.y0 <= TOP.max) out.push(b.y1);
     return out;
   }
 
@@ -347,6 +394,7 @@ export class Nav {
     const y = w.groundHeight(p.x, p.z, level + STEP);
     // (Nudged down a bank, the ground is somewhat lower.)
     if (y < level - (this.world.ground ? 0.3 : 0.05) || !w.fits(p.x, p.z, y, HEIGHT)) return;
+    if (w.atSea({ x: p.x, y, z: p.z })) return;
     const on = this.flightAt(p.x, p.z, y);
     if (on >= 0 && !this.inside(on, p.x, p.z, 0)) return;
     const key = j * this.cols + i;

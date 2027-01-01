@@ -25,7 +25,8 @@ No hace falta nada más: el menú, la miniatura, el editor, los bots, los no mue
 | `max` | De 2 a 24 personas | 16 |
 | `bots` | Los que se sugieren | 5 |
 | `sky` | `day`, `sunset`, `night`, `space` | `day` |
-| `border` | `hills`, `cliffs`, `forest`, `crater`, `none` | `hills` |
+| `border` | `hills`, `cliffs`, `forest`, `crater`, `sea`, `none` | `hills` |
+| `sea` | Con `border: 'sea'`, altura del agua respecto al suelo de la planta baja. El submarino usa `4.5`, para quedar medio hundido | `-0.6` |
 | `gravity` | De 0.2 a 1 (la de la Tierra). Con 0.4 se saltan unos 2,4 m | `1` |
 | `sealed` | `true` pone una cúpula: nadie pasa del muro exterior, sube a los tejados ni se queda de pie en algo de más de 1,6 m | `false` |
 | `lifts` | Hasta 8 ascensores | Ninguno |
@@ -105,6 +106,7 @@ Una escalera (`c: 'stairs'`) sube a la planta siguiente y abre sola el hueco en 
 - Se pega sola al muro. Para dejarla suelta, por ejemplo al borde de una escotilla, ponle `wall: false`.
 - Deja 1 metro libre delante, y también detrás en la planta de arriba.
 - Que sea un atajo: quien va por ella no se cubre. Pon además escaleras normales.
+- Los no muertos no las usan. Si solo se llega por ellas, se quedan debajo y golpean o disparan a quien alcancen.
 
 ### Rampas, puentes y agua
 
@@ -133,9 +135,24 @@ return {
 - Deja 1 metro llano junto a las puertas y al pie de las escaleras.
 - Los ejemplos completos son `jungle.ts` (río, lomas y hondonada) y, para objetos con ruedas, `market.ts`.
 
+### El mar
+
+Con `border: 'sea'` el mapa queda rodeado de agua, sin orilla. Quien cae muere y vuelve a aparecer, como en cualquier otra baja; si alguien lo empujó o le acababa de dar, la baja es suya. Los no muertos que caen vuelven a salir en otro sitio.
+
+### Objetos en los que se entra
+
+Con los demás objetos se choca como si fueran una caja entera. Los del catálogo con `hollow` solo paran donde hay algo dibujado: se entra en el vagón y en el avión, y se pasa bajo la pérgola.
+
+- El suelo de dentro cuenta como suelo: bots y no muertos también entran, si hay por dónde subir.
+- Hasta 42 cm se sube andando. Para los 90 cm de un vagón o del avión, pon una `airstair` delante de la puerta.
+- Deja 1,8 m libres por dentro y huecos de 1,1 m como mínimo.
+- El avión va por piezas (`plane-nose`, `plane-cabin`, `plane-tail`, `plane-wing` y `plane-engine`). Las medidas para encajarlas están en `hangar.ts`.
+
 ### Objetos con ruedas
 
 Los del catálogo con `wheels` se apartan al chocar con ellos. Pon doce como mucho en un mapa, para no cargar la red.
+
+En No muertos se quedan 20 objetos sueltos y 4 con ruedas como mucho, repartidos por el mapa: lo hace solo `mapFor`, en `packages/sim/src/setup.ts`.
 
 ## Que se juegue bien
 

@@ -72,7 +72,7 @@ El modo **No muertos** es para entre 1 y 10 personas, en línea o sin conexión,
 - Se empieza con una pistola y 500 puntos. El daño, las bajas, las reanimaciones y las rondas superadas dan más.
 - Los puntos se gastan en la tienda (B, o su botón en móvil): armas, accesorios, munición, chaleco, granadas, mejoras para uno mismo, barricadas y torretas. Se puede abrir en cualquier momento, pero la partida no se detiene.
 - Se venden dieciséis **armas locas** (lanzallamas, agujero negro, gallinas que explotan, pianos que caen…), con sus propios accesorios. Cuestan 5000 puntos, o 1500 en el baúl que aparece algunas rondas. La Traca, 25.000 y solo en la tienda.
-- Desde la ronda 3 puede llegar una **caja de refuerzos** por 2000 puntos: un dron o un minitanque para conducir, o dos ayudantes.
+- Desde la ronda 3 puede llegar una **caja de refuerzos**: un minitanque (2000 puntos) o un dron (2500) para conducir, o dos soldados que ayudan (5000).
 - En la Base Lunar, el Castillo y La Plaza, partes del mapa empiezan **cerradas** y se abren pagando. Tras la puerta más cara, la caja de refuerzos está fija y se elige qué trae. Entre rondas se puede pedir a un bot que abra la más cercana.
 - A veces un no muerto deja un potenciador para todo el grupo: baja instantánea, munición infinita, ver a través de las paredes…
 - Quien cae tiene 20 segundos para que alguien se quede a su lado y le levante. Si no llega nadie, vuelve en la ronda siguiente. Si caen todos, se acaba.
@@ -110,7 +110,11 @@ Con un mando de Xbox, PlayStation o compatible se juega y se manejan los menús 
 
 Al caer se pueden cambiar las armas. A los 3 segundos se puede volver, con el botón o la tecla de saltar, y a los 10 se vuelve solo. Durante 1,5 segundos no se recibe daño, salvo que se ataque antes.
 
-En No muertos, quien se queda fuera hasta la ronda siguiente ve a los que siguen: ve lo que ve esa persona, y con el botón de disparar pasa de una a otra.
+En No muertos, quien se queda fuera hasta la ronda siguiente ve a los que siguen: ve lo que ve esa persona, con su vida, su chaleco y su munición, y con el botón de disparar pasa de una a otra. Mientras tanto puede mandar mensajes rápidos.
+
+Si te quedas atrapado, **Renacer**, en el menú de pausa, te devuelve a otro sitio. Cuenta como una muerte.
+
+En la lista de mapas, **Aleatorio** sortea uno en cada partida, en cualquier modo.
 
 ## Mensajes rápidos
 
@@ -128,7 +132,7 @@ El orden sale de `ladder`, en `packages/sim/src/crazy.ts`. Qué hace cada arma: 
 
 ## Equipo
 
-Hay 36 armas, con hasta tres accesorios cada una, y tres tipos de granada: normal, cegadora y pegajosa. Con 3, 5 y 8 bajas seguidas (15, 25 y 40 en No muertos) se gana la recompensa elegida en el menú para cada nivel, menos en carrera de armas. **Recompensas por bajas**, en Equipo > Recompensas, explica qué hace cada una.
+Hay 36 armas, con hasta tres accesorios cada una, y tres tipos de granada: normal, cegadora y pegajosa. Con 3, 5 y 8 bajas seguidas (15, 25 y 40 en No muertos) se gana la recompensa elegida en el menú para cada nivel, menos en carrera de armas. Se eligen en Equipo > Recompensas, en una ventana que explica qué hace cada una.
 
 Si los fogonazos molestan, **Destello suave**, en Ajustes, hace que las cegadoras oscurezcan la pantalla en vez de dejarla en blanco.
 

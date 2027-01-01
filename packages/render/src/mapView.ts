@@ -34,6 +34,7 @@ import { Holes } from './holes';
 import { LiftView } from './liftView';
 import { mergeChunks, type Chunk } from './merge';
 import type { Quality } from './quality';
+import { SeaView } from './seaView';
 import { waterMaterial } from './water';
 import { Wreckage, type Stretch } from './wreckage';
 
@@ -194,12 +195,13 @@ export class MapView {
     this.lifts = map.lifts.map((l) => new LiftView(new Lift(l, floors)));
     for (const l of this.lifts) this.root.add(l.root);
     const border = buildBorder(map.plan, map.border, map.lifts.flatMap(liftRing));
-    if (border) {
+    if (border?.kind === 'sea') this.root.add((this.sea = new SeaView(map, border, this.quality.detail, pierced)).root);
+    else if (border) {
       this.border = new BorderView(border);
       this.root.add(this.border.root);
       if (map.sealed) this.root.add((this.dome = new DomeView(border)).root);
     }
-    this.ready = this.addGround();
+    this.ready = this.sea ? Promise.resolve() : this.addGround();
   }
 
   private batch(source: Object3D, plan: PlanContent) {
@@ -531,7 +533,7 @@ export class MapView {
     tex.anisotropy = 8;
     const material = new MeshLambertMaterial({ map: tex, color: outdoor ? '#c9d0bd' : '#a8a59e' });
     const hollows = (this.map.plan.relief ?? []).filter((r) => r.height < 0);
-    const geo = hollows.length ? pierced(hollows.map((r) => r.ring)) : new PlaneGeometry(440, 440).rotateX(-Math.PI / 2);
+    const geo = hollows.length ? pierced(hollows.map((r) => r.ring)).geo : new PlaneGeometry(440, 440).rotateX(-Math.PI / 2);
     this.geometries.push(geo);
     const m = new Mesh(geo, material);
     m.position.y = -0.03;
@@ -542,11 +544,13 @@ export class MapView {
   private ground: Mesh | null = null;
   private border: BorderView | null = null;
   private dome: DomeView | null = null;
+  private sea: SeaView | null = null;
 
   dispose() {
     this.root.removeFromParent();
     this.border?.dispose();
     this.dome?.dispose();
+    this.sea?.dispose();
     this.holes?.dispose();
     this.lifts.forEach((l) => l.dispose());
     this.geometries.forEach((g) => g.dispose());
@@ -557,8 +561,8 @@ export class MapView {
   }
 }
 
-/** The plane of the surroundings, without the places where the ground sinks. */
-function pierced(rings: Ring[]): BufferGeometry {
+/** The plane of the surroundings, without the places where the ground sinks, and the outlines of these. */
+function pierced(rings: Ring[]): { geo: BufferGeometry; edges: Ring[] } {
   let left: MultiPolygon = [[[[-220, -220], [220, -220], [220, 220], [-220, 220]]]];
   for (const r of rings) left = subtractShape(left, r);
   const loop = (r: Ring) => r.map((p) => new Vector2(p[0], p[1]));
@@ -569,7 +573,7 @@ function pierced(rings: Ring[]): BufferGeometry {
   }));
   const uv = g.getAttribute('uv');
   for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) + 220) / 440, (uv.getY(i) + 220) / 440);
-  return g.rotateX(-Math.PI / 2);
+  return { geo: g.rotateX(-Math.PI / 2), edges: left.flatMap((p, i) => (i ? p : p.slice(1))) };
 }
 
 /** Room id → how many rooms it's inside of. */

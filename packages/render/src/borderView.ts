@@ -82,7 +82,7 @@ export class BorderView {
   private geometries: BufferGeometry[] = [];
 
   constructor(b: Border) {
-    if (b.kind === 'none') return;
+    if (b.kind === 'none' || b.kind === 'sea') return;
     const rng = new Rng(b.seed);
     const tone = TONES[b.kind];
     const sectors: Chunk[][] = Array.from({ length: SECTORS }, () => []);

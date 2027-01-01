@@ -395,3 +395,45 @@ describe('contra los no muertos, en línea', () => {
     expect(mean).toBeLessThan(4500);
   });
 });
+
+describe('fuera de la ronda', () => {
+  it('quien mira a otro recibe su vida, su chaleco y su munición, y puede hablar', () => {
+    const { run, play } = net();
+    const { people: [a, b], match } = play(['Ana', 'Bea']);
+    const [pa, pb] = [match.player(a!.id)!, match.player(b!.id)!];
+    Object.assign(pb, { health: 63, armor: 40 });
+    match.lose(pa);
+    a!.send({ t: 'watch', id: b!.id });
+    // Somebody alive doesn't get anything about the rest.
+    b!.send({ t: 'watch', id: a!.id });
+    run(0.5, () => Object.assign(pb, { health: 63, armor: 40, sinceHurt: 0 }));
+    const seen = a!.online.watching!;
+    expect([seen.id, seen.health, seen.armor, seen.weapons.map((w) => w.id), seen.weapons[seen.current]!.mag]).toEqual([b!.id, 63, 40, pb.weapons.map((w) => w.id), pb.weapons[pb.current]!.mag]);
+    expect(b!.online.watching).toBeNull();
+    a!.events.length = 0;
+    expect(match.chat.say(pa, 'come')).toBe(true);
+  });
+  it('renacer se pide al servidor', () => {
+    const { run, play } = net();
+    const { people: [a], match } = play(['Ana']);
+    const p = match.player(a!.id)!;
+    p.sinceHurt = 99;
+    a!.send({ t: 'reborn' });
+    run(0.3);
+    expect([p.alive, p.deaths]).toEqual([true, 1]);
+    p.sinceHurt = 99;
+    a!.send({ t: 'reborn' });
+    run(0.3);
+    expect(p.deaths).toBe(1);
+    expect(a!.events.some((e) => e.type === 'stuck' && e.why === 'soon')).toBe(true);
+  });
+  it('un mapa aleatorio es uno de los del juego, y cambia en la siguiente', () => {
+    const { run, play } = net();
+    const { people: [a], room } = play(['Ana'], { map: 'random', mode: 'tdm' });
+    const first = a!.start.map.id;
+    expect(first).not.toBe('random');
+    room.match.time = 1e5;
+    run(16);
+    expect(a!.start.map.id).not.toBe(first);
+  });
+});

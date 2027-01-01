@@ -406,6 +406,45 @@ function freighter(): PlanContent {
 
 // ---------------------------------------------------------------- Estación Central
 /** A railway station: hall with shops, two trains one can walk through and a gallery all around. */
+const track = (y: number, x0: number, x1: number): Item => ({ c: 'rails', at: [(x0 + x1) / 2, y], face: 'E', d: x1 - x0 });
+/** Behind the station: two tracks full of wagons. One goes through the boxcars, between the rest, and over the flat ones. */
+const yard = (): Item[] => [
+  track(42.5, 0.4, 49.6),
+  track(47.6, 0.4, 49.6),
+  ...at([[1, 42.5], [1, 47.6]], { c: 'buffer-stop', face: 'E' }),
+  ...at([[49, 42.5], [49, 47.6]], { c: 'buffer-stop', face: 'W' }),
+  { c: 'locomotive', at: [7.4, 42.5], face: 'W' },
+  { c: 'boxcar', at: [18, 42.5], face: 'E' },
+  { c: 'flat-wagon', at: [29, 42.5], face: 'E' },
+  { c: 'crate', at: [27, 42.3], z: 0.9 },
+  { c: 'crate', at: [30.6, 42.7], z: 0.9 },
+  { c: 'crate-small', at: [29.5, 42.2], z: 0.9 },
+  { c: 'boxcar', at: [40.6, 42.5], face: 'E', color: '#3f5f7a' },
+  { c: 'tank-wagon', at: [9, 47.6], face: 'E' },
+  { c: 'boxcar', at: [20.6, 47.6], face: 'E', color: '#7a6a3a' },
+  { c: 'tank-wagon', at: [32, 47.6], face: 'E', color: '#d9d2bc' },
+  { c: 'flat-wagon', at: [41.4, 47.6], face: 'E' },
+  { c: 'pipes', at: [41.4, 47.6], face: 'E', z: 0.9 },
+  // Ways up
+  ...at([[18, 40], [40.6, 40]], { c: 'airstair', face: 'S', color: '#8d6748' }),
+  { c: 'airstair', at: [20.6, 50.1], face: 'N', color: '#8d6748' },
+  { c: 'airstair', at: [34.1, 42.5], face: 'E', color: '#8d6748' },
+  { c: 'airstair', at: [46.5, 47.6], face: 'E', color: '#8d6748' },
+  // Lying around
+  { c: 'rail-signal', at: [24, 40.4], face: 'W' },
+  { c: 'rail-signal', at: [26.4, 50], face: 'E' },
+  ...at([[3.6, 39.4], [30, 51.6]], { c: 'pallet-goods' }),
+  { c: 'pipes', at: [13, 51.8], face: 'E' },
+  { c: 'concrete-barrier', at: [31.4, 39.2] },
+  { c: 'crate', at: [6, 51.6] },
+  { c: 'barrel', at: [7, 51.9] },
+  { c: 'sandbags', at: [37.4, 51] },
+  { c: 'dumpster', at: [46, 52.6] },
+  { c: 'generator', at: [21.6, 36.6], wall: true },
+  ...at([[5, 53], [25, 53], [45, 38.8]], { c: 'street-lamp' }),
+  ...at([[2, 52.4], [33.6, 53], [48.6, 51]], { c: 'tall-grass' }),
+  { c: 'puddle', at: [36, 45] },
+];
 function station(): PlanContent {
   const train = (x0: number, y0: number, x1: number) => ({ ...rect(x0, y0, x1, y0 + 3), t: 0.12, h: 2.6 });
   /** Doors on both sides and windows between them. */
@@ -430,6 +469,8 @@ function station(): PlanContent {
     facade: 'brick',
     walls: [
       rect(0, 0, 50, 36),
+      // The yard
+      { pts: [[0, 36], [0, 54], [50, 54], [50, 36]], kind: 'brick-wall', h: 2.8 },
       { pts: [[0, 14], [50, 14]], t: 0.3 },
       { pts: [[9, 0], [9, 4], [16, 4], [16, 0]], kind: 'armor-glass', h: 2.8 },
       { pts: [[34, 0], [34, 4], [41, 4], [41, 0]], t: 0.12, h: 2.8 },
@@ -440,6 +481,7 @@ function station(): PlanContent {
     rooms: [
       { at: [25, 8], name: 'Vestíbulo', floor: 'marble' },
       { at: [25, 25], name: 'Andenes', floor: 'concrete' },
+      { at: [25, 52], name: 'Playa de vías', kind: 'patio', floor: 'gravel' },
       { at: [12, 2], name: 'Taquillas', floor: 'tile-grey', h: 2.8 },
       { at: [37, 2], name: 'Quiosco', floor: 'parquet-oak', h: 2.8 },
       { at: [12, 20.5], name: 'Tren del norte', floor: 'carpet', h: 2.6 },
@@ -457,9 +499,14 @@ function station(): PlanContent {
       { at: [0, 8], type: 'window', w: 3, h: 1.8 },
       { at: [50, 8], type: 'window', w: 3, h: 1.8 },
       { at: [0, 25], type: 'balcony', w: 2.4, h: 2.4 },
+      { at: [0, 32], type: 'balcony', w: 1.8, h: 2.3 },
+      { at: [50, 32], type: 'balcony', w: 1.8, h: 2.3 },
       { at: [50, 25], type: 'balcony', w: 2.4, h: 2.4 },
       { at: [12, 36], type: 'balcony', w: 1.8, h: 2.3 },
       { at: [38, 36], type: 'balcony', w: 1.8, h: 2.3 },
+      { at: [25, 36], type: 'balcony', w: 4, h: 2.8 },
+      { at: [6, 36], type: 'balcony', w: 2.4, h: 2.4 },
+      { at: [44, 36], type: 'balcony', w: 2.4, h: 2.4 },
       ...doors(...A),
       ...doors(...B),
       ...doors(...C),
@@ -501,15 +548,25 @@ function station(): PlanContent {
       ...seats(...B),
       ...seats(...C),
       ...at([[8, 24.6], [18, 24.6], [33, 24.6], [43, 24.6]], { c: 'bench', w: 2 }),
-      { c: 'container', at: [8.4, 29.6], face: 'E', color: '#3f7f4a' },
-      { c: 'pallet-goods', at: [14, 28] },
-      { c: 'pallet-goods', at: [15.6, 28.2], face: 'E' },
+      // Rails under the trains, and a wagon with its load
+      ...[[0.3, 3.9], [21.1, 28.9], [46.1, 49.7]].map(([a, b]) => track(20.5, a!, b!)),
+      ...[[0.3, 22.4], [27.4, 28.9], [46.1, 49.7]].map(([a, b]) => track(28.5, a!, b!)),
+      { c: 'buffer-stop', at: [0.9, 20.5], face: 'E' },
+      { c: 'buffer-stop', at: [49.1, 20.5], face: 'W' },
+      { c: 'buffer-stop', at: [0.9, 28.5], face: 'E' },
+      { c: 'buffer-stop', at: [21.9, 28.5], face: 'W' },
+      { c: 'buffer-stop', at: [49.1, 28.5], face: 'W' },
+      { c: 'flat-wagon', at: [8.4, 28.5], face: 'E' },
+      { c: 'container', at: [8.4, 28.5], face: 'E', z: 0.9, h: 2.3, d: 5.4, color: '#3f7f4a' },
+      { c: 'pallet-goods', at: [14, 31.6] },
+      { c: 'pallet-goods', at: [15.6, 31.8], face: 'E' },
+      ...yard(),
       { c: 'crate', at: [18.6, 31] },
       { c: 'crate-small', at: [19.6, 31] },
       { c: 'crate', at: [4, 33.4] },
       { c: 'concrete-barrier', at: [24.9, 19.4], face: 'E' },
       { c: 'military-crate', at: [25, 23.8] },
-      { c: 'cardboard-boxes', at: [47.6, 33.4] },
+      { c: 'cardboard-boxes', at: [46.4, 34.8] },
       { c: 'planter-box', at: [30.4, 33], w: 2.4, d: 0.8, h: 1 },
       { c: 'planter-box', at: [2.2, 17], face: 'E', w: 2, d: 0.8, h: 1 },
       { c: 'suitcase', at: [9.4, 24.8], color: '#c9992e' },
@@ -534,8 +591,9 @@ function station(): PlanContent {
     openings: [
       ...([[8, 0], [17, 0], [25, 0], [33, 0], [42, 0], [25, 36], [5, 36], [45, 36]] as P[]).map((p) => ({ at: p, type: 'window' as const, w: 3, h: 2 })),
       ...([[0, 7], [0, 25], [50, 7], [50, 25]] as P[]).map((p) => ({ at: p, type: 'window' as const, w: 4, h: 2 })),
-      { at: [12, 36], type: 'balcony', w: 1.8, h: 2.3 },
-      { at: [38, 36], type: 'balcony', w: 1.8, h: 2.3 },
+      { at: [0, 32], type: 'balcony', w: 1.8, h: 2.3 },
+      { at: [50, 32], type: 'balcony', w: 1.8, h: 2.3 },
+      ...([[13, 36], [37, 36]] as P[]).map((p) => ({ at: p, type: 'window' as const, w: 4, h: 2 })),
     ],
     items: [
       ...at([[12, 12], [38, 12]], { c: 'planter-box', w: 2.6, d: 0.8, h: 1 }),
@@ -581,14 +639,14 @@ export const bigMaps = (make: Make, paint: Paint): BuiltinMap[] => [
     ...big,
     lifts: LIFTS.map((x, i) => lift(`lift-${i}`, [x, -1.13], 'N')),
   }),
-  make('freighter', 'El Carguero', 'Un barco en dique seco: bodega y máquinas abajo; arriba, contenedores en cubierta y el puente de mando.', () => paint(freighter(), { Bodega: '#8c5a48', 'Sala de máquinas': '#6f8579', 'Pañol de proa': '#7d6a52', 'Puente de mando': '#a9b8b4', Camarotes: '#c7b28e' }), {
+  make('freighter', 'El Carguero', 'Un barco amarrado al muelle, con el mar alrededor: bodega y máquinas abajo; arriba, contenedores en cubierta y el puente de mando.', () => paint(freighter(), { Bodega: '#8c5a48', 'Sala de máquinas': '#6f8579', 'Pañol de proa': '#7d6a52', 'Puente de mando': '#a9b8b4', Camarotes: '#c7b28e' }), {
     ...big,
     sky: 'sunset',
-    border: 'cliffs',
+    border: 'sea',
     lifts: [lift('lift-0', [-1.13, 12], 'E')],
   }),
-  make('station', 'Estación Central', 'Vestíbulo, andenes con trenes que se cruzan por dentro y una galería que lo rodea todo por arriba.', () => livery(paint(station(), { Vestíbulo: '#e2d3b4', Andenes: '#a8755c', Taquillas: '#6f8f8a', Quiosco: '#c9914f', Galería: '#d9c7a3', 'Tren del norte': '#d8dde0', 'Tren del sur': '#e3dccb', 'Tren del este': '#d8dde0' }), { 'Tren del norte': '#2f6fa8', 'Tren del sur': '#b23a34', 'Tren del este': '#3f8a5a' }), {
+  make('station', 'Estación Central', 'Vestíbulo, andenes con trenes que se cruzan por dentro, una galería por arriba y, detrás, la playa de vías: vagones de mercancías, cisternas y una locomotora.', () => livery(paint(station(), { Vestíbulo: '#e2d3b4', Andenes: '#a8755c', Taquillas: '#6f8f8a', Quiosco: '#c9914f', Galería: '#d9c7a3', 'Tren del norte': '#d8dde0', 'Tren del sur': '#e3dccb', 'Tren del este': '#d8dde0' }), { 'Tren del norte': '#2f6fa8', 'Tren del sur': '#b23a34', 'Tren del este': '#3f8a5a' }), {
     ...big,
-    lifts: [lift('lift-0', [12, 37.13], 'S'), lift('lift-1', [38, 37.13], 'S')],
+    lifts: [lift('lift-0', [-1.13, 32], 'E'), lift('lift-1', [51.13, 32], 'W')],
   }),
 ];

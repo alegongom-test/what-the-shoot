@@ -27,6 +27,8 @@ function onKey(e: KeyboardEvent) {
   const action = actionOf(settings.keys, e.code);
   if (e.type === 'keydown' && e.code === 'Escape') props.game.pause();
   else if (action === 'scoreboard') props.game.controls.scoreboard = e.type === 'keydown';
+  else if (action === 'chat') props.game.controls.talk ||= e.type === 'keydown' && !e.repeat;
+  else if (action === 'roster') props.game.controls.roster ||= e.type === 'keydown' && !e.repeat;
   else if (action === 'jump') {
     // (Whoever is out has nothing to come back to.)
     if (e.type === 'keydown' && !e.repeat && armed.value && !horde.value && !lost.value) props.game.comeBack();
@@ -55,9 +57,10 @@ onBeforeUnmount(() => {
       </div>
       <p v-else-if="watch.many"><b>{{ fire }}</b> otro jugador</p>
     </template>
+    <h2 v-else-if="hud.how === 'sea' && !hud.killedBy">Te has caído al agua</h2>
     <h2 v-else-if="horde">Nadie ha llegado a tiempo</h2>
     <h2 v-else-if="hunt">{{ lost ? 'Te has quedado sin vida' : `Te ha encontrado ${hud.killedBy || 'alguien'}` }}</h2>
-    <h2 v-else>{{ hud.killedBy ? `Te ha eliminado ${hud.killedBy}` : 'Has caído' }}</h2>
+    <h2 v-else>{{ hud.killedBy ? `Te ha eliminado ${hud.killedBy}` : hud.how === 'reborn' ? 'Empiezas de nuevo' : 'Has caído' }}</h2>
     <div v-if="free" class="panel">
       <Arsenal compact :teams="game.match.mode.teams" :hunt="!!game.match.mode.hide" :locked="game.match.locked" :counts="game.match.rewards" />
     </div>
@@ -68,7 +71,11 @@ onBeforeUnmount(() => {
       {{ hud.backIn > 0 ? `Volver al campo de batalla en ${hud.backIn}` : 'Volver al campo de batalla' }}
     </button>
     <p v-if="!horde && !hunt">Vuelves sin pulsar nada en {{ hud.respawnIn }} s<template v-if="jump"> · también con <b>{{ jump }}</b></template></p>
-    <button v-if="game.touch" class="ghost pause" @click="game.pause()">Pausa</button>
+    <p v-if="settings.chat && hint('chat') && !touching" class="talk"><b>{{ hint('chat') }}</b> mensajes</p>
+    <div v-if="game.touch" class="side">
+      <button v-if="settings.chat" class="ghost" @click="game.toggleTalk()">Mensajes</button>
+      <button class="ghost" @click="game.pause()">Pausa</button>
+    </div>
   </div>
 </template>
 
@@ -126,7 +133,9 @@ p {
 .back:disabled {
   opacity: 0.75;
 }
-.pause {
+.side {
+  display: flex;
+  gap: 8px;
   position: absolute;
   right: max(16px, env(safe-area-inset-right));
   bottom: max(18px, env(safe-area-inset-bottom));

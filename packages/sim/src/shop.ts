@@ -60,8 +60,7 @@ const split = (item: string) => {
 export function priceOf(item: string, p?: Player): number | null {
   const { id } = split(item);
   if (item === 'x:crate') return CRATE_PRICE;
-  if (item === 'x:aid') return AID.price;
-  if (item.startsWith('d:')) return giftById(id) ? AID.price : null;
+  if (item.startsWith('d:')) return giftById(id)?.price ?? null;
   if (item === 'ammo' && p && p.weapons.length > CARRY) return AMMO_THREE;
   if (item.startsWith('w:')) return isWeapon(id) ? weaponPrice(id) + (p?.bought ?? 0) * DEARER : null;
   if (item.startsWith('m:')) return modById(id) ? (modById(id)!.crazy ? CRAZY_MOD_PRICE : MOD_PRICE) : null;
@@ -70,8 +69,8 @@ export function priceOf(item: string, p?: Player): number | null {
   return [...EXTRAS, ...BUILDS].find((e) => e.id === item)?.price ?? null;
 }
 
-/** The same, doors included: each map says what its own cost. */
-export const priceIn = (m: Match, item: string, p?: Player): number | null => (item.startsWith(GATE_ITEM) ? (m.gates?.list[Number(split(item).id)]?.price ?? null) : priceOf(item, p));
+/** The same, doors included, since each map says what its own cost, and the box of reinforcements, which depends on what it brings. */
+export const priceIn = (m: Match, item: string, p?: Player): number | null => (item === 'x:aid' ? (giftById(m.horde?.aid?.gift ?? '')?.price ?? null) : item.startsWith(GATE_ITEM) ? (m.gates?.list[Number(split(item).id)]?.price ?? null) : priceOf(item, p));
 
 /** Why somebody can't have something right now, in words; null: they can. Points aren't looked at. */
 export function noSale(m: Match, p: Player, item: string): string | null {

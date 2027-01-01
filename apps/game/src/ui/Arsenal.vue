@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { cleanMods, damageAt, MAX_MODS, MOD_SLOTS, modsFor, permitted, STREAK_LEVELS, STREAKS, THROWABLES, weaponById, WEAPONS, weaponWith, REWARDS, type ModSlot, type StreakCounts, type WeaponClass, type WeaponDef } from '@wts/sim';
+import { cleanMods, damageAt, MAX_MODS, MOD_SLOTS, modsFor, permitted, STREAK_LEVELS, THROWABLES, weaponById, WEAPONS, weaponWith, REWARDS, type ModSlot, type StreakCounts, type WeaponClass, type WeaponDef } from '@wts/sim';
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import { settings } from '../settings';
-import RewardsInfo from './RewardsInfo.vue';
+import RewardsPicker from './RewardsPicker.vue';
 import { weaponThumbs } from './thumbs';
 
 /** Everything the player takes: weapons and their attachments, grenades and rewards. `compact`: during the match. */
@@ -111,15 +111,7 @@ onMounted(() => {
     </div>
 
     <template v-else>
-      <RewardsInfo :counts="kills" :teams="teams" :locked="locked" @pick="pickStreak" />
-      <div v-for="(level, i) in STREAK_LEVELS" :key="level" class="level">
-        <h3>{{ kills[i] }} bajas seguidas</h3>
-        <div class="cards">
-          <button v-for="s in STREAKS.filter((x) => x.level === level)" :key="s.id" :class="{ on: settings.streaks[i] === s.id }" :aria-pressed="settings.streaks[i] === s.id" :disabled="off(s.id)" @click="pickStreak(level, s.id)">
-            <b>{{ off(s.id) ? '🔒 ' : '' }}{{ s.name }}</b><small>{{ s.description }}</small>
-          </button>
-        </div>
-      </div>
+      <RewardsPicker :counts="kills" :teams="teams" :locked="locked" :small="compact" @pick="pickStreak" />
       <p v-if="!teams && !shop && settings.streaks.includes('chaos')" class="dim">Desconcierto no funciona sin equipos: en este modo recibirás otra recompensa.</p>
     </template>
   </div>
@@ -261,10 +253,6 @@ ul b {
 .cards small {
   color: var(--dim);
 }
-.level {
-  display: grid;
-  gap: 6px;
-}
 
 .compact {
   gap: 8px;
@@ -314,16 +302,6 @@ ul b {
 .compact .cards button {
   padding: 5px 10px;
   background: rgb(26 33 40 / 0.9);
-}
-.compact .level {
-  grid-template-columns: 78px 1fr;
-  align-items: center;
-}
-.compact .level h3 {
-  color: var(--text);
-}
-.compact .level small {
-  display: none;
 }
 @media (max-width: 760px) {
   .detail {

@@ -5,7 +5,7 @@ import {
   autoQuality, BOOST_COLORS, Character, Disguises, drawnAt, Effects, fallRoom, flowWater, GateView, HordeView, isTouch, Lighting, MapView, Pickups, PRESETS, QUALITY, REACH, roomFor, Sight, TEAM_COLORS, teamSkin, Undead, ViewModel, WallsView, ZoneMarker, type CharacterSkin, type Pose, type Quality, type Rider,
 } from '@wts/render';
 import {
-  aimedThing, AID, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, CRAZY_LADDER, foeById, fullHealth, eyeAt, eyeOf, forwardOf, giftById, RIDES, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, Match, maxHealth, MEND, noSale, prepareMap, rayBody, RESPAWN, streakById, TICK, unseen, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, sayable, STREAK_LEVELS, type Phrase, type PhraseId, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally, WADE, applyRoll,
+  aimedThing, AMMO, BOOSTS, boostById, buildById, BURST, carryOf, chestAt, CRATE_PRICE, CRAZY_LADDER, foeById, fullHealth, eyeAt, eyeOf, forwardOf, giftById, RIDES, heightOf, hidersFit, HOLE, HUNT, HUNT_POINTS, idleInput, isHunter, isProp, leastGift, mapFor, Match, maxHealth, MEND, noSale, prepareMap, rayBody, REBORN, RESPAWN, streakById, TICK, unseen, useOf, viewOf, weaponById, weaponName, FOES, heard, Pace, phraseById, sayable, STREAK_LEVELS, type Phrase, type PhraseId, type FoeKind, type BotLevel, type GameEvent, type Input, type Loadout, type ModeId, type Player, type MatchResult, type RuleChanges, type Vec3, describeRules, Tally, WADE, applyRoll,
 } from '@wts/sim';
 import { ACESFilmicToneMapping, Color, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { reactive } from 'vue';
@@ -101,12 +101,16 @@ const newHud = () => ({
   health: 100,
   armor: 0,
   alive: true,
+  /** Whether health, weapons and the rest are known: one's own or, once out, those of whoever one watches. */
+  vitals: true,
   /** Seconds until coming back alone, and until it can be asked for. */
   respawnIn: 0,
   backIn: 0,
   /** Can't be hurt yet. */
   shielded: false,
   killedBy: '',
+  /** With what, or how, one fell. */
+  how: '',
   /** Out, until the next round or for good: whose eyes one is looking through, and whether there are more to choose from. */
   watch: null as null | { id: string; name: string; many: boolean },
   mag: 0,
@@ -311,7 +315,7 @@ export class Game {
     this.quality = QUALITY[settings.quality === 'auto' ? autoQuality() : settings.quality];
     const { online, film } = opts;
     if (online) this.online = new OnlineMatch(online.start, online.link.state.id, opts.name, (i) => online.link.send({ t: 'i', i }));
-    const prepared = this.online?.prepared ?? film?.match.prepared ?? prepareMap(opts.map);
+    const prepared = this.online?.prepared ?? film?.match.prepared ?? prepareMap(mapFor(opts.map, opts.mode));
     this.floors = listLevels(prepared.map.plan).map((l) => l.name);
     this.match = this.online?.match ?? film?.match ?? new Match(prepared, { mode: opts.mode, rules: opts.rules, seed: (Math.random() * 2 ** 31) | 0, hunter: opts.role === 'hunter' ? 'me' : opts.role === 'prop' ? 'bot-0' : undefined });
 
@@ -540,10 +544,14 @@ export class Game {
     if (document.hidden && !this.opts.film) this.pause();
   };
 
+  /** Looking at the match with nothing on top, alive or not. */
+  private get present() {
+    const { hud } = this;
+    return hud.ready && !hud.paused && !hud.over && !hud.shop;
+  }
   /** Whether the player is on the field, with nothing on top. */
   private get playing() {
-    const { hud } = this;
-    return hud.ready && !hud.paused && !hud.over && !hud.shop && this.me.alive;
+    return this.present && this.me.alive;
   }
   /** Playing with the pad the mouse is free: a click or a key captures it again. */
   private wakeMouse() {
@@ -608,6 +616,13 @@ export class Game {
     this.controls.release();
     this.input?.unlock();
   }
+  /** Stuck somewhere: starts over from a spawn, at the cost of a death (see Match.rebirth). */
+  rebirth() {
+    if (!this.me.alive || this.hud.over) return;
+    if (this.online) return this.opts.online!.link.send({ t: 'reborn' });
+    this.match.rebirth(this.me);
+    this.handle(this.match.drain());
+  }
   /** Back to the match without waiting any longer. From a click or a key, so that the mouse can be captured. */
   comeBack() {
     if (this.me.alive || this.hud.backIn > 0) return;
@@ -638,7 +653,7 @@ export class Game {
   private pace = new Pace();
   toggleTalk() {
     const { hud } = this;
-    hud.talk = !hud.talk && this.playing && settings.chat;
+    hud.talk = !hud.talk && this.present && settings.chat;
     hud.talkAt = 0;
     hud.phrases = sayable(this.match);
   }
@@ -664,7 +679,7 @@ export class Game {
     if (c.gate) this.askGate();
     c.talk = c.talkPick = c.roster = c.gate = false;
     c.talkMove = 0;
-    if (hud.talk && !this.playing) hud.talk = false;
+    if (hud.talk && !this.present) hud.talk = false;
   }
   /** With the list open, the numbers are for it and not for the weapons. */
   private onDigit = (e: KeyboardEvent) => {
@@ -903,7 +918,7 @@ export class Game {
   /** Not coming back until the next round or, if one was seeking, in the whole match. */
   private get out() {
     const { me, match } = this;
-    return !me.alive && (!!match.mode.coop || (!!match.hunt && isHunter(me)));
+    return match.isOut(me);
   }
   /** Those one may look at. Whoever was seeking, only those who still are: never where the rest are hiding. */
   private get others(): Player[] {
@@ -927,6 +942,12 @@ export class Game {
     if (this.me.alive) return this.mine;
     const p = this.watched;
     return p && !p.ride && p.down <= 0 ? (this.actor(p.id) ?? null) : null;
+  }
+  /** Whose health, weapons and the rest are on screen. Online, those of somebody else come apart. */
+  private get shown(): Player | undefined {
+    if (this.me.alive) return this.me;
+    const p = this.watched;
+    return !p || !this.online ? p : this.online.watching?.id === p.id ? this.online.watching : undefined;
   }
   private follow(p: Player, dt: number, k: number): Shot {
     this.watch.id = p.id;
@@ -1147,13 +1168,16 @@ export class Game {
         case 'aid':
           effects.poof(e.at);
           sound.chime();
-          this.notice('Ha llegado una caja de refuerzos', `${giftById(this.match.horde?.aid?.gift ?? '')?.name ?? 'Un regalo'} por ${AID.price}, hasta que acabe la próxima ronda`, 5200);
+          {
+            const gift = giftById(this.match.horde?.aid?.gift ?? '');
+            this.notice('Ha llegado una caja de refuerzos', gift ? `${gift.name} por ${gift.price}, hasta que acabe la próxima ronda` : 'Está hasta que acabe la próxima ronda', 5200);
+          }
           break;
         case 'gate': {
           for (const s of this.match.gates?.shutters ?? []) if (s.gate === e.gate) sound.shutter({ x: s.box.cx, y: s.box.y0 + 1.2, z: s.box.cz });
           const { depot, gates } = this.match;
           const here = !!depot && !!gates!.shutters.find((s) => s.gate === e.gate)?.zones.includes(gates!.zoneAt(depot));
-          this.notice(`Puerta abierta: ${e.name}`, here ? `Dentro hay refuerzos: elige uno por ${AID.price}, una vez por ronda` : e.player === me.id ? '' : `La paga ${this.match.player(e.player)?.name ?? 'el equipo'}`, here ? 5200 : 2800);
+          this.notice(`Puerta abierta: ${e.name}`, here ? `Dentro hay refuerzos: elige uno desde ${leastGift(this.match.locked)} puntos, una vez por ronda` : e.player === me.id ? '' : `La paga ${this.match.player(e.player)?.name ?? 'el equipo'}`, here ? 5200 : 2800);
           break;
         }
         case 'ride':
@@ -1199,6 +1223,13 @@ export class Game {
             hud.hits++;
             hud.hitHead = hud.hitKill = false;
           }
+          break;
+        case 'splash':
+          effects.splash(e.at);
+          sound.dive(e.at, this.muffled(e.at));
+          break;
+        case 'stuck':
+          if (e.player === me.id) this.notice('Ahora no puedes renacer', { down: 'Espera a que alguien te levante', hurt: `Acaban de herirte: espera ${REBORN.calm} segundos a salvo`, soon: `Solo una vez cada ${REBORN.every} segundos` }[e.why], 3600);
           break;
         case 'poof':
           effects.poof(e.at);
@@ -1251,7 +1282,10 @@ export class Game {
             sound.slide(e.player === me.id ? undefined : e.at, true);
             break;
           }
-          sound.land(e.player === me.id ? undefined : e.at);
+          if (this.match.world.depth(e.at) > WADE.from) {
+            effects.splash(e.at, 0.7);
+            sound.dive(e.player === me.id ? undefined : e.at, e.player !== me.id && this.muffled(e.at));
+          } else sound.land(e.player === me.id ? undefined : e.at);
           if (e.player === me.id) this.hands.land(6);
           break;
         case 'spawn':
@@ -1471,7 +1505,9 @@ export class Game {
       this.sound.glass(c);
     } else a.body.object.visible = true;
     const at = { x: victim.x + a.off.x, y: victim.y, z: victim.z + a.off.z };
-    if (!victim.form) a.body.die(e.dir, victim.yaw, (dx, dz) => fallRoom(match.world, at, dx, dz));
+    // (The sea takes them: there's only the splash.)
+    if (e.weapon === 'sea') a.body.object.visible = false;
+    else if (!victim.form) a.body.die(e.dir, victim.yaw, (dx, dz) => fallRoom(match.world, at, dx, dz));
     if (killer === me && victim.foe) this.sound.kill();
     else if (killer === me && !own) {
       this.sound.kill();
@@ -1482,8 +1518,9 @@ export class Game {
     }
     if (helpers.includes(me) && !victim.foe) this.notice('Asistencia', `En la baja de ${victim.name}`);
     if (victim === me) {
-      this.death = { at: new Vector3(me.x, me.y, me.z), yaw: this.look.yaw, pitch: this.look.pitch, eye: eyeOf(me), t: 0, killer: own ? null : killer };
+      this.death = { at: new Vector3(me.x, Math.max(me.y, e.weapon === 'sea' ? match.world.sea! + 0.2 : -Infinity), me.z), yaw: this.look.yaw, pitch: this.look.pitch, eye: eyeOf(me), t: 0, killer: own ? null : killer };
       this.watch = { id: '', held: { fire: true, side: Math.sign(this.controls.right) } };
+      hud.how = e.weapon;
       hud.killedBy = own ? '' : `${killer.name} · ${weaponName(e.weapon)}`;
       this.recoil = { pitch: 0, yaw: 0 };
       hud.shop = false;
@@ -1895,10 +1932,14 @@ export class Game {
   // ---------- HUD ----------
   private refreshHud() {
     const { hud, me, match, camera } = this;
-    const { def, state } = match.weapon(me);
-    hud.health = Math.ceil(me.ride?.health ?? me.health);
-    hud.armor = me.ride ? 0 : Math.ceil(me.armor);
+    const { shown } = this;
+    const who = shown ?? me;
+    const { def, state } = match.weapon(who);
+    hud.health = Math.ceil(who.ride?.health ?? who.health);
+    hud.armor = who.ride ? 0 : Math.ceil(who.armor);
     hud.alive = me.alive;
+    hud.vitals = !!shown;
+    if (!match.horde && !match.hunt) hud.full = fullHealth(who);
     hud.calm = match.calm;
     hud.waiting = this.waiting;
     hud.respawnIn = Math.max(0, Math.ceil(me.respawnIn));
@@ -1908,28 +1949,29 @@ export class Game {
     hud.reserve = match.mode.infiniteAmmo || (match.horde?.boosts.endless ?? 0) > 0 ? null : state.reserve;
     hud.weapon = def.id;
     hud.magSize = def.mag;
-    hud.grenades = me.grenades;
-    hud.throwable = me.throwable;
+    hud.grenades = who.grenades;
+    hud.throwable = who.throwable;
     this.refreshLift();
     this.refreshUse();
-    this.refreshRewards();
-    this.refreshHorde();
-    this.refreshHunt();
-    hud.reloading = me.reloading > 0;
-    hud.ads = Math.round(me.ads * 20) / 20;
+    this.refreshRewards(who);
+    this.refreshHorde(who);
+    this.refreshHunt(who);
+    hud.reloading = who.reloading > 0;
+    hud.ads = Math.round(who.ads * 20) / 20;
     const seer = this.eyes?.p;
     hud.scoped = !!seer && !!match.weapon(seer).def.scope && seer.ads > 0.92;
     const other = this.watched;
     const next = other ? { id: other.id, name: other.name, many: this.others.length > 1 } : null;
     if (JSON.stringify(next) !== JSON.stringify(hud.watch)) hud.watch = next;
+    if (this.online && next && next.id !== this.askedFor) this.opts.online!.link.send({ t: 'watch', id: (this.askedFor = next.id) });
     hud.lock = !!me.lock;
     hud.board = this.controls.scoreboard;
     hud.aiming = this.controls.ads;
     hud.crouching = this.controls.crouch;
-    const key = me.weapons.map((w, i) => `${w?.id}${i === me.current}`).join();
+    const key = who.weapons.map((w, i) => `${w?.id}${i === who.current}`).join();
     if (key !== this.weaponsKey) {
       this.weaponsKey = key;
-      hud.weapons = me.weapons.map((w, i) => ({ id: w.id, name: weaponById(w.id).name, active: i === me.current }));
+      hud.weapons = who.weapons.map((w, i) => ({ id: w.id, name: weaponById(w.id).name, active: i === who.current }));
       // Nobody knows them by heart: each one says what it does.
       if (this.mad && me.alive && !match.calm && def.id !== this.given) {
         this.given = def.id;
@@ -1937,7 +1979,7 @@ export class Game {
       }
     }
     const px = this.canvas.clientHeight / 2 / Math.tan((camera.fov * Math.PI) / 360);
-    hud.spread = Math.round(Math.max(3, Math.tan(match.spreadOf(me)) * px));
+    hud.spread = Math.round(Math.max(3, Math.tan(match.spreadOf(who)) * px));
     hud.time = match.timeLimit ? Math.max(0, Math.ceil(match.timeLimit - match.time)) : Math.floor(match.time);
     hud.score = me.score;
     hud.scoreLimit = match.scoreLimit;
@@ -1963,16 +2005,18 @@ export class Game {
     this.mark();
   }
   private weaponsKey = '';
+  /** Online: whose details the server has been asked for. */
+  private askedFor = '';
   private given = '';
   private bankKey = '';
   private boostKey = '';
 
   private huntKey = '';
-  private refreshHunt() {
+  private refreshHunt(who: Player) {
     const { hud, me, match } = this;
     const h = match.hunt;
     if (!h) return;
-    hud.full = maxHealth(me);
+    hud.full = maxHealth(who);
     const next: Hud['hunt'] = {
       phase: h.phase, left: Math.ceil(h.left), hidden: h.hidden, total: h.total, hunter: isHunter(me), won: h.won, form: me.form?.thing.name ?? '', fixed: !!me.form?.fixed, copy: this.aimed?.name ?? '', swaps: me.swaps,
       whistle: Math.max(0, Math.ceil(me.whistle)), quiet: me.hush > 0, knock: me.cooldown <= 0,
@@ -2006,12 +2050,12 @@ export class Game {
   private asked: { at: Vec3; name: string; until: number } | null = null;
   private hordeKey = '';
   private earned: number | null = null;
-  private refreshHorde() {
+  private refreshHorde(who: Player) {
     const { hud, me, match } = this;
     const h = match.horde;
     if (!h) return;
-    hud.full = me.ride ? RIDES[me.ride.kind].health : fullHealth(me);
-    if (hud.powers.length !== me.powers.length) hud.powers = [...me.powers];
+    hud.full = who.ride ? RIDES[who.ride.kind].health : fullHealth(who);
+    if (hud.powers.join() !== who.powers.join()) hud.powers = [...who.powers];
     if (this.controls.shop) {
       this.controls.shop = false;
       this.openShop();
@@ -2030,7 +2074,7 @@ export class Game {
     const mate = me.alive && me.down <= 0 ? match.people.find((p) => p !== me && p.alive && p.down > 0 && p.helped > 0 && near(p)) : undefined;
     const next: Hud['horde'] = {
       asks: h.phase === 'break' && !match.calm && !!match.gates?.list.some((g) => !match.gates!.isOpen(g.index)) && this.bots,
-      round: h.round, phase: h.phase, left: Math.ceil(h.left), foes: h.foes, points: me.points, spare: me.spare, down: Math.ceil(me.down), helped: Math.round(me.helped * 100),
+      round: h.round, phase: h.phase, left: Math.ceil(h.left), foes: h.foes, points: who.points, spare: who.spare, down: Math.ceil(me.down), helped: Math.round(me.helped * 100),
       alone: me.spare && !match.people.some((p) => p !== me && p.alive && p.down <= 0 && near(p)),
       bosses: bosses.map((b) => ({ id: b.id, name: b.name, health: Math.ceil((b.health / b.foe!.max) * 100) })), helping: mate ? { name: mate.name, done: Math.round(mate.helped * 100) } : null,
     };
@@ -2050,10 +2094,11 @@ export class Game {
     const ready = !device.pad || state.mag >= def.mag || state.reserve <= 0;
     if (me.ride && me.alive) next = { kind: 'ride', name: giftById(me.ride.kind)!.name, points: Math.ceil(me.ride.left), loses: '', no: '', ready: true, whose: '' };
     else if (u?.kind === 'aid') {
-      const no = noSale(match, me, 'x:aid') ?? (me.points < AID.price ? 'No te llega' : '');
-      next = { kind: 'aid', name: giftById(u.aid.gift)!.name, points: AID.price, loses: '', no, ready, whose: '' };
+      const { name, price } = giftById(u.aid.gift)!;
+      const no = noSale(match, me, 'x:aid') ?? (me.points < price ? 'No te llega' : '');
+      next = { kind: 'aid', name, points: price, loses: '', no, ready, whose: '' };
     } else if (u?.kind === 'gate') next = { kind: 'gate', name: u.gate.name, points: u.gate.price, loses: '', no: me.points < u.gate.price ? 'No te llega' : '', ready, whose: '' };
-    else if (u?.kind === 'depot') next = { kind: 'depot', name: 'Refuerzos', points: AID.price, loses: '', no: match.horde!.sold ? 'Vuelve en el próximo descanso' : me.points < AID.price ? 'No te llega' : '', ready, whose: '' };
+    else if (u?.kind === 'depot') next = { kind: 'depot', name: 'Refuerzos', points: leastGift(match.locked), loses: '', no: match.horde!.sold ? 'Vuelve en el próximo descanso' : me.points < leastGift(match.locked) ? 'No te llega' : '', ready, whose: '' };
     else if (u?.kind === 'crate') {
       const no = noSale(match, me, 'x:crate') ?? (me.points < CRATE_PRICE ? 'No te llega' : '');
       next = { kind: 'crate', name: weaponName(u.crate.weapon), points: CRATE_PRICE, loses: me.weapons.length >= carryOf(me) ? def.name : '', no, ready, whose: '' };
@@ -2079,35 +2124,35 @@ export class Game {
     this.hud.lift = next;
   }
 
-  private refreshRewards() {
+  private refreshRewards(who: Player) {
     const { hud, me, match } = this;
     // The last one earned is the first one used.
-    const bank = me.bank.join();
+    const bank = who.bank.join();
     if (bank !== this.bankKey) {
       this.bankKey = bank;
-      hud.bank = [...me.bank].reverse().map((id) => ({ id, name: streakById(id)?.name ?? id }));
+      hud.bank = [...who.bank].reverse().map((id) => ({ id, name: streakById(id)?.name ?? id }));
     }
     const list: Hud['boosts'] = [];
     const add = (id: string, left: number, bad = false, text = streakById(id)?.name ?? id) => left > 0 && list.push({ id, text, left: Math.ceil(left), bad });
-    if (me.ammo) add(me.ammo, me.ammoFor);
+    if (who.ammo) add(who.ammo, who.ammoFor);
     if (match.horde) for (const b of BOOSTS) add(b.id, match.horde.boosts[b.id], false, b.name);
-    add('pulse', me.pulse, false, 'Visión');
-    if (me.perk) add(me.perk, me.perkFor);
-    for (const g of match.gadgets) if (g.owner === me.id && !this.online && (g.kind === 'drone' || g.kind === 'tornado')) add(g.kind, g.left);
+    add('pulse', who.pulse, false, 'Visión');
+    if (who.perk) add(who.perk, who.perkFor);
+    for (const g of match.gadgets) if (g.owner === who.id && !this.online && (g.kind === 'drone' || g.kind === 'tornado')) add(g.kind, g.left);
     for (const k of ['storm', 'chaos', 'moon', 'quake'] as const) {
       const w = match.weather[k];
       const friend = !!w && (w.owner === me.id || (!!w.team && (k === 'chaos' ? w.team !== me.team : w.team === me.team)));
       if (w) add(k, w.left, !friend);
     }
-    const ills = me.alive ? (['burn', 'poison', 'slow', 'frozen', 'dance', 'float', 'shrunk'] as const).filter((k) => me[k] > 0).map((k) => ({ burn: 'Ardiendo', poison: 'Envenenado', slow: 'Aturdido', frozen: 'Congelado', dance: 'Bailando', float: 'Sin peso', shrunk: 'Encogido' })[k]) : [];
-    hud.ice = !me.alive ? 0 : me.frozen > 0 ? 1 : Math.round(me.chill * 5) / 10;
+    const ills = who.alive ? (['burn', 'poison', 'slow', 'frozen', 'dance', 'float', 'shrunk'] as const).filter((k) => who[k] > 0).map((k) => ({ burn: 'Ardiendo', poison: 'Envenenado', slow: 'Aturdido', frozen: 'Congelado', dance: 'Bailando', float: 'Sin peso', shrunk: 'Encogido' })[k]) : [];
+    hud.ice = !who.alive ? 0 : who.frozen > 0 ? 1 : Math.round(who.chill * 5) / 10;
     const key = JSON.stringify([list, ills]);
     if (key !== this.boostKey) {
       this.boostKey = key;
       hud.boosts = list;
       hud.ills = ills;
     }
-    hud.blind = me.alive ? Math.round(Math.min(1, me.blind / 1.1) * 50) / 50 : 0;
+    hud.blind = who.alive ? Math.round(Math.min(1, who.blind / 1.1) * 50) / 50 : 0;
     if (me.blind > 0.4 && !this.deaf) this.sound.ringing(Math.min(1, me.blind / 2));
     this.deaf = me.blind > 0;
   }

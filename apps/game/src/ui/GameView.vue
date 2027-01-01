@@ -115,6 +115,17 @@ async function play(ready = true) {
     hint.value = 'El navegador aún no deja capturar el ratón: espera un segundo y pulsa otra vez.';
   }
 }
+/** Starting over costs a death: it's asked twice. */
+const sure = ref(false);
+function rebirth() {
+  if (!sure.value) {
+    sure.value = true;
+    return;
+  }
+  game.value?.rebirth();
+  void play(!!ready.value);
+}
+watch(() => hud.value?.paused, () => (sure.value = false));
 watch(() => medals.fresh[0]?.id, (id) => id && game.value?.sound.earned());
 watch(() => settings.volume, (v) => game.value?.sound.setVolume(v));
 watch(loadout, (l, was) => (free.value || arming.value) && JSON.stringify(l) !== JSON.stringify(was) && game.value?.setLoadout(l));
@@ -160,6 +171,7 @@ watch(loadout, (l, was) => (free.value || arming.value) && JSON.stringify(l) !==
             <button v-if="wait && !ready" @click="play(false)">Pasear por el mapa</button>
             <button v-if="ready" @click="game.unready()">Ya no estoy listo</button>
             <button :data-pad-back="showSettings ? '' : null" @click="showSettings = !showSettings">Ajustes</button>
+            <button v-if="started && hud.alive && !hud.waiting" :class="{ sure }" title="Si te has quedado atrapado. Cuenta como una muerte" @click="rebirth">{{ sure ? '¿Renacer? Cuenta como una muerte' : 'Renacer' }}</button>
             <button @click="emit('leave')">{{ started || options.online ? 'Salir de la partida' : 'Volver' }}</button>
           </div>
           <p v-if="hint" class="hint" role="status">{{ hint }}</p>
@@ -269,6 +281,10 @@ small,
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+.sure {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .big {
   padding: 11px 32px;
