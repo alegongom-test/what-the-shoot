@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { loadMap, type MapInfo } from '@wts/maps';
+import { loadMap, RANDOM_MAP, type MapInfo } from '@wts/maps';
 import { drawPlan } from '@wts/render';
 import { computed, ref, type Directive } from 'vue';
 import { step } from './choices';
@@ -11,18 +11,45 @@ const emit = defineEmits<{ 'update:modelValue': [string] }>();
 const open = ref(false);
 /** The one under the pointer or with the focus: it's seen larger. */
 const seen = ref('');
-const map = computed(() => props.maps.find((m) => m.id === props.modelValue) ?? props.maps[0]);
-const large = computed(() => props.maps.find((m) => m.id === seen.value) ?? map.value);
+/** Before all of them, leaving it to chance. */
+const all = computed<MapInfo[]>(() => [{ id: RANDOM_MAP, name: 'Mapa aleatorio', description: 'Cada partida, un mapa distinto de los del juego. No se sabe cuál hasta empezar.', max: 0, builtin: true }, ...props.maps]);
+const map = computed(() => all.value.find((m) => m.id === props.modelValue) ?? props.maps[0]);
+const large = computed(() => all.value.find((m) => m.id === seen.value) ?? map.value);
 const about = (m?: MapInfo) => m?.description || 'Mapa creado en el editor.';
 const floors = computed(() => (large.value ? 1 + (loadMap(large.value.id)?.plan.levels?.length ?? 0) : 1));
 
 /** Draws the plan of a map on its canvas (the key changes when the map does). */
 const vPlan: Directive<HTMLCanvasElement, string> = {
   mounted(el, { value }) {
+    if (value === RANDOM_MAP) return drawDice(el);
     const m = loadMap(value);
     if (m) drawPlan(el, m.plan, m.lifts);
   },
 };
+/** Two dice in the middle, where the plan would be. */
+function drawDice(el: HTMLCanvasElement) {
+  const g = el.getContext('2d')!;
+  const s = el.height * 0.36;
+  const die = (x: number, y: number, turn: number, color: string, dots: [number, number][]) => {
+    g.save();
+    g.translate(x, y);
+    g.rotate(turn);
+    g.fillStyle = color;
+    g.beginPath();
+    g.roundRect(-s / 2, -s / 2, s, s, s * 0.2);
+    g.fill();
+    g.fillStyle = '#17120a';
+    for (const [i, j] of dots) {
+      g.beginPath();
+      g.arc(i * s * 0.26, j * s * 0.26, s * 0.085, 0, 7);
+      g.fill();
+    }
+    g.restore();
+  };
+  const [cx, cy] = [el.width / 2, el.height / 2];
+  die(cx - s * 0.58, cy + s * 0.14, -0.22, '#ffb02e', [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]]);
+  die(cx + s * 0.6, cy - s * 0.14, 0.3, '#e9ebee', [[-1, -1], [0, 0], [1, 1]]);
+}
 function show() {
   seen.value = '';
   open.value = true;
@@ -32,7 +59,7 @@ function pick(m: MapInfo) {
   open.value = false;
 }
 function move(by: number) {
-  const m = step(props.maps, props.modelValue, by);
+  const m = step(all.value, props.modelValue, by);
   if (m) emit('update:modelValue', m.id);
 }
 function onKey(e: KeyboardEvent) {
@@ -61,7 +88,7 @@ function onGridKey(e: KeyboardEvent) {
       <div class="top"><h2>Elige un mapa</h2><button type="button" @click="open = false">Cerrar</button></div>
       <div class="body">
         <div class="maps" @keydown="onGridKey">
-          <button v-for="m in maps" :key="m.id" type="button" class="map" :class="{ on: m.id === map?.id }" :aria-pressed="m.id === map?.id" :data-first="m.id === map?.id ? '' : null" @click="pick(m)" @focus="seen = m.id" @pointerenter="seen = m.id">
+          <button v-for="m in all" :key="m.id" type="button" class="map" :class="{ on: m.id === map?.id }" :aria-pressed="m.id === map?.id" :data-first="m.id === map?.id ? '' : null" @click="pick(m)" @focus="seen = m.id" @pointerenter="seen = m.id">
             <canvas :key="m.id + m.updatedAt" v-plan="m.id" width="300" height="190" />
             <span>{{ m.name }}</span>
             <small v-if="!m.builtin">Tuyo</small>
@@ -73,7 +100,7 @@ function onGridKey(e: KeyboardEvent) {
           <canvas :key="large.id + large.updatedAt" v-plan="large.id" width="720" height="456" />
           <h3>{{ large.name }}</h3>
           <p>{{ about(large) }}</p>
-          <p class="dim">{{ floors === 1 ? 'Una planta' : `${floors} plantas` }} · hasta {{ large.max }} jugadores</p>
+          <p v-if="large.max" class="dim">{{ floors === 1 ? 'Una planta' : `${floors} plantas` }} · hasta {{ large.max }} jugadores</p>
         </aside>
       </div>
     </div>

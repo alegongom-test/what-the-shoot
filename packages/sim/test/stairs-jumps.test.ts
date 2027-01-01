@@ -21,7 +21,8 @@ it.each(BUILTIN_MAPS.map((m) => [m.id, m] as const))('saltar en las escaleras de
         const [x, y, z] = [p.x, p.y, p.z];
         p.input = { ...idleInput(), forward: 1, sprint: true, yaw, jump: i % 3 === 0 };
         m.step();
-        m.drain();
+        // Overboard: the sea gives it back somewhere else.
+        if (m.drain().some((e) => e.type === 'splash')) break;
         const d = Math.hypot(p.x - x, p.z - z);
         const wall = d > 0.01 && w.raycast({ x, y: Math.max(y, p.y) + 1, z }, { x: (p.x - x) / d, y: 0, z: (p.z - z) / d }, d, 'see');
         if (d > 0.3 || (wall && wall.surface === 'wall')) bad.push(`tramo ${n}: ${d.toFixed(2)} m de ${[x, y, z].map((v) => v.toFixed(2))} a ${[p.x, p.y, p.z].map((v) => v.toFixed(2))}`);

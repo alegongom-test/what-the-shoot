@@ -63,5 +63,5 @@ export function crashed(m: Match, p: Player, moved: number) {
 /** And comes back to the ground. */
 export function landed(m: Match, p: Player, speed: number) {
   p.tossed = 0;
-  if (speed > 7.5) m.damage(m.player(p.tossedBy) ?? null, p, (speed - 7) * 10, 'fall', false, chestAt(p), { x: 0, y: -1, z: 0 }, true);
+  if (speed > 7.5) m.damage(m.player(p.tossedBy) ?? null, p, (speed - 7) * 10 * m.splash(p), 'fall', false, chestAt(p), { x: 0, y: -1, z: 0 }, true);
 }

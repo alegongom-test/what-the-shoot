@@ -1,6 +1,6 @@
-import { BUILTIN_MAPS, GameMap, type Team } from '@wts/maps';
+import { BUILTIN_MAPS, GameMap, RANDOM_MAP, randomMap, type Team } from '@wts/maps';
 import type { CharacterSkin } from '@wts/render/skin';
-import { checkMap, describeRules, heard, hidersFit, isHunter, Match, modeById, packLift, packRoller, strayed, gifts, prepareMap, rewardsOf, Tally, TICK, type GameEvent, type Loadout, type MatchResult, type PreparedMap, type RewardCounts } from '@wts/sim';
+import { checkMap, describeRules, heard, hidersFit, isHunter, mapFor, Match, modeById, packLift, packRoller, strayed, gifts, prepareMap, rewardsOf, Tally, TICK, type GameEvent, type Loadout, type MatchResult, type PreparedMap, type RewardCounts } from '@wts/sim';
 import { botProfiles } from './profiles';
 import {
   ClientMessage, packFoe, packGadget, packOwn, packPlayer, packProjectile, PROTOCOL, readInput, secretRow, SNAPSHOT_EVERY, tidy, type MatchStart, type RoomSetup, type RosterEntry, type ServerMessage,
@@ -34,6 +34,8 @@ interface Member {
   joined: boolean;
   /** Before the match: walking around the map. */
   strolls: boolean;
+  /** Once out: whom it's looking at. */
+  watch?: string;
   /** Before the match: only waiting for the others. */
   ready: boolean;
   team: Team | null;
@@ -87,6 +89,17 @@ export class Room {
     return Math.min(map.max, hide ? hidersFit(map.plan) : (max ?? map.max));
   }
 
+  /** Just given a map: it's the one to play, even if it came out by chance. */
+  private fresh = false;
+  /** A random map where so many people fit. */
+  static draw(setup: RoomSetup, people: number, not = ''): GameMap {
+    for (let i = 0; i < 8; i++) {
+      const map = randomMap(not, people).build();
+      if (Room.fits(setup, map) >= people) return map;
+    }
+    return randomMap(not, 20).build();
+  }
+
   constructor(
     readonly code: string,
     public setup: RoomSetup,
@@ -104,11 +117,14 @@ export class Room {
     const last = this.match?.keeper?.hunter;
     if (last) this.been.add(last);
     if ([...this.members.keys()].every((id) => this.been.has(id))) this.been = new Set(last ? [last] : []);
-    const prepared = prepareMap(this.source);
+    // A random map is another one each time.
+    if (this.match && this.setup.map === RANDOM_MAP && !this.fresh) this.source = Room.draw(this.setup, this.members.size, this.source.id);
+    this.fresh = false;
+    const prepared = prepareMap(mapFor(this.source, this.setup.mode));
     this.map = prepared.map;
     this.seed = Math.floor(Math.random() * 2 ** 31);
     this.match = new Match(prepared, { mode: this.setup.mode, seed: this.seed, locked: this.locked, rewards: rewardsOf(modeById(this.setup.mode), this.rewards), rules: this.setup.rules, been: this.been });
-    this.tally = new Tally(this.match, { id: this.setup.map || 'custom', name: this.map.name.slice(0, 60) });
+    this.tally = new Tally(this.match, { id: this.setup.map === RANDOM_MAP ? this.source.id : this.setup.map || 'custom', name: this.map.name.slice(0, 60) });
     this.told.clear();
     this.serial = `${Date.now().toString(36)}-${this.code}-${this.seed.toString(36)}`;
     this.hall = this.walkable(prepared);
@@ -222,6 +238,7 @@ export class Room {
   restart(setup: RoomSetup, map: GameMap | null) {
     this.setup = setup;
     if (map) this.source = map;
+    this.fresh = !!map;
     this.begin();
   }
 
@@ -339,6 +356,10 @@ export class Room {
     const p = this.match.player(m.id);
     if (p && !this.waiting) this.match.buy(p, item);
   }
+  rebirth(m: Member) {
+    const p = this.live.player(m.id);
+    if (p) this.live.rebirth(p);
+  }
   /** A quick message. The match decides whether it's too soon; each one gets it as they may hear it. */
   say(m: Member, phrase: string) {
     const { live } = this;
@@ -448,7 +469,9 @@ export class Room {
       const p = m.joined || m.strolls ? match.player(m.id) : undefined;
       // (Nor whoever is still at the door: it could be somebody's second window.)
       const who = secret && !(p && !isHunter(p)) ? blind(m.id) : people;
-      m.send(`{"t":"s",${who},${common},"a":${p?.ack ?? 0},"me":${p ? JSON.stringify(packOwn(p, !!match.hunt)) : 'null'}}`);
+      const q = p && m.watch ? match.player(m.watch) : undefined;
+      const seen = p && q && match.watches(p, q) ? `"v":${JSON.stringify([q.id, packOwn(q)])},` : '';
+      m.send(`{"t":"s",${who},${common},${seen}"a":${p?.ack ?? 0},"me":${p ? JSON.stringify(packOwn(p, !!match.hunt)) : 'null'}}`);
     }
   }
 }
@@ -487,7 +510,8 @@ export class Lobby {
   }
 
   /** The chosen map, or an explanation of why it can't be played. */
-  private mapFor(setup: RoomSetup, sent: unknown): GameMap | string {
+  private mapOf(setup: RoomSetup, sent: unknown, room: Room | null): GameMap | string {
+    if (setup.map === RANDOM_MAP) return Room.draw(setup, room?.members.size ?? 1, room?.match.prepared.map.id);
     if (setup.map) return BUILTIN_MAPS.find((m) => m.id === setup.map)?.build() ?? 'Ese mapa no existe en el servidor.';
     const r = GameMap.safeParse(sent);
     if (!r.success) return 'El mapa no es válido.';
@@ -554,7 +578,7 @@ export class Lobby {
           if (m.t === 'next' && (!room || room.host !== id)) return error('Solo quien creó la partida puede cambiarla.');
           if (m.t === 'create' && this.rooms.size >= MAX_ROOMS) for (const r of this.rooms.values()) if (!r.members.size) this.rooms.delete(r.code);
           if (m.t === 'create' && this.rooms.size >= MAX_ROOMS) return error('El servidor está lleno: prueba más tarde.');
-          const map = this.mapFor(m.setup, m.map);
+          const map = this.mapOf(m.setup, m.map, m.t === 'next' ? room : null);
           if (typeof map === 'string') return error(map);
           const fits = Room.fits(m.setup, map);
           if (m.t === 'next' && room!.members.size > fits) return error(`Ahí caben ${fits} personas y sois ${room!.members.size}.`);
@@ -592,6 +616,11 @@ export class Lobby {
           return room?.setLoadout(me, m.loadout);
         case 'i':
           return room?.input(me, m.i);
+        case 'reborn':
+          return room?.rebirth(me);
+        case 'watch':
+          me.watch = m.id;
+          return;
         case 'buy':
           return room?.buy(me, m.item);
         case 'team':

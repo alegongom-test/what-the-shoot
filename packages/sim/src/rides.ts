@@ -11,13 +11,15 @@ export interface Aid extends Vec3 {
   gift: Gift;
 }
 /** `squad`: hired helpers there may be at once; `each`: how many come each time. */
-export const AID = { chance: 0.35, from: 3, reach: 1.9, price: 2000, squad: 4, each: 2 };
-export const GIFTS: { id: Gift; name: string; description: string }[] = [
-  { id: 'drone', name: 'Dron de combate', description: 'Lo pilotas tú durante 40 segundos: sube con saltar y baja con agacharte.' },
-  { id: 'tank', name: 'Minitanque', description: 'Lo conduces durante 45 segundos: cañón, ametralladora y a atropellar.' },
-  { id: 'squad', name: 'Refuerzos', description: 'Dos soldados luchan contigo hasta que caigan. Como mucho, cuatro a la vez.' },
+export const AID = { chance: 0.35, from: 3, reach: 1.9, squad: 4, each: 2 };
+export const GIFTS: { id: Gift; name: string; description: string; price: number }[] = [
+  { id: 'drone', name: 'Dron de combate', description: 'Lo pilotas tú durante 40 segundos: sube con saltar y baja con agacharte.', price: 2500 },
+  { id: 'tank', name: 'Minitanque', description: 'Lo conduces durante 45 segundos: cañón, ametralladora y a atropellar.', price: 2000 },
+  { id: 'squad', name: 'Refuerzos', description: 'Dos soldados luchan contigo hasta que caigan. Como mucho, cuatro a la vez.', price: 5000 },
 ];
 export const giftById = (id: string) => GIFTS.find((g) => g.id === id);
+/** What the cheapest of those that aren't locked costs. */
+export const leastGift = (locked?: ReadonlySet<string>) => Math.min(...GIFTS.filter((g) => !locked?.has(g.id)).map((g) => g.price));
 
 /** `size`: how tall it is next to a person. The order matters for the network. */
 export const RIDES = {

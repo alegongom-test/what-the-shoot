@@ -39,6 +39,7 @@ const LOOK: Record<Exclude<BorderKind, 'none'>, { height: [number, number]; rock
   cliffs: { height: [4.6, 2], rocks: 4.5 },
   forest: { height: [2.3, 0.7], rocks: 11 },
   crater: { height: [3.2, 1.8], rocks: 5 },
+  sea: { height: [0, 0], rocks: Infinity },
 };
 
 function outline(plan: PlanContent): Vec2[] {
@@ -141,7 +142,7 @@ export function buildBorder(plan: PlanContent, kind: BorderKind = 'hills', beyon
     ring.push({ x: p.x + (q.x - p.x) * k + (nx / l) * out, z: p.z + (q.z - p.z) * k + (nz / l) * out, nx: nx / l, nz: nz / l, h: base + (rise(i / count) + 1) * 0.5 * extra });
   }
   const rocks: Boulder[] = [];
-  for (let s = rng.next() * 3; s < total - 1.5; s += LOOK[kind].rocks * (0.5 + rng.next())) {
+  if (kind !== 'sea') for (let s = rng.next() * 3; s < total - 1.5; s += LOOK[kind].rocks * (0.5 + rng.next())) {
     const p = ring[Math.floor((s / total) * count) % count]!;
     const r = 0.45 + rng.next() * 0.65;
     rocks.push({ x: p.x + p.nx * 0.25, z: p.z + p.nz * 0.25, r, h: r * (0.9 + rng.next() * 0.6), turn: rng.next() * Math.PI });

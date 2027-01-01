@@ -411,6 +411,14 @@ export class Sound {
     this.hiss(out, { from: 480, to: 140, time: 0.16, gain: 0.8 });
     this.tone(out, { from: 300 + Math.random() * 160, to: 620, time: 0.07, gain: 0.12, delay: 0.07 });
   }
+  /** A whole body into the water. */
+  dive(at: Vec3 | undefined, muffled = false) {
+    const out = this.out({ at, muffled, gain: 0.8 }, 30, 1.1);
+    if (!out) return;
+    this.hiss(out, { from: 1900, to: 240, time: 0.5, gain: 1, attack: 0.015 });
+    this.hiss(out, { type: 'bandpass', from: 3200, to: 900, q: 0.7, time: 0.8, gain: 0.5, delay: 0.09 });
+    for (let i = 0; i < 4; i++) this.tone(out, { from: 180 + Math.random() * 200, to: 520, time: 0.08, gain: 0.12, delay: 0.35 + i * 0.13 });
+  }
   jump(at?: Vec3) {
     const out = this.out({ at, gain: 0.22 }, 10, 0.2);
     if (out) this.hiss(out, { type: 'bandpass', from: 500, to: 1100, time: 0.13, gain: 0.7, attack: 0.03 });

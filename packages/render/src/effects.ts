@@ -196,7 +196,7 @@ interface Body {
   wake: () => void;
 }
 
-const DUST: Record<Surface | 'body', string> = { wall: '#d6d1c7', wood: '#a98660', metal: '#ffd9a0', glass: '#dff1f7', soft: '#d9d4cc', ground: '#9a8f7d', body: '#f0b23a' };
+const DUST: Record<Surface | 'body', string> = { wall: '#d6d1c7', wood: '#a98660', metal: '#ffd9a0', glass: '#dff1f7', soft: '#d9d4cc', ground: '#9a8f7d', water: '#dcebf0', body: '#f0b23a' };
 
 /** Everything short-lived: tracers, impacts, explosions, flying objects. Purely visual. */
 export class Effects {
@@ -295,6 +295,7 @@ export class Effects {
   impact(at: Vec3, n: Vec3 | null, surface: Surface | 'body' | null) {
     if (!surface || surface === 'glass') return;
     const normal = n ?? { x: 0, y: 1, z: 0 };
+    if (surface === 'water') return this.splash(at, 0.25);
     const spark = surface === 'metal' || surface === 'body';
     this.particles.emit({ at, n: spark ? 6 : 4, color: DUST[surface], dir: normal, speed: spark ? [2, 6] : [0.6, 2.2], spread: 0.6, size: spark ? [0.012, 0.026] : [0.025, 0.055], life: [0.12, 0.35], gravity: 9, drag: 1.5, glow: spark ? 1 : 0, alpha: 0.9 });
     if (surface === 'body') return;
@@ -302,6 +303,13 @@ export class Effects {
     if (!n) return;
     const size = rnd(0.045, 0.065);
     this.mark(at, normal, size);
+  }
+
+  /** Water thrown up: `size` 1 is a whole body going in. */
+  splash(at: Vec3, size = 1) {
+    const up = { x: 0, y: 1, z: 0 };
+    this.particles.emit({ at, n: Math.round(6 + size * 30), color: '#dcebf0', dir: up, speed: [1.5 + size, 3 + size * 4], spread: 0.45, size: [0.025, 0.04 + size * 0.05], life: [0.3, 0.5 + size * 0.5], gravity: 9, drag: 0.6, alpha: 0.85 });
+    this.particles.emit({ at, n: Math.round(2 + size * 10), color: '#eef6f7', dir: up, speed: [0.3, 0.8 + size], spread: 1.2, size: [0.1, 0.16 + size * 0.2], grow: 3, life: [0.35, 0.5 + size * 0.5], drag: 3, alpha: 0.3 });
   }
 
   private mark(at: Vec3, n: Vec3, size: number) {

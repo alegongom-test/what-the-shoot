@@ -7,6 +7,7 @@ export * from './rooms';
 export * from './catalog';
 export * from './objects';
 export * from './themed';
+export * from './places';
 export * from './relief';
 export * from './collision';
 export * from './levels';

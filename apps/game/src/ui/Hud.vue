@@ -12,13 +12,13 @@ const props = defineProps<{ hud: Hud; options: GameOptions }>();
 const mode = computed(() => modeById(props.options.mode));
 const thumbs = weaponThumbs();
 /** On the pad, with a shop, the third weapon's button opens it. */
-const weaponKey = (i: number) => (device.pad && props.hud.sells && i > 1 ? '' : hint((['weapon1', 'weapon2', 'weapon3'] as const)[i] ?? 'weapon1'));
-const powerKey = computed(() => hint('power'));
+const weaponKey = (i: number) => (!props.hud.alive ? '' : device.pad && props.hud.sells && i > 1 ? '' : hint((['weapon1', 'weapon2', 'weapon3'] as const)[i] ?? 'weapon1'));
+const powerKey = computed(() => (props.hud.alive ? hint('power') : ''));
 const useKey = computed(() => hint('use'));
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const def = computed(() => weaponById(props.hud.weapon));
 const ladder = computed(() => mode.value.loadout === 'ladder');
-const low = computed(() => props.hud.alive && props.hud.health <= 0.3 * props.hud.full);
+const low = computed(() => props.hud.vitals && props.hud.health <= 0.3 * props.hud.full);
 /** Hide and seek: one of those who hide, still in the game. */
 const hiding = computed(() => (props.hud.hunt && !props.hud.hunt.hunter && props.hud.alive ? props.hud.hunt : null));
 const dark = computed(() => props.hud.hunt?.phase === 'choose' && props.hud.hunt.hunter && !props.hud.over);
@@ -47,7 +47,7 @@ const zoneText = computed(() => {
     </div>
 
     <div v-if="hud.scoped" class="scope"><i /><b /></div>
-    <div v-else-if="hud.alive && !hud.over" class="cross" :class="{ enemy: hud.onEnemy }">
+    <div v-else-if="hud.vitals && !hud.over" class="cross" :class="{ enemy: hud.onEnemy }">
       <template v-if="hud.ads < 0.5 && !hiding"><i v-for="a in [0, 90, 180, 270]" :key="a" :style="{ transform: `rotate(${a}deg) translateY(${-hud.spread - 4}px)` }" /></template>
       <b v-if="hud.ads < 0.5 || hud.ads > 0.85" />
     </div>
@@ -117,7 +117,7 @@ const zoneText = computed(() => {
       <p v-else-if="hud.use.kind === 'aid'"><kbd v-if="useKey && !hud.use.no && hud.use.ready">{{ useKey }}</kbd>{{ hud.use.name }} por {{ hud.use.points }}<em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
       <p v-else-if="hud.use.kind === 'ride'">{{ hud.use.name }}: {{ hud.use.points }} s <template v-if="useKey"> · <kbd>{{ useKey }}</kbd> Volver</template></p>
       <p v-else-if="hud.use.kind === 'gate'"><kbd v-if="useKey && !hud.use.no && hud.use.ready">{{ useKey }}</kbd>Abrir {{ hud.use.name }} por {{ hud.use.points }}<em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
-      <p v-else-if="hud.use.kind === 'depot'"><kbd v-if="useKey && !hud.use.no && hud.use.ready">{{ useKey }}</kbd>{{ hud.use.no ? hud.use.name : 'Elegir refuerzos' }} por {{ hud.use.points }}<em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
+      <p v-else-if="hud.use.kind === 'depot'"><kbd v-if="useKey && !hud.use.no && hud.use.ready">{{ useKey }}</kbd>{{ hud.use.no ? hud.use.name : 'Elegir refuerzos' }} desde {{ hud.use.points }}<em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
       <template v-else-if="hud.use.kind === 'mend'">
         <p><kbd v-if="useKey && !hud.use.no">{{ useKey }}</kbd>{{ hud.mending ? 'Reparando' : 'Mantén para reparar' }} {{ hud.use.name }}<template v-if="hud.use.points"> por {{ hud.use.points }}</template><em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
         <div v-if="hud.mending" class="fix"><i :style="{ width: `${hud.mending * 100}%` }" /></div>
@@ -126,11 +126,11 @@ const zoneText = computed(() => {
       <p v-else><kbd v-if="useKey && hud.use.ready">{{ useKey }}</kbd>Quitar {{ hud.use.name.toLowerCase() }}: +{{ hud.use.points }}</p>
     </div>
 
-    <div v-if="hud.horde && hud.alive && !hud.over" class="points">
+    <div v-if="hud.horde && hud.vitals && !hud.over" class="points">
       <b>{{ hud.horde.points }}</b><span>puntos</span>
       <TransitionGroup name="gain"><em v-for="g in hud.gains" :key="g.id">+{{ g.n }}</em></TransitionGroup>
-      <small v-if="shopKey && !hud.shop && !hud.horde.down"><kbd>{{ shopKey }}</kbd> Tienda</small>
-      <small v-if="hud.horde.asks && !hud.shop && !hud.horde.down"><kbd v-if="hint('gate')">{{ hint('gate') }}</kbd> {{ device.pad || !hint('gate') ? 'Mensajes: pedir una puerta' : 'Pedir puerta a un bot' }}</small>
+      <small v-if="shopKey && hud.alive && !hud.shop && !hud.horde.down"><kbd>{{ shopKey }}</kbd> Tienda</small>
+      <small v-if="hud.horde.asks && hud.alive && !hud.shop && !hud.horde.down"><kbd v-if="hint('gate')">{{ hint('gate') }}</kbd> {{ device.pad || !hint('gate') ? 'Mensajes: pedir una puerta' : 'Pedir puerta a un bot' }}</small>
       <small v-if="hud.horde.spare">Segundo aliento</small>
       <small v-if="hud.powers.length" class="powers">{{ hud.powers.map((p) => powerById(p)?.name).join(' · ') }}</small>
     </div>
@@ -161,7 +161,7 @@ const zoneText = computed(() => {
       </ul>
     </div>
 
-    <template v-if="hud.alive && !dark">
+    <template v-if="hud.vitals && !dark">
       <div class="life">
         <div v-if="hud.armor" class="armor"><i :style="{ width: `${hud.armor}%` }" /></div>
         <div class="health" :class="{ low }"><i :style="{ width: `${(hud.health / hud.full) * 100}%` }" /></div>

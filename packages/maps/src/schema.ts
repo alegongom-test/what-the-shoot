@@ -65,9 +65,11 @@ export type Depot = z.infer<typeof Depot>;
 export const Sky = z.enum(['day', 'sunset', 'night', 'space']);
 export type Sky = z.infer<typeof Sky>;
 
-/** What closes the map all around: grassy banks, rock walls, a thicket or the bare rim of a crater; 'none' leaves it open. */
-export const BorderKind = z.enum(['hills', 'cliffs', 'forest', 'crater', 'none']);
+/** What closes the map all around: grassy banks, rock walls, a thicket, the bare rim of a crater or the open sea; 'none' leaves it open. */
+export const BorderKind = z.enum(['hills', 'cliffs', 'forest', 'crater', 'sea', 'none']);
 export type BorderKind = z.infer<typeof BorderKind>;
+/** Height of the sea, from a quay. */
+export const SEA = -0.6;
 
 export const GameMap = z.object({
   format: z.literal(MAP_FORMAT),
@@ -77,6 +79,8 @@ export const GameMap = z.object({
   description: z.string().max(300).default(''),
   sky: Sky.default('day'),
   border: BorderKind.default('hills'),
+  /** With the sea around: height of its surface. Under it, only the rooms of the ground floor are dry. */
+  sea: z.number().min(-1.5).max(20).default(SEA),
   /** How much things weigh: 1 is the Earth. */
   gravity: z.number().min(0.2).max(1).default(1),
   /** Under a dome: no way out over the outer wall, nor up to the roofs and whatever else is out of the undead's reach. */
@@ -103,6 +107,7 @@ export const newMap = (id: string, name: string, plan: PlanContent): GameMap => 
   description: '',
   sky: 'day',
   border: 'hills',
+  sea: SEA,
   gravity: 1,
   sealed: false,
   bots: 5,

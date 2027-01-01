@@ -27,6 +27,10 @@ const FACTS: Record<string, () => string[]> = {
   tornado: () => [`Atrapa a ${n(TORNADO.radius)} m a la redonda.`],
   owl: () => ['A diferencia del Pulso, también vale para tus compañeros.'],
 };
+const ICONS: Record<string, string> = {
+  fire: '🔥', poison: '☠️', stun: '💫', turbo: '⚡', leech: '🧛', carom: '🎱', drone: '🚁', decoys: '👥', pulse: '📡', cloak: '🦎', mines: '💣', wasps: '🐝', storm: '☄️', chaos: '🌀', moon: '🌙', quake: '🌋', gold: '🏆', tornado: '🌪️', owl: '🦉',
+};
+export const iconOf = (id: string) => ICONS[id] ?? '🎁';
 export const factsOf = (id: string): string[] => FACTS[id]?.() ?? [];
 /** How long it lasts, in words. */
 export const lastsOf = (id: string) => `${streakById(id)!.time} segundos`;

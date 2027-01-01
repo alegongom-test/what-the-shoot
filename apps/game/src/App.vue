@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { loadMap } from '@wts/maps';
+import { loadMap, RANDOM_MAP, randomMap } from '@wts/maps';
 import type { MatchStart } from '@wts/net';
 import { MODES, type ModeId } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue';
@@ -41,7 +41,8 @@ function open(o: GameOptions) {
 }
 
 function play() {
-  const map = loadMap(settings.map);
+  // By chance, never the same one twice in a row.
+  const map = settings.map === RANDOM_MAP ? randomMap(options.value?.map.id).build() : loadMap(settings.map);
   if (map) open({ map, mode: settings.mode, ...mine(), onResult: finished, onProgress: seeMedals });
   else error.value = 'Ese mapa ya no existe.';
 }

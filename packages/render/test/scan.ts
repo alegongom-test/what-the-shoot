@@ -161,10 +161,10 @@ export function scan(prepared: PreparedMap, rays = 26, every = 5): Faults {
       const s = drawn.cast(eye, d, 40);
       if (s?.flicker && !s.flicker.includes('furniture') && drawn.cast({ x: eye.x + 0.013, y: eye.y + 0.007, z: eye.z - 0.011 }, d, 40)?.flicker) report('flickers', eye, d, s.t, s.flicker);
       if (s?.back && s.kind !== 'furniture') report('seen from behind', eye, d, s.t, `${s.kind} ${s.name.split(' ')[0]}`);
-      // (The bank around the map and its rocks are drawn apart.)
+      // (The bank around the map, its rocks and the sea are drawn apart.)
       const h = w.raycast(eye, d, 40, 'shot', (b) => b.y0 === -1);
       const gap = h && s ? (s.t - h.t) * Math.abs(h.n.x * d.x + h.n.y * d.y + h.n.z * d.z) : Infinity;
-      if (h && (!h.box || (h.surface === 'wall' && h.box.item === undefined)) && h.surface !== 'ground' && gap > 0.12 && !(s && s.t > h.t && s.kind === 'furniture')) report('not drawn', eye, d, h.t, h.box ? 'box' : 'slab');
+      if (h && (!h.box || (h.surface === 'wall' && h.box.item === undefined)) && h.surface !== 'ground' && h.surface !== 'water' && gap > 0.12 && !(s && s.t > h.t && s.kind === 'furniture')) report('not drawn', eye, d, h.t, h.box ? 'box' : 'slab');
       if (s && !s.back && s.t < 12 && ['wall', 'floor', 'ceiling'].includes(s.kind)) {
         // What's drawn has to stop bodies: standing in the middle of it isn't possible.
         const e = { x: eye.x + d.x * (s.t + 0.02), y: eye.y + d.y * (s.t + 0.02), z: eye.z + d.z * (s.t + 0.02) };

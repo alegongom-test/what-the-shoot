@@ -54,7 +54,7 @@ export interface Vec3 {
   z: number;
 }
 
-export type Surface = 'wall' | 'wood' | 'metal' | 'glass' | 'soft' | 'ground';
+export type Surface = 'wall' | 'wood' | 'metal' | 'glass' | 'soft' | 'ground' | 'water';
 
 export interface BoxCollider {
   cx: number;
@@ -83,6 +83,8 @@ export interface BoxCollider {
   item?: number;
   /** A whole piece of furniture for people; whoever is the size of an object bumps into its parts instead. */
   coarse?: boolean;
+  /** A floor, however thin, in something one can get into. */
+  deck?: boolean;
   gone?: boolean;
   /** Part of a wall that may get holes: height of its floor, and whether it looks outside. */
   wall?: { floor: number; outer: boolean };
@@ -155,8 +157,8 @@ export const BODY_RADIUS = 0.28;
 export const STEP = 0.42;
 /** Highest fence one can jump over. */
 export const VAULT = 1.45;
-/** Through the water: how deep it has to be to slow somebody down, how much, and what a metre of it costs on top. */
-export const WADE = { from: 0.18, slow: 0.7, toil: 0.4 } as const;
+/** Through the water: how deep it has to be to slow somebody down, how much, what a metre of it costs on top, and what it leaves of the damage of a fall. */
+export const WADE = { from: 0.18, slow: 0.7, toil: 0.4, fall: 0.3 } as const;
 const CELL = 2;
 /** Highest thing one can stand on in a sealed map, and how far up what closes it goes. */
 const PERCH = 1.6;
@@ -166,6 +168,16 @@ type Bounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 
 /** Plan ring → xz ring. */
 const toXZ = (r: Ring): Vec2[] => r.map((p) => [p[0], -p[1]]);
+
+/** Depth of the sea, from the ground floor. */
+const SEABED = -4;
+interface Shore extends Bounds {
+  ring: Vec2[];
+}
+const shore = (ring: Vec2[]): Shore => {
+  const [xs, zs] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
+  return { ring, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+};
 
 function inRing(x: number, z: number, ring: Vec2[]): boolean {
   let inside = false;
@@ -186,9 +198,11 @@ const METALLIC = new Set([
   'dumpster', 'generator', 'pipes', 'locker', 'vending-machine', 'bbq', 'spiral-stairs', 'towel-radiator', 'air-conditioner', 'desktop-pc', 'bicycle',
   'motorbike', 'moped', 'street-lamp', 'hand-truck', 'wheelbarrow', 'anchor', 'bollard', 'shopping-cart', 'shelf-cart', 'photocopier', 'arcade', 'ticket-machine', 'luggage-cart', 'ammo-box', 'radio-set',
   'cannon', 'cannonballs', 'armour', 'torpedo', 'periscope', 'oxygen-tanks', 'wall-ladder',
+  'rails', 'flat-wagon', 'tank-wagon', 'locomotive', 'buffer-stop', 'rail-signal', 'swings', 'climbing-frame', 'merry-go-round', 'drinking-fountain', 'litter-bin', 'statue', 'park-gate', 'anvil',
+  'plane-cabin', 'plane-nose', 'plane-tail', 'plane-wing', 'plane-engine', 'airstair', 'tow-tug', 'fuel-truck', 'tool-cart', 'spare-engine', 'slide',
 ]);
 /** Stone: it sounds and chips like a wall. */
-const STONY = new Set(['rock-small', 'rock', 'boulder', 'fountain', 'stone-bridge', 'ramp']);
+const STONY = new Set(['rock-small', 'rock', 'boulder', 'fountain', 'stone-bridge', 'ramp', 'well', 'bandstand', 'pergola', 'forge', 'gable-roof', 'ping-pong']);
 const CLOTH = new Set(['sofa', 'sofa-chaise', 'armchair', 'bed-double', 'bed-single', 'outdoor-sofa', 'lounger', 'sandbags', 'cushions', 'bunk-bed', 'crib', 'hay-bale', 'pram', 'rope-coil', 'camp-tent', 'space-suit']);
 const surfaceOf = (id: string): Surface => (METALLIC.has(id) ? 'metal' : CLOTH.has(id) ? 'soft' : STONY.has(id) ? 'wall' : 'wood');
 
@@ -213,6 +227,8 @@ export class World {
   /** Boxes that stop bullets or sight, for ray casts. */
   private solid: BoxCollider[] = [];
 
+  /** With the sea around, what isn't under it. */
+  private land: Shore[] = [];
   readonly border: Border | null;
   /** Hollows and mounds; null: it's all flat. */
   readonly ground: Ground | null;
@@ -223,8 +239,11 @@ export class World {
     lifts: readonly LiftSpec[] = [],
     /** Nobody gets over the outer wall, up to a roof or onto anything the undead can't reach (see `lid`). */
     readonly sealed = false,
+    /** Height of the sea all around, or null. */
+    readonly sea: number | null = null,
   ) {
     this.ground = groundOf(plan);
+    if (sea !== null) this.land = [...plan.rooms.map((r) => r.polygon), ...lifts.map(liftRing)].map((ring) => shore(ring.map(([x, y]): Vec2 => [x, -y])));
     const stairsByLevel = allLevelViews(plan);
     const levels = listLevels(plan);
     stairsByLevel.forEach(({ info, content }, i) => {
@@ -458,7 +477,7 @@ export class World {
         y0: elev,
         y1: elev + f.size.h,
       });
-    } else if (!cat?.loose && !flat && frac > 0) {
+    } else if (!cat?.loose && !cat?.hollow && !flat && frac > 0) {
       this.box({ ...at, hx: o.hw * frac, hz: o.hd * frac, y0, y1: y1 - elev > PERCH && !cat?.ladder ? Math.max(y1, cap) : y1, move: true, shot: false, see: false, surface, item, coarse: !cat?.soft });
     }
     if (flat && !cat?.loose) return;
@@ -488,7 +507,8 @@ export class World {
         uz,
         y0: y0 + py0 * h,
         y1: y0 + py1 * h,
-        move: false,
+        move: !!cat?.hollow,
+        ...(cat?.hollow && Math.min(hx, hz) >= 0.24 && tall < 0.43 ? { deck: true } : {}),
         shot: true,
         // Thin legs and handles don't hide anybody.
         see: Math.max(hx, hz) * 2 > 0.35 && tall > 0.25,
@@ -540,8 +560,8 @@ export class World {
       // Outwards, whichever way the ring runs. The slope stops bullets; nobody gets over it.
       const s = -uz * p.nx + ux * p.nz > 0 ? 1 : -1;
       const half = 0.6;
-      const at = { cx: (p.x + q.x) / 2 - uz * s * (half + 0.15), cz: (p.z + q.z) / 2 + ux * s * (half + 0.15), hx: len / 2 + 0.45, hz: half, ux, uz, y0: -1, surface: 'ground' as Surface };
-      this.box({ ...at, y1: Math.min(p.h, q.h), move: false, shot: true, see: true });
+      const at = { cx: (p.x + q.x) / 2 - uz * s * (half + 0.15), cz: (p.z + q.z) / 2 + ux * s * (half + 0.15), hx: len / 2 + 0.45, hz: half, ux, uz, y0: this.sea === null ? -1 : SEABED - 20, surface: 'ground' as Surface };
+      if (this.sea === null) this.box({ ...at, y1: Math.min(p.h, q.h), move: false, shot: true, see: true });
       this.box({ ...at, y1: 60, move: true, shot: false, see: false });
     });
     for (const r of rocks) this.box({ cx: r.x, cz: r.z, hx: r.r * 0.8, hz: r.r * 0.72, ux: Math.cos(r.turn), uz: Math.sin(r.turn), y0: -1, y1: r.h * 0.85, move: true, shot: true, see: true, surface: 'wall' });
@@ -721,12 +741,22 @@ export class World {
     return best;
   }
 
+  /** Whether the sea doesn't get to (x, z). */
+  dry(x: number, z: number): boolean {
+    return this.sea === null || this.land.some((s) => x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ && inRing(x, z, s.ring));
+  }
+  /** Whether somebody has fallen into the sea. */
+  atSea(p: Vec3): boolean {
+    return this.sea !== null && p.y < this.sea - 0.1 && !this.dry(p.x, p.z);
+  }
   /** Height of the ground itself, whatever there is on it. */
   bed(x: number, z: number): number {
+    if (this.sea !== null && !this.dry(x, z)) return Math.min(SEABED, this.sea - 3);
     return this.ground ? this.ground.at(x, -z) : 0;
   }
   /** How deep in the water somebody's feet are; 0: they aren't. */
   depth(p: Vec3): number {
+    if (this.atSea(p)) return this.sea! - p.y;
     if (!this.ground || p.y >= 0) return 0;
     return Math.max(0, (this.ground.water(p.x, -p.z) ?? -Infinity) - p.y);
   }
@@ -857,8 +887,16 @@ export class World {
       }
     }
     if (d.y !== 0) {
+      // (Bullets stay on the surface of the sea; what's thrown goes under.)
+      if (this.sea !== null && mode === 'shot') {
+        const t = plane(this.sea, 1);
+        if (t > 0 && !this.dry(o.x + d.x * t, o.z + d.z * t)) {
+          best = t;
+          hit = { t, n: { x: 0, y: 1, z: 0 }, surface: 'water' };
+        }
+      }
       const g = this.ground ? -1 : plane(0, 1);
-      if (g > 0) {
+      if (g > 0 && this.dry(o.x + d.x * g, o.z + d.z * g)) {
         best = g;
         hit = { t: g, n: { x: 0, y: 1, z: 0 }, surface: 'ground' };
       }

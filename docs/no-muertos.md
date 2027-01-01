@@ -112,13 +112,13 @@ Desde la ronda 2, cada ronda tiene un 40 % de probabilidad de que aparezca un ba
 
 ### Caja de refuerzos
 
-En los mapas con [puertas de pago](#puertas-de-pago) está fija tras una de ellas. En los demás, desde la ronda 3, al acabar cada ronda hay un 35 % de probabilidad de que llegue una caja verde con antena. Cuesta **2000**, se ve qué trae antes de pagar y desaparece si nadie la compra antes del siguiente descanso.
+En los mapas con [puertas de pago](#puertas-de-pago) está fija tras una de ellas. En los demás, desde la ronda 3, al acabar cada ronda hay un 35 % de probabilidad de que llegue una caja verde con antena. Se ve qué trae antes de pagar y desaparece si nadie la compra antes del siguiente descanso.
 
-| Trae | Qué es |
-| --- | --- |
-| Dron de combate | 40 segundos, 150 de vida. Sube con saltar, baja con agacharse y lleva una ametralladora |
-| Minitanque | 45 segundos, 600 de vida. Cañón, ametralladora y atropella a los no muertos |
-| Refuerzos | Dos ayudantes que luchan hasta caer. Como mucho hay cuatro a la vez |
+| Trae | Precio | Qué es |
+| --- | --- | --- |
+| Dron de combate | 2500 | 40 segundos, 150 de vida. Sube con saltar, baja con agacharse y lleva una ametralladora |
+| Minitanque | 2000 | 45 segundos, 600 de vida. Cañón, ametralladora y atropella a los no muertos |
+| Refuerzos | 5000 | Dos ayudantes que luchan hasta caer. Como mucho hay cuatro a la vez |
 
 - Mientras se conduce, el cuerpo queda a salvo dentro de la caja. El botón de acción sirve para volver antes.
 - Si rompen el vehículo, explota y se vuelve al cuerpo con la vida que se tenía.
@@ -136,7 +136,7 @@ En la **Base Lunar**, el **Castillo del Cuervo** y **La Plaza**, partes del mapa
 
 - Un solo pago abre todas las puertas con el mismo nombre, y las ventanas de esa parte.
 - De una sala cerrada no se usa nada y en ella no aparece nadie, ni los no muertos.
-- En «Refuerzos», la caja verde vende las tres cosas a elegir por 2000 puntos, **una por ronda para todo el equipo**.
+- En «Refuerzos», la caja verde vende las tres cosas a elegir, cada una a su precio, **una por ronda para todo el equipo**.
 - Los bots solo abren puertas por su cuenta si no queda ninguna persona en pie.
 - **Se les puede pedir**, entre rondas, con **H** o con «Abrid esa puerta» en los mensajes rápidos (así se hace con mando y en móvil). Es para la puerta más cercana a quien lo pide. Si algún bot tiene puntos para pagarla entera, dice que sí, va y la abre; no juntan entre varios. Si a ninguno le llega, dicen que no.
 

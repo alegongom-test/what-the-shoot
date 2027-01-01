@@ -1,5 +1,13 @@
-import { BUILTIN_MAPS } from './builtin';
+import { BUILTIN_MAPS, type BuiltinMap } from './builtin';
 import { GameMap } from './schema';
+
+/** Instead of a map: each match, a different one of those that ship with the game. */
+export const RANDOM_MAP = 'random';
+/** One of them, other than `not`, with room for so many. (The firing range is for trying things out.) */
+export function randomMap(not = '', people = 1): BuiltinMap {
+  const list = BUILTIN_MAPS.filter((m) => m.id !== not && m.id !== 'range' && m.max >= people);
+  return list[Math.floor(Math.random() * list.length)] ?? BUILTIN_MAPS[0]!;
+}
 
 /**
  * Maps made by the player, kept in the browser. The editor writes them and the game reads them:

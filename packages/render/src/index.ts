@@ -16,6 +16,7 @@ export * from './liftView';
 export * from './gateView';
 export * from './disguise';
 export * from './borderView';
+export * from './seaView';
 export * from './lighting';
 export * from './effects';
 export * from './hordeView';

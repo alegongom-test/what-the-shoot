@@ -1,10 +1,13 @@
 import { buildPlan, rect, SAMPLE_PLANS, type FloorSpec, type PlanContent } from '@wts/core';
 import { bigMaps } from './big';
 import { castle } from './castle';
+import { hamlet } from './hamlet';
+import { hangar } from './hangar';
 import { jungle } from './jungle';
 import { lunar } from './lunar';
 import { market } from './market';
-import { newMap, type GameMap, type Gate, type Pickup, type Spawn, type Zone } from './schema';
+import { park } from './park';
+import { newMap, SEA, type GameMap, type Gate, type Pickup, type Spawn, type Zone } from './schema';
 import { submarine } from './submarine';
 
 /**
@@ -20,7 +23,7 @@ export interface BuiltinMap {
 }
 
 type Door = [x: number, y: number, price: number, name: string, floor?: number];
-export type Extras = Partial<Pick<GameMap, 'sky' | 'bots' | 'border' | 'gravity' | 'sealed' | 'max' | 'lifts' | 'depot'>> & {
+export type Extras = Partial<Pick<GameMap, 'sky' | 'bots' | 'border' | 'sea' | 'gravity' | 'sealed' | 'max' | 'lifts' | 'depot'>> & {
   /** `floor`: counted from the ground one, which is 0. */
   gates?: Door[];
   spawns?: [x: number, y: number, yawDeg: number, team?: 'a' | 'b'][];
@@ -41,6 +44,7 @@ export function make(id: string, name: string, description: string, plan: () => 
         description,
         sky: x.sky ?? 'day',
         border: x.border ?? 'hills',
+        sea: x.sea ?? SEA,
         gravity: x.gravity ?? 1,
         sealed: x.sealed ?? false,
         bots: x.bots ?? 5,
@@ -419,7 +423,7 @@ export const BUILTIN_MAPS: BuiltinMap[] = [
     ],
     depot: { p: [29, 40.5], level: null },
   }),
-  make('submarine', 'Submarino Calamar', 'Dos cubiertas estrechas llenas de máquinas, escotillas a los dos lados y la vela por fuera: siempre hay alguien detrás.', () => paint(submarine(), { 'Sala de máquinas': '#7f9488', Baterías: '#8b969e', Pañol: '#a5967a', 'Sala de torpedos': '#7c8a72', Literas: '#b9a98a', Cocina: '#d5dcda', Comedor: '#b98f6a', 'Sala de mando': '#6d7f8c', Sonar: '#5f7078', 'Camarote del capitán': '#a87c58', Vela: '#8b969e' }), { max: 14, bots: 6, sky: 'night', border: 'cliffs' }),
+  make('submarine', 'Submarino Calamar', 'Dos cubiertas estrechas llenas de máquinas, escotillas a los dos lados y la vela por fuera, en mitad del mar: siempre hay alguien detrás, y quien cae al agua no vuelve.', () => paint(submarine(), { 'Sala de máquinas': '#7f9488', Baterías: '#8b969e', Pañol: '#a5967a', 'Sala de torpedos': '#7c8a72', Literas: '#b9a98a', Cocina: '#d5dcda', Comedor: '#b98f6a', 'Sala de mando': '#6d7f8c', Sonar: '#5f7078', 'Camarote del capitán': '#a87c58', Vela: '#8b969e' }), { max: 14, bots: 6, sky: 'night', border: 'sea', sea: 4.5 }),
   make('lunar', 'Base Lunar', 'Módulos, túneles y un cráter bajo una cúpula en la Luna. Se salta altísimo y se cae despacio, pero de aquí no sale nadie, ni vivo ni muerto.', () => paint(lunar(), { 'Módulo central': '#aab4bd', 'Túnel oeste': '#8d979f', 'Túnel este': '#8d979f', Hábitat: '#c4b394', Laboratorio: '#d3dbdf', Hangar: '#9a9fa3', Invernadero: '#a9bfa2', Observatorio: '#7f8d9c' }), { max: 20, bots: 9, sky: 'space', border: 'crater', gravity: 0.4, sealed: true,
     // Against the undead one starts in the crater and the central module; each module has three doors, all in one payment.
     gates: [
@@ -431,6 +435,10 @@ export const BUILTIN_MAPS: BuiltinMap[] = [
     depot: { p: [24, 31], level: null } }),
   make('jungle', 'Selva del Jaguar', 'Un río que se cruza por los puentes o a pie, un campamento, un templo en ruinas y, en medio, la casa del árbol con su puente colgante.', () => paint(jungle(), { Templo: '#a59a8a', Cabaña: '#a58560', 'Casa del árbol': '#b08d5f' }), { max: 18, bots: 8, border: 'forest' }),
   make('market', 'Hipermercado Ganga', 'Pasillos llenos de cosas, carritos que se empujan, almacén y una exposición de muebles arriba. El mejor sitio para esconderse de objeto.', () => paint(market(), { Tienda: '#dfe5e2', Almacén: '#b7a98f', Personal: '#8fa9b0', Cafetería: '#d0a878', Exposición: '#e2d6c2' }), { max: 20, bots: 9 }),
+  make('hamlet', 'La Aldea', 'Seis edificios y dos plazas, la del pozo y la del mercado. Desde la buhardilla del ayuntamiento se ve todo, si nadie sube por la escalera.', () => paint(hamlet(), { Taberna: '#b08a5a', Ayuntamiento: '#d9cdb0', 'Salón de plenos': '#c9a27a', Ultramarinos: '#9fb3a0', Panadería: '#ece6d8', Posada: '#b5895c', Escuela: '#cfd8cf', Biblioteca: '#8fa08c', 'Casa del maestro': '#d6c3a0', Buhardilla: '#9a7650' }), { max: 24, bots: 11, sky: 'sunset', border: 'forest' }),
+  make('park', 'Parque de las Acacias', 'Templete, rosaleda, zona infantil con tobogán y columpios, estanque con puente y una cafetería con mirador. Casi todo al aire libre: cuidado con quien esté en lo alto.', () => paint(park(), { Cafetería: '#e0c79a' }), { max: 20, bots: 9 }),
+  make('hangar', 'Hangar 7', 'Un avión de carga en medio y tres plantas alrededor. Se entra por su rampa, y de galería a galería se cruza andando por las alas.', () => paint(hangar(), { Hangar: '#8d979f', 'Galería de proa': '#9aa4ab', 'Galería de popa': '#9aa4ab', Pasarelas: '#a9b1b6', Almacén: '#a5967a', Taller: '#b9826a', Oficina: '#c4ccd0', Vestuario: '#a9bfc4', 'Sala de pilotos': '#5f7f95', Cantina: '#d8c9a0' }), { max: 24, bots: 11,
+    lifts: [{ id: 'lift-0', p: [41.13, 15], rot: -Math.PI / 2, w: 2.2, d: 2, speed: 2.5 }] }),
   make('house', 'Casa de dos plantas', 'Chalet con jardín y escalera entre plantas: combates a corta distancia.', sample('house'), { bots: 4 }),
   make('office', 'Oficina', 'Planta diáfana con columnas, sala de reuniones y despacho.', sample('office'), { bots: 4 }),
   make('curved-garden', 'Casa del jardín curvo', 'Terraza y jardín redondeados, con seto y barandilla de cristal.', sample('curved-garden'), { bots: 4, border: 'forest', sky: 'sunset' }),

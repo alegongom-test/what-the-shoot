@@ -478,6 +478,14 @@ export class Horde {
     return { x: t.x - ((t.x - p.x) / l) * 0.8, y: t.y, z: t.z - ((t.z - p.z) / l) * 0.8 };
   }
 
+  /** A boss that fell into the sea comes back: it isn't got rid of that way. */
+  surface(p: Player) {
+    const at = this.wayIn();
+    if (at) Object.assign(p, at, { vx: 0, vy: 0, vz: 0, grounded: true });
+    if (at) Object.assign(p.foe!, { toss: 0, act: 'walk', t: 0 });
+    else this.m.damage(null, p, 1e6, 'sea', false, { x: p.x, y: p.y, z: p.z }, { x: 0, y: -1, z: 0 });
+  }
+
   // ---------- coming in ----------
   /** Somewhere they can walk from, not too close and out of everybody's sight. */
   private wayIn(): Vec3 | null {
@@ -594,12 +602,10 @@ export class Horde {
       }
     }
     const hold = f.kind === 'spitter' && near < 7 && near > d.reach && this.clear(p, target!) ? 0 : 1;
-    const rungs = p.grounded ? null : m.world.ladderAt(p);
-    f.speed = d.speed * f.pace * (rungs ? 1 : near < d.reach * 0.6 ? 0 : hold) * (f.shrunk > 0 ? SHRUNK.speed : 1);
-    if ((l > 0.12 || rungs) && f.speed > 0) {
+    f.speed = d.speed * f.pace * (near < d.reach * 0.6 ? 0 : hold) * (f.shrunk > 0 ? SHRUNK.speed : 1);
+    if (l > 0.12 && f.speed > 0) {
       // Straight to the point, whatever way it's still facing.
-      const up = rungs && (f.to.y > p.y + 0.1 ? 1 : -1);
-      const off = wrap((up ? Math.atan2(rungs!.nx * up, rungs!.nz * up) : yawTo(p, f.to)) - p.yaw);
+      const off = wrap(yawTo(p, f.to) - p.yaw);
       i.forward = Math.cos(off);
       i.right = -Math.sin(off);
     } else i.right = 0;
@@ -651,12 +657,9 @@ export class Horde {
     // (Those that fly look for their way on the floor under them.)
     const feet = f.aloft ? { x: p.x, y: m.world.groundHeight(p.x, p.z, p.y + 0.3), z: p.z } : p;
     const way = field.ahead(feet);
-    // Halfway up a ladder it doesn't change its mind.
-    const rung = !p.grounded && !f.aloft && m.world.ladderAt(p) ? f.to : null;
     if (q && best < 6 && Math.abs(q.y - feet.y) < 0.6 && m.prepared.nav.straight(feet, q)) f.to = { x: q.x, y: q.y, z: q.z };
     else f.to = way?.to ?? (q && best < 10 ? { x: q.x, y: q.y, z: q.z } : f.to);
-    if (rung) f.to = rung;
-    else if (foeById(f.kind).climbs) this.upTheWall(p, f, q ?? null, way?.left ?? Infinity);
+    if (foeById(f.kind).climbs) this.upTheWall(p, f, q ?? null, way?.left ?? Infinity);
     // A dancing puppet is worth going out of one's way.
     const bait = m.walls.find((w) => w.kind === 'bait' && w.gap(p) < buildById('bait').range && best > 2 && m.prepared.nav.straight(p, w));
     if (bait && !foeById(f.kind).boss) {
@@ -705,7 +708,7 @@ export class Horde {
       .filter((x) => x.near + x.rest < left - 3)
       .sort((a, b) => a.near + a.rest - b.near - b.rest);
     for (const { ledge, rest } of list.slice(0, 3)) {
-      const path = nav.path(p, nav.nodes[ledge.foot]!);
+      const path = nav.path(p, nav.nodes[ledge.foot]!, undefined, false, false);
       if (!path) continue;
       const long = path.reduce((n, w, i) => n + flat(path[i - 1] ?? p, w), 0);
       if (long + rest > left - 3) continue;

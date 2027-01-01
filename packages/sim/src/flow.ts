@@ -10,7 +10,7 @@ const FAR = 0xffffffff;
 /**
  * How far everything is from the closest of some points, on foot. Many bodies going to the same
  * places share it instead of looking for a path each. It's worked out little by little, over and
- * over; meanwhile the previous one answers. Costs are whole numbers, ten per cell.
+ * over; meanwhile the previous one answers. It's for the undead: ladders aren't a way. Costs are whole numbers, ten per cell.
  */
 export class FlowField {
   private dist: Uint32Array;
@@ -44,6 +44,9 @@ export class FlowField {
           if (down) n = nav.nearest(down);
         }
         if (n >= 0 && next[n] !== 0) this.put(n, 0);
+        // Up a ladder nobody follows: they wait under it.
+        const low = n >= 0 ? nav.under(n) : -1;
+        if (low >= 0 && !nav.shut?.[low] && next[low] !== 0) this.put(low, 0);
       }
       if (!this.left) return;
       this.busy = true;
@@ -60,9 +63,9 @@ export class FlowField {
       done++;
       for (let k = 0; k < 8; k++) {
         const b = links[a * 8 + k]!;
-        if (b < 0 || nav.shut?.[b]) continue;
+        if (b < 0 || nav.shut?.[b] || nav.rungs(a, b)) continue;
         const toll = this.toll.size ? Math.min(200, ((this.toll.get(b) ?? 0) / CELL) * 10) : 0;
-        const cost = this.at + (k < 4 ? 10 : 14) + Math.round(tight[b]! * 10 + Math.min(220, toll + (nav.toil(a, b) / CELL) * 10));
+        const cost = this.at + (k < 4 ? 10 : 14) + Math.round(tight[b]! * 10 + Math.min(220, toll));
         if (cost < next[b]!) this.put(b, cost);
       }
     }
@@ -97,7 +100,7 @@ export class FlowField {
       let low = dist[n]!;
       for (let k = 0; k < 8; k++) {
         const b = nav.links[n * 8 + k]!;
-        if (b >= 0 && dist[b]! < low) {
+        if (b >= 0 && dist[b]! < low && !nav.rungs(n, b)) {
           low = dist[b]!;
           best = b;
         }

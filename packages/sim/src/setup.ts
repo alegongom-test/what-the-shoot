@@ -1,6 +1,7 @@
-import { groundOf, isOutdoor, listLevels, levelElevation, levelView, pointInRing } from '@wts/core';
+import { catalogById, groundOf, isOutdoor, listLevels, levelElevation, levelView, pointInRing, type FurnitureItem } from '@wts/core';
 import { liftRing, type GameMap, type Pickup, type Spawn, type Zone } from '@wts/maps';
 import { Gates } from './gates';
+import { modeById, type ModeId } from './modes';
 import { Nav } from './nav';
 import { roomAtPoint, spotToWorld } from './rooms';
 import { World, type Vec3 } from './world';
@@ -19,8 +20,27 @@ export interface PreparedMap {
   gates: Gates | null;
 }
 
+/** Against the undead there are already many things moving: how many loose objects and how many on wheels a map keeps. */
+const CLUTTER = { loose: 20, wheels: 4 };
+/**
+ * The map as a mode plays it. Against the undead, those full of small things (a hypermarket) keep only a few,
+ * spread all over. Whoever prepares a match does it once, and everybody gets the same one.
+ */
+export function mapFor(map: GameMap, mode: ModeId): GameMap {
+  if (!modeById(mode).coop) return map;
+  const { plan } = map;
+  const all = [plan, ...plan.levels].flatMap((l) => l.furniture);
+  const gone = new Set<string>();
+  const trim = (ids: string[], most: number) => ids.forEach((id, i) => Math.floor((i * most) / ids.length) === Math.floor(((i - 1) * most) / ids.length) && ids.length > most && gone.add(id));
+  trim(all.filter((f) => catalogById(f.catalogId)?.loose).map((f) => f.id), CLUTTER.loose);
+  trim(all.filter((f) => catalogById(f.catalogId)?.wheels).map((f) => f.id), CLUTTER.wheels);
+  if (!gone.size) return map;
+  const lighter = <T extends { furniture: FurnitureItem[] }>(l: T): T => ({ ...l, furniture: l.furniture.filter((f) => !gone.has(f.id)) });
+  return { ...map, plan: { ...lighter(plan), levels: plan.levels.map(lighter) } };
+}
+
 export function prepareMap(map: GameMap): PreparedMap {
-  const world = new World(map.plan, map.border, map.lifts, map.sealed);
+  const world = new World(map.plan, map.border, map.lifts, map.sealed, map.border === 'sea' ? map.sea : null);
   const nav = new Nav(world);
   for (const l of world.lifts) l.seal(false);
   const auto = autoSpots(map, nav);

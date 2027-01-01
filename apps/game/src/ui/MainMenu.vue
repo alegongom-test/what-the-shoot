@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { isTouch } from '@wts/render';
-import { listMaps, loadMap, type MapInfo } from '@wts/maps';
+import { listMaps, loadMap, RANDOM_MAP, type MapInfo } from '@wts/maps';
 import { modeById, MODES, rewardsOf, rulesFor } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { account, ACCOUNTS, mayPlayOnline } from '../account';
@@ -26,15 +26,16 @@ const mode = computed(() => modeById(settings.mode));
 /** Ways of playing the same thing go under one button. */
 const family = computed(() => mode.value.of ?? mode.value.id);
 const variants = computed(() => MODES.filter((m) => m.id === family.value || m.of === family.value));
-const map = computed(() => maps.value.find((m) => m.id === settings.map) ?? maps.value[0]);
+const map = computed(() => (settings.map === RANDOM_MAP ? 'un mapa aleatorio' : (maps.value.find((m) => m.id === settings.map) ?? maps.value[0])?.name ?? ''));
 
 function refresh() {
   maps.value = listMaps();
-  if (!maps.value.some((m) => m.id === settings.map)) settings.map = maps.value[0]!.id;
+  if (settings.map !== RANDOM_MAP && !maps.value.some((m) => m.id === settings.map)) settings.map = maps.value[0]!.id;
 }
 function pickMap(id: string) {
   settings.map = id;
-  const n = loadMap(id)?.bots;
+  // (By chance, as many as suit most of them.)
+  const n = id === RANDOM_MAP ? 7 : loadMap(id)?.bots;
   if (n === undefined) return;
   settings.bots = isTouch() ? Math.min(n, 5) : n;
   // Even teams, with the player in the first one.
@@ -110,7 +111,7 @@ onBeforeUnmount(() => {
     </main>
 
     <footer>
-      <p><b>{{ mode.name }}</b> en {{ map?.name }}<small v-if="!mayPlayOnline()">Sin iniciar sesión solo puedes jugar contra bots.</small></p>
+      <p><b>{{ mode.name }}</b> en {{ map }}<small v-if="!mayPlayOnline()">Sin iniciar sesión solo puedes jugar contra bots.</small></p>
       <div class="go">
         <button v-if="mayPlayOnline()" class="net" @click="showOnline = true">Jugar online</button>
         <button class="primary play" @click="$emit('play')">Jugar</button>
@@ -132,7 +133,7 @@ onBeforeUnmount(() => {
     <div v-if="showOnline" class="veil" @click.self="showOnline = false" @keydown.esc="showOnline = false">
       <div class="sheet" data-pad-scope role="dialog" aria-label="Jugar online">
         <div class="top"><h2>Jugar online</h2><button data-pad-back @click="showOnline = false">Cerrar</button></div>
-        <OnlinePanel :map="map?.name ?? ''" />
+        <OnlinePanel :map="map" />
       </div>
     </div>
   </div>
