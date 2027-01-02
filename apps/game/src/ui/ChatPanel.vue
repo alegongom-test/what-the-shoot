@@ -11,7 +11,8 @@ const emit = defineEmits<{ say: [phrase: string]; roster: [] }>();
 
 <template>
   <div class="chat" :class="{ horde: hud.horde || hud.hunt }">
-    <PlayerList v-if="settings.roster && !hud.talk && !hud.board && !hud.over && !hud.shop && !hud.calm && (hud.alive || hud.horde || hud.watch) && !(hud.hunt?.hunter && hud.hunt.phase === 'choose')" :hud="hud" />
+    <slot />
+    <PlayerList v-if="settings.roster && !(hud.lesson && hud.lab) && !hud.talk && !hud.board && !hud.over && !hud.shop && !hud.calm && (hud.alive || hud.horde || hud.watch) && !(hud.hunt?.hunter && hud.hunt.phase === 'choose')" :hud="hud" />
     <TransitionGroup v-if="settings.chat" name="said" tag="ul" class="says" role="log" aria-label="Mensajes">
       <li v-for="s in hud.says" :key="s.id"><b :style="{ color: `color-mix(in srgb, ${s.color} 65%, #fff)` }">{{ s.name }}</b> {{ s.text }}</li>
     </TransitionGroup>

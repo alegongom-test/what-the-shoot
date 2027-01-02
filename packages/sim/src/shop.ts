@@ -56,9 +56,16 @@ const split = (item: string) => {
   return { id, at: at === undefined ? null : Number(at) };
 };
 
+/** What's left in the box of what somebody puts in. */
+export const BOX = { item: 'c:', keeps: 0.5, least: 10 };
+/** Points that go into the box (or, below zero, come out of it) with an item such as `c:+500`; null: it isn't one. */
+export const intoBox = (item: string) => (/^c:[+-][1-9]\d{0,6}$/.test(item) ? Number(item.slice(2)) : null);
+
 /** The price of ammunition, weapons and powers depends on who buys them; without anybody, what it costs at first. */
 export function priceOf(item: string, p?: Player): number | null {
   const { id } = split(item);
+  const put = intoBox(item);
+  if (put !== null) return Math.max(0, put);
   if (item === 'x:crate') return CRATE_PRICE;
   if (item.startsWith('d:')) return giftById(id)?.price ?? null;
   if (item === 'ammo' && p && p.weapons.length > CARRY) return AMMO_THREE;
@@ -83,6 +90,11 @@ export function noSale(m: Match, p: Player, item: string): string | null {
   }
   const full = () => (m.hired.length > AID.squad - AID.each ? `Ya hay ${m.hired.length} ayudando` : null);
   if (p.ride) return 'Ahora no';
+  const put = intoBox(item);
+  if (put !== null) {
+    if (!m.horde || m.mode.lab || p.bot || p.hired || p.foe) return 'No disponible';
+    return put > 0 ? (put < BOX.least ? `Mínimo ${BOX.least}` : null) : m.horde.box < -put ? 'No hay tanto' : null;
+  }
   if (item === 'x:aid') {
     const aid = m.horde?.aid;
     if (!aid) return 'No disponible';
@@ -148,6 +160,16 @@ export function noSale(m: Match, p: Player, item: string): string | null {
 export function deliver(m: Match, p: Player, item: string) {
   const { id: named, at } = split(item);
   const id = item === 'x:crate' ? m.horde!.crate!.weapon : named;
+  const put = intoBox(item);
+  if (put !== null) {
+    if (put > 0) m.horde!.box += Math.floor(put * BOX.keeps);
+    else {
+      m.horde!.box += put;
+      p.points -= put;
+    }
+    m.events.push({ type: 'box', player: p.id, points: put, left: m.horde!.box });
+    return;
+  }
   if (item.startsWith(GATE_ITEM)) {
     const gate = m.gates!.list[Number(id)]!;
     m.openGates(m.gates!.bits | (1 << gate.index));

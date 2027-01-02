@@ -34,6 +34,16 @@ export interface Totals {
 }
 export const noTotals = (): Totals => ({ matches: 0, wins: 0, losses: 0, seconds: 0, xp: 0, kills: 0, deaths: 0, assists: 0, heads: 0, shots: 0, aimed: 0, landed: 0, damage: 0, mends: 0, bosses: 0, streak: 0, round: 0, bestKills: 0, modes: {}, maps: {}, weapons: {} });
 
+/** How far somebody has got in the tutorial. */
+export interface Learned {
+  /** Ids of the lessons done. */
+  done: string[];
+  /** It has been left: it no longer starts by itself. */
+  out: boolean;
+}
+/** Lessons kept for each person, at most. */
+export const LESSONS = 100;
+
 export interface Profile {
   id: string;
   name: string;
@@ -43,6 +53,8 @@ export interface Profile {
   active: number;
   /** Signs in with a password; otherwise only with Google. */
   password: boolean;
+  /** Null in accounts from before the tutorial: it doesn't start by itself for them. Missing with an older service. */
+  course?: Learned | null;
 }
 export interface StoredMatch {
   id: string;

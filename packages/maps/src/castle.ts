@@ -1,5 +1,5 @@
-import { buildPlan, type FloorSpec, type PlanContent } from '@wts/core';
-import { at, type Item, type P } from './big';
+import { buildPlan, type FloorSpec, type PlanContent, type Vec2 } from '@wts/core';
+import { at, weeds, type Item, type P } from './big';
 
 /**
  * A castle: four towers joined by walls one can walk inside and on top of, a gatehouse, a keep
@@ -145,7 +145,11 @@ export function castle(): PlanContent {
       { c: 'column-round', at: [30, 21], w: 2.6, d: 2.6, h: 1, color: STONE },
       ...at([[28.95, 21], [31.05, 21]], { c: 'column-square', w: 0.16, d: 0.16, h: 1.5, z: 1, color: '#6e4a2f' }),
       { c: 'kitchen-island', at: [30, 21], w: 2.9, d: 1.7, h: 0.16, z: 2.5, color: '#7a3b2b' },
-      ...at([[21.4, 27.6], [38.8, 13.6]], { c: 'tree', color: '#5d7f3a' }),
+      ...at([[21.4, 27.6], [38.8, 13.6], [19, 14.4], [41.2, 30.4], [10, 33.2]], { c: 'tree', color: '#5d7f3a' }),
+      // Where the horses drink
+      ...at([[35.6, 20.4], [40.8, 19.9]], { c: 'rock' }),
+      { c: 'wheelbarrow', at: [35.2, 16.6] },
+      ...at([[20, 31.2], [29, 31.2], [19.4, 24.4], [41.6, 15]], { c: 'flower-bed', w: 2, d: 0.9 }),
       hay(24.4, 15.4),
       hay(24.4, 16.45),
       hay(24.5, 15.9, 'S', 1),
@@ -320,11 +324,22 @@ export function castle(): PlanContent {
       { c: 'cannonballs', at: [39.4, 36.8] },
     ],
   };
+  ground.items.push(...weeds(3301, ground.items, [
+    [[9, 26, 16.4, 27], 6, ['tall-grass', 'fern', 'bush']],
+    [[9, 15, 16.4, 16.4], 6, ['tall-grass', 'fern', 'bush']],
+    [[44, 29, 51, 30], 6, ['tall-grass', 'fern', 'bush']],
+    [[44, 13.6, 51, 15.2], 6, ['tall-grass', 'fern']],
+    [[18.6, 25.6, 23, 30.4], 5],
+    [[35.4, 15.6, 41.4, 16], 4, ['tall-grass']],
+    [[35.4, 20.6, 41.4, 21.2], 4, ['tall-grass']],
+    [[24.8, -6.4, 35.4, -5.6], 5],
+  ], 1.1));
   const plan = buildPlan('commercial', ground, [{ name: 'Adarves', floor: walls }, { name: 'Almenas', floor: tops }], { wallHeight: 3.4, wallThickness: 0.2 });
   const stone = (edges: PlanContent['walls']['edges']) => edges.map((e) => (e.kind === 'parapet' || e.kind === 'stone-wall' ? { ...e, materialLeft: { id: 'ashlar' }, materialRight: { id: 'ashlar' } } : e));
   // Nothing covers the yard.
   return {
     ...plan,
+    relief: [{ id: 'abrevadero', ring: Array.from({ length: 18 }, (_, i): Vec2 => [38.2 + Math.cos((i / 9) * Math.PI) * 2.7, 18.3 + Math.sin((i / 9) * Math.PI) * 2]), height: -0.55, bank: 0.9, water: 0.36 }],
     walls: { ...plan.walls, edges: stone(plan.walls.edges) },
     levels: plan.levels.map((l) => ({ ...l, walls: { ...l.walls, edges: stone(l.walls.edges) }, rooms: l.rooms.map((r) => (r.name === 'Vacío del patio' ? { ...r, hasCeiling: false } : r)) })),
   };

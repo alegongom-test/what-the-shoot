@@ -339,7 +339,14 @@ export class Sound {
     this.tone(out, { type: 'square', from: 1500, time: 0.05, gain: 0.12, delay: 0.05 });
   }
   /** Rotors: a short stretch, to be repeated while it flies. */
-  hum(at: Vec3, heavy = false) {
+  hum(at: Vec3, heavy: boolean | 'rotor' = false) {
+    if (heavy === 'rotor') {
+      const out = this.out({ at, gain: 0.3 }, 45, 0.34);
+      if (!out) return;
+      // Blades: a few thumps, and the turbine behind.
+      for (const i of [0, 1, 2]) this.hiss(out, { type: 'lowpass', from: 210, to: 70, time: 0.085, gain: 0.95, attack: 0.012, delay: i * 0.095 });
+      return this.tone(out, { type: 'sawtooth', from: 96, to: 92, time: 0.34, gain: 0.12 });
+    }
     const out = this.out({ at, gain: heavy ? 0.22 : 0.16 }, heavy ? 16 : 9, 0.34);
     if (!out) return;
     if (heavy) {
@@ -354,6 +361,11 @@ export class Sound {
     if (!out) return;
     this.tone(out, { type: 'square', from: 1300, to: 300, time: 0.07, gain: 0.4 });
     this.hiss(out, { type: 'highpass', from: 2800, time: 0.05, gain: 0.7 });
+  }
+  /** Somebody is aiming a missile at one, or it's already on its way. */
+  beep(near: boolean) {
+    const out = this.out({ gain: 0.22 }, 9, 0.12);
+    if (out) this.tone(out, { type: 'square', from: near ? 1480 : 980, to: near ? 1480 : 980, time: near ? 0.09 : 0.07, gain: 0.35 });
   }
   /** A lift: its bell when it gets there, its doors and motor when it leaves. */
   lift(at: Vec3, arrives: boolean) {

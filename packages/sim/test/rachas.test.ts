@@ -164,4 +164,20 @@ describe('second batch of rewards', () => {
     expect(top).toBeGreaterThan(1.2);
     expect(q.health).toBeLessThan(80);
   });
+  it.each([undefined, 'gun'] as const)('the tornado goes through what people have put up: %s', (kind) => {
+    const { m, p, use, run } = game('horde', 0);
+    const q = m.brain!.bring('walker', { x: p.x + 5, y: p.y, z: p.z });
+    // From side to side of the way, and it holds.
+    for (let k = -3; k <= 3; k++) (m as unknown as { putWall(w: object): void }).putWall({ x: p.x + 2.2, y: p.y, z: p.z + k * 0.6, yaw: Math.PI / 2, half: 0.3, kind, aim: 0, id: m.newId(), health: 1e6, owner: p.id });
+    const pin = { x: q.x, z: q.z };
+    use('tornado');
+    let near = Infinity;
+    run(4, () => {
+      const g = m.gadgets.find((x) => x.kind === 'tornado');
+      if (g) near = Math.min(near, Math.hypot(g.x - pin.x, g.z - pin.z));
+      if (q.alive) Object.assign(q, pin, { health: Math.max(q.health, 50) });
+    });
+    expect(near).toBeLessThan(1);
+    expect(m.walls).toHaveLength(7);
+  });
 });

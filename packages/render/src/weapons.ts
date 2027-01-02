@@ -24,7 +24,7 @@ export interface WeaponModel {
 const WARHEAD = [[0.001, 0], [0.03, 0], [0.05, 0.02], [0.06, 0.06], [0.056, 0.085], [0.03, 0.15], [0.012, 0.19], [0, 0.2]];
 
 /** Those of what's driven are never in anybody's hands: this is only their picture. */
-const LIKE: Record<string, string> = { 'drone-gun': 'smg', 'tank-cannon': 'rocket-launcher', 'tank-gun': 'lmg' };
+const LIKE: Record<string, string> = { 'drone-gun': 'smg', 'tank-cannon': 'rocket-launcher', 'tank-gun': 'lmg', montero: 'vigia', alcion: 'missile-launcher', ariete: 'rocket-launcher' };
 const DESIGNS: Record<string, Design> = {
   ...MORE,
   ...MAD,
@@ -562,7 +562,7 @@ export function buildWeapon(id: string, paint: Paint | null = null, mods: readon
 }
 
 export const weaponAnchors = (id: string, mods: readonly string[] = []): Anchors => geometryOf(id, mods).anchors;
-const FLYING: Record<string, string> = { 'tank-cannon': 'shell', 'rocket-launcher': 'rocket', 'missile-launcher': 'missile', 'grenade-launcher': 'shell', flash: 'flash', sticky: 'sticky', storm: 'ember', spit: 'spit', rock: 'rock', feather: 'feather', flask: 'flask', sumidero: 'void', gallinero: 'hen', discoteca: 'disco', 'turret-rocket': 'missile', tirachinas: 'dart', enjambre: 'dart', traca: 'firework', petardo: 'banger', wasp: 'wasp', bumeran: 'boomerang' };
+const FLYING: Record<string, string> = { 'tank-cannon': 'shell', 'rocket-launcher': 'rocket', 'missile-launcher': 'missile', 'grenade-launcher': 'shell', flash: 'flash', sticky: 'sticky', storm: 'ember', spit: 'spit', rock: 'rock', feather: 'feather', flask: 'flask', sumidero: 'void', gallinero: 'hen', discoteca: 'disco', 'turret-rocket': 'missile', tirachinas: 'dart', enjambre: 'dart', traca: 'firework', petardo: 'banger', wasp: 'wasp', bumeran: 'boomerang', alcion: 'missile', ariete: 'rocket', smoke: 'flash' };
 /** Model that flies when a launcher fires or somebody throws something. */
 export const projectileModel = (weapon: string) => FLYING[weapon] ?? 'grenade';
 

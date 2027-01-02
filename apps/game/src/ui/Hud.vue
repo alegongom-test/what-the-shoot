@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { TEAM_COLORS } from '@wts/render';
-import { modeById, powerById, throwableById, weaponById, weaponName, ZONE_TIME } from '@wts/sim';
+import { CHASE, modeById, powerById, throwableById, weaponById, weaponName, ZONE_TIME } from '@wts/sim';
 import { computed } from 'vue';
 import type { GameOptions, Hud } from '../engine/Game';
 import { device, hint } from '../engine/device';
@@ -26,6 +26,21 @@ const mine = computed(() => props.hud.teams?.mine ?? 'a');
 const other = computed(() => (mine.value === 'a' ? 'b' : 'a'));
 const keys = computed(() => ({ fire: hint('fire'), reload: hint('reload'), grenade: hint('grenade'), crouch: hint('crouch') }));
 const shopKey = computed(() => hint('shop'));
+/** Hunger games: what comes next, in a few words. */
+const arenaText = computed(() => {
+  const a = props.hud.arena;
+  if (!a) return '';
+  if (a.phase === 'ready') return `Empieza en ${a.left}`;
+  if (a.phase === 'peace') return a.offer ? `Arma del centro: ${a.offer} s` : `Tregua: ${a.left} s`;
+  return a.closing ? `La zona se cierra · ${clock(a.timer)}` : a.last ? 'Última zona' : `Zona nueva en ${clock(a.timer)}`;
+});
+/** Hunt of the humans: what's about to happen with the place to be. */
+const chaseText = computed(() => {
+  const c = props.hud.chase;
+  if (!c) return '';
+  if (c.phase === 'ready') return c.role === 'ground' ? `Escóndete: llegan en ${c.left}` : `Empieza en ${c.left}`;
+  return c.moving ? `La zona cambia en ${c.timer}` : `Zona nueva en ${clock(c.timer)}`;
+});
 const zoneText = computed(() => {
   const z = props.hud.zone;
   if (!z) return '';
@@ -55,7 +70,7 @@ const zoneText = computed(() => {
     <div v-if="hud.lock" class="lock">Objetivo fijado</div>
     <svg v-if="hud.hits" :key="hud.hits" class="hitmark" :class="{ head: hud.hitHead, kill: hud.hitKill }" viewBox="-20 -20 40 40"><path d="M-14-14-6-6M14-14 6-6M-14 14-6 6M14 14 6 6" /></svg>
     <div v-if="hud.blocks" :key="`b${hud.blocks}`" class="block">Protegido</div>
-    <div v-if="hud.shielded && !hud.over" class="shield" role="status">Protección al volver: atacar la quita</div>
+    <div v-if="hud.shielded && !hud.over" class="shield" role="status">{{ hud.arena ? 'Tregua: fuera del centro no pueden darte' : 'Protección al volver: atacar la quita' }}</div>
     <div v-for="h in hud.hurts" :key="h.id" class="hurt" :style="{ transform: `rotate(${h.angle}deg)` }"><i /></div>
 
     <div v-for="m in hud.markers" :key="m.key" class="marker" :class="m.kind" :style="{ left: `${m.x}%`, top: `${m.y}%`, color: m.color }"><i />{{ m.label }}</div>
@@ -71,13 +86,26 @@ const zoneText = computed(() => {
       <p v-else-if="hud.hunt.phase === 'reveal'">{{ hud.hunt.won === 'props' ? 'Ganan los objetos' : 'Ganan los cazadores' }}</p>
       <p v-else>{{ hud.hunt.hidden === 1 ? 'Queda 1' : `Quedan ${hud.hunt.hidden}` }} de {{ hud.hunt.total }}</p>
     </div>
-    <div v-else class="score">
+    <div v-else-if="hud.arena" class="score hunt">
+      <p class="round"><b>{{ hud.arena.alive === 1 ? 'Queda 1' : `Quedan ${hud.arena.alive}` }}</b></p>
+      <p :class="{ hot: hud.arena.closing }">{{ arenaText }}</p>
+    </div>
+    <div v-else-if="hud.chase" class="score hunt chase">
+      <p class="round"><b>{{ hud.chase.phase === 'ready' ? hud.chase.left : clock(hud.chase.left) }}</b></p>
+      <p>{{ hud.chase.alive === 1 ? 'Queda 1 a pie' : `Quedan ${hud.chase.alive} a pie` }}</p>
+      <p :class="{ hot: hud.chase.moving }">{{ chaseText }}</p>
+      <div v-for="h in hud.chase.hulls" :key="h.id" class="hull">
+        <span>{{ h.kind === 'heli' ? 'Helicóptero' : 'Todoterreno' }}</span>
+        <i><u :style="{ width: `${h.health / 4}%` }" /></i><i class="who"><u :style="{ width: `${(h.body / CHASE.health) * 100}%` }" /></i>
+      </div>
+    </div>
+    <div v-else-if="!(hud.lesson && hud.lab)" class="score">
       <template v-if="hud.teams">
         <b :style="{ background: TEAM_COLORS[mine] }">{{ hud.teams[mine] }}</b>
         <span>{{ clock(hud.time) }}</span>
         <b :style="{ background: TEAM_COLORS[other] }">{{ hud.teams[other] }}</b>
       </template>
-      <template v-else-if="mode.id === 'practice'"><b>{{ hud.score }}</b><span>bajas</span><p v-if="shopKey && !hud.shop"><kbd>{{ shopKey }}</kbd> Probar armas, recompensas y no muertos</p></template>
+      <template v-else-if="mode.id === 'practice'"><b>{{ hud.score }}</b><span>bajas</span><p v-if="shopKey && !hud.shop && !hud.lesson"><kbd>{{ shopKey }}</kbd> Probar armas, recompensas y no muertos</p></template>
       <template v-else>
         <b class="me">{{ hud.score }}</b><span>{{ clock(hud.time) }}</span><b>{{ hud.best }}</b>
       </template>
@@ -114,6 +142,8 @@ const zoneText = computed(() => {
         <p><kbd v-if="useKey && !hud.use.no && hud.use.ready">{{ useKey }}</kbd>{{ hud.use.name }} por {{ hud.use.points }}<em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
         <p v-if="hud.use.loses && !hud.use.no" class="warn">Pierdes {{ hud.use.loses }}. Cambia de arma para dejar otra</p>
       </template>
+      <p v-else-if="hud.use.kind === 'chest'"><kbd v-if="useKey && hud.use.ready">{{ useKey }}</kbd>Abrir {{ hud.use.name }}</p>
+      <p v-else-if="hud.use.kind === 'swap'"><kbd v-if="useKey && hud.use.ready">{{ useKey }}</kbd>Cambiar {{ hud.use.loses }} por {{ hud.use.name }}</p>
       <p v-else-if="hud.use.kind === 'aid'"><kbd v-if="useKey && !hud.use.no && hud.use.ready">{{ useKey }}</kbd>{{ hud.use.name }} por {{ hud.use.points }}<em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
       <p v-else-if="hud.use.kind === 'ride'">{{ hud.use.name }}: {{ hud.use.points }} s <template v-if="useKey"> · <kbd>{{ useKey }}</kbd> Volver</template></p>
       <p v-else-if="hud.use.kind === 'gate'"><kbd v-if="useKey && !hud.use.no && hud.use.ready">{{ useKey }}</kbd>Abrir {{ hud.use.name }} por {{ hud.use.points }}<em v-if="hud.use.no"> · {{ hud.use.no }}</em></p>
@@ -144,6 +174,26 @@ const zoneText = computed(() => {
       <div><i class="help" :style="{ width: `${hud.horde.helping.done}%` }" /></div>
     </div>
 
+    <div v-if="hud.arena && hud.arena.phase === 'ready' && hud.alive && !hud.calm && !hud.over" class="startin" role="status"><b>{{ hud.arena.left }}</b></div>
+    <div v-if="hud.arena?.core && !hud.over" class="outside" role="status">En el centro te pueden dar<small>Con la mitad de daño. Fuera de él nadie puede hacerte nada durante {{ hud.arena.left }} s</small></div>
+    <div v-if="hud.arena?.outside && !hud.over" class="outside" role="status">Fuera de la zona: pierdes vida<small v-if="hud.arena.far">A {{ hud.arena.far }} m de estar a salvo</small></div>
+    <svg v-if="hud.arena && hud.vitals && !hud.calm && !hud.over" class="ringmap" viewBox="-4 -4 108 108" role="img" aria-label="Mapa de la zona">
+      <circle cx="50" cy="50" r="52" class="all" />
+      <circle :cx="hud.arena.ring[0]" :cy="hud.arena.ring[1]" :r="Math.min(50, hud.arena.ring[2])" class="now" />
+      <circle v-if="hud.arena.next" :cx="hud.arena.next[0]" :cy="hud.arena.next[1]" :r="Math.max(1.5, hud.arena.next[2])" class="then" />
+      <path d="M0-6 4 5 0 2.4-4 5Z" :transform="`translate(${hud.arena.me[0]} ${hud.arena.me[1]}) rotate(${hud.arena.me[2]})`" />
+    </svg>
+    <template v-if="hud.chase && hud.vitals && !hud.calm && !hud.over">
+      <div v-if="hud.chase.warned" class="outside alarm" :class="{ near: hud.chase.warned > 1 }" role="status">{{ hud.chase.warned > 1 ? '¡Misil! Crúzate y cambia de altura' : 'Te están apuntando' }}</div>
+      <div v-else-if="hud.chase.out && hud.chase.phase === 'open'" class="outside" :class="{ soft: !hud.chase.seen }" role="status">{{ hud.chase.hurt ? 'Fuera de la zona: pierdes vida' : hud.chase.seen ? `Los cazadores te ven. Perderás vida en ${CHASE.out.hurt - hud.chase.out}` : `Fuera de la zona: te verán en ${CHASE.out.seen - hud.chase.out}` }}<small v-if="hud.chase.far">A {{ hud.chase.far }} m de estar a salvo</small></div>
+      <div v-if="hud.chase.homing && hud.chase.homing < 1" class="homing" role="status"><i :style="{ width: `${hud.chase.homing * 100}%` }" />Fijando</div>
+      <svg class="ringmap safe" viewBox="0 0 100 100" role="img" aria-label="Mapa de la zona">
+        <rect x="1" y="1" width="98" height="98" rx="10" class="all" />
+        <circle :cx="hud.chase.zone[0]" :cy="hud.chase.zone[1]" :r="hud.chase.zone[2]" class="now" />
+        <circle v-if="hud.chase.next" :cx="hud.chase.next[0]" :cy="hud.chase.next[1]" :r="hud.chase.next[2]" class="then" />
+        <path d="M0-6 4 5 0 2.4-4 5Z" :transform="`translate(${hud.chase.me[0]} ${hud.chase.me[1]}) rotate(${hud.chase.me[2]})`" />
+      </svg>
+    </template>
     <div v-if="hud.hunt && hud.alive && !hud.over && !dark" class="points"><b>{{ hud.score }}</b><span>puntos</span></div>
     <TransitionGroup v-if="hud.hunt" name="gain" tag="div" class="tolls"><em v-for="t in hud.tolls" :key="t.id">−{{ t.n }}</em></TransitionGroup>
     <div v-if="hiding && hiding.phase !== 'reveal' && !hud.over" class="guise">
@@ -173,7 +223,7 @@ const zoneText = computed(() => {
           <span>{{ def.name }}<em v-if="hud.reloading"> · recargando</em></span>
           <b>{{ hud.mag }}</b><small>/ {{ hud.reserve ?? '∞' }}</small>
         </div>
-        <span v-if="hud.grenades" class="nades" :class="hud.throwable" :aria-label="`${throwableById(hud.throwable)?.name}: ${hud.grenades}`"><i v-for="n in hud.grenades" :key="n" /></span>
+        <span v-if="hud.grenades" class="nades" :class="hud.throwable" :aria-label="`${throwableById(hud.throwable)?.name ?? 'Granada de humo'}: ${hud.grenades}`"><i v-for="n in hud.grenades" :key="n" /></span>
       </div>
       <ul v-if="hud.bank.length || hud.boosts.length || hud.ills.length" class="boosts">
         <li v-for="i in hud.ills" :key="i" class="bad">{{ i }}</li>
@@ -220,6 +270,147 @@ const zoneText = computed(() => {
 .hunt .round b {
   font-size: 22px;
   font-variant-numeric: tabular-nums;
+}
+.score .hot {
+  color: #ff9a5c;
+}
+.startin {
+  left: 50%;
+  top: 24%;
+  translate: -50% 0;
+}
+.startin b {
+  font-size: 96px;
+  line-height: 1;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.outside {
+  left: 50%;
+  top: 21%;
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  padding: 6px 16px;
+  border-radius: 8px;
+  background: rgb(150 36 20 / 0.85);
+  font-size: 18px;
+  font-weight: 700;
+}
+.outside small {
+  font-size: 14px;
+  font-weight: 500;
+}
+.ringmap {
+  position: absolute;
+  left: max(20px, env(safe-area-inset-left));
+  bottom: 84px;
+  width: clamp(84px, 11vw, 148px);
+}
+/* (Down there is the thumb.) */
+@media (pointer: coarse) {
+  .ringmap {
+    left: auto;
+    bottom: auto;
+    right: max(14px, env(safe-area-inset-right));
+    top: 64px;
+    width: 76px;
+  }
+}
+/* (Here the circle is where one has to be.) */
+.ringmap.safe .now {
+  fill: rgb(63 214 160 / 0.22);
+  stroke: #3fd6a0;
+}
+.ringmap.safe .then {
+  stroke: #ffd23e;
+}
+.hull {
+  display: grid;
+  grid-template-columns: 92px 74px 34px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  text-align: left;
+}
+.score .hull span {
+  font-size: 13px;
+}
+.hull i {
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.18);
+  overflow: hidden;
+}
+.hull u {
+  display: block;
+  height: 100%;
+  background: #ff9a5c;
+}
+.hull .who u {
+  background: #fff;
+}
+@media (max-height: 520px) {
+  .outside {
+    top: 36%;
+    padding: 4px 12px;
+    font-size: 14px;
+  }
+  .outside small {
+    font-size: 12px;
+  }
+}
+.outside.soft {
+  background: rgb(120 84 12 / 0.85);
+}
+.alarm.near {
+  animation: alarm 0.35s steps(2) infinite;
+}
+@keyframes alarm {
+  50% {
+    background: rgb(220 50 24 / 0.95);
+  }
+}
+.homing {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 52px);
+  translate: -50% 0;
+  width: 120px;
+  text-align: center;
+  font-weight: 650;
+  color: #ffd23e;
+}
+.homing i {
+  display: block;
+  height: 5px;
+  margin-bottom: 4px;
+  border-radius: 3px;
+  background: currentcolor;
+}
+@media (prefers-reduced-motion: reduce) {
+  .alarm.near {
+    animation: none;
+  }
+}
+.ringmap .all {
+  fill: rgb(18 23 28 / 0.66);
+}
+.ringmap .now {
+  fill: rgb(255 255 255 / 0.1);
+  stroke: #ff7a4d;
+  stroke-width: 2;
+}
+.ringmap .then {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6;
+  stroke-dasharray: 4 3;
+}
+.ringmap path {
+  fill: var(--accent);
+  stroke: #17120a;
+  stroke-width: 0.8;
 }
 .tolls {
   left: calc(50% + 34px);
@@ -881,6 +1072,9 @@ kbd {
   border-radius: 5px;
   background: #b9d08a;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+}
+.nades.smoke i {
+  background: #cfd3d0;
 }
 .nades.flash i {
   background: #dfe9ef;

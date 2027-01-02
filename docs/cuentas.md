@@ -4,6 +4,7 @@
 
 - Crear cuenta, entrar, cambiar la contraseña, recuperarla y entrar con Google.
 - Sin iniciar sesión solo se juega contra bots. El botón se puede quitar al compilar.
+- Cada cuenta nueva empieza por el [tutorial](tutorial.md) y recuerda qué lecciones ha hecho. A las cuentas de antes no se les abre solo.
 - Tres huecos de personaje por cuenta. Guardar encima de otro pide un segundo clic.
 - Estadísticas, clasificaciones y partidas, siempre separadas en **en línea** y **contra bots**.
 - De cada jugador se guardan las últimas 100 partidas, las 10 mejores y 5 elegidas a mano.

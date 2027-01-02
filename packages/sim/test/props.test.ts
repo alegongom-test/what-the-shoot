@@ -369,7 +369,7 @@ describe('cuerpo', () => {
       if (!fits || moved < 0.5) stuck.push(`${kind}: ${fits ? 'atascado' : 'no cabe'}`);
     }
     expect(stuck).toEqual([]);
-  });
+  }, 90_000);
 
   it('lo pequeño cabe bajo una mesa, y una persona o un armario no', () => {
     const { m, a, run, thing } = game('office');

@@ -100,23 +100,21 @@ describe('el dron', () => {
     g.m.damage(null, g.me, 1000, 'spit', false, g.me, { x: 0, y: 1, z: 0 });
     expect([g.me.ride, g.me.health, g.me.alive, g.me.down]).toEqual([null, 100, true, 0]);
   });
-  it('no se sale de ningún mapa ni se mete en las paredes', () => {
-    for (const { id } of BUILTIN_MAPS) {
-      const g = game(id);
-      g.m.brain!.aid('drone', { x: g.me.x, y: g.me.y, z: g.me.z });
-      g.m.buy(g.me, 'x:aid');
-      const { bounds } = g.m.world;
-      let t = 0;
-      g.run(25, {}, () => {
-        t += TICK;
-        const turn = Math.floor(t / 1.7);
-        g.me.input = { ...idleInput(), yaw: turn * 2.1, forward: 1, jump: turn % 3 !== 2, crouch: turn % 3 === 2 };
-        expect(g.me.x > bounds.minX && g.me.x < bounds.maxX && g.me.z > bounds.minZ && g.me.z < bounds.maxZ, id).toBe(true);
-        const q = g.m.world.resolve(g.me.x, g.me.z, g.me.y + 0.05, g.me.y + 0.4, 0.15);
-        expect(Math.hypot(q.x - g.me.x, q.z - g.me.z), id).toBeLessThan(0.1);
-      });
-    }
-  }, 60000);
+  it.each(BUILTIN_MAPS.map((m) => m.id))('no se sale de %s ni se mete en las paredes', (id) => {
+    const g = game(id);
+    g.m.brain!.aid('drone', { x: g.me.x, y: g.me.y, z: g.me.z });
+    g.m.buy(g.me, 'x:aid');
+    const { bounds } = g.m.world;
+    let t = 0;
+    g.run(25, {}, () => {
+      t += TICK;
+      const turn = Math.floor(t / 1.7);
+      g.me.input = { ...idleInput(), yaw: turn * 2.1, forward: 1, jump: turn % 3 !== 2, crouch: turn % 3 === 2 };
+      expect(g.me.x > bounds.minX && g.me.x < bounds.maxX && g.me.z > bounds.minZ && g.me.z < bounds.maxZ, id).toBe(true);
+      const q = g.m.world.resolve(g.me.x, g.me.z, g.me.y + 0.05, g.me.y + 0.4, 0.15);
+      expect(Math.hypot(q.x - g.me.x, q.z - g.me.z), id).toBeLessThan(0.1);
+    });
+  });
 });
 
 describe('el tanque', () => {

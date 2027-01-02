@@ -25,6 +25,8 @@ npm run dev
 
 ## Cuentas
 
+Las cuentas nuevas empiezan con un tutorial de doce lecciones con misiones, que se puede saltar y repetir desde el menú. Cómo es y cómo ampliarlo: [docs/tutorial.md](docs/tutorial.md).
+
 Para jugar con otras personas hay que iniciar sesión; sin cuenta se juega contra bots. Cada cuenta guarda tres personajes, estadísticas, partidas y medallas. Cómo funciona y cómo se publica: [docs/cuentas.md](docs/cuentas.md).
 
 ## Jugar en línea
@@ -79,6 +81,14 @@ El modo **No muertos** es para entre 1 y 10 personas, en línea o sin conexión,
 
 Precios, números y reglas completas: [docs/no-muertos.md](docs/no-muertos.md).
 
+## Juegos del hambre
+
+Hasta 16 jugadores en **La Arena**, un mapa de 120 × 120 m. Se empieza en corro, con una pistola y una sola vida. En el centro espera un arma igual para todos durante los 10 primeros segundos; el resto está en cofres escondidos que cambian de sitio en cada partida. Hay 20 segundos de tregua: solo hay peligro dentro del centro, y con la mitad de daño. A los tres minutos empieza a cerrarse un anillo, y fuera de él se pierde vida. Gana el último en pie. Reglas, números y el plan para jugar por parejas: [docs/juegos-del-hambre.md](docs/juegos-del-hambre.md).
+
+## Caza del humano
+
+Hasta 12 jugadores en dos mapas abiertos de 100 × 100 m, **El Valle** y **La Cantera**. Un cazador en helicóptero y otro en todoterreno, los dos con un fusil de una bala, contra diez a pie con misiles, pistola y una granada de humo. La zona segura cambia de sitio cada minuto y medio. Nadie vuelve: ganan los de a pie si caen los dos cazadores o si alguien aguanta diez minutos. Reglas y números: [docs/caza-del-humano.md](docs/caza-del-humano.md).
+
 ## Jugar sin conexión
 
 La versión construida se guarda sola en el navegador la primera vez que se abre. Después, el juego contra bots y el editor funcionan sin conexión y sin servidor, y se puede instalar como aplicación. Ajustes dice si ya está guardada.
@@ -98,7 +108,7 @@ Todos se pueden cambiar en Ajustes: las teclas y botones del ratón en ordenador
 | Escalera de mano: subir, bajar, soltarse | Andar hacia ella, hacia atrás, saltar | Igual, con el joystick |
 | Recargar, granada, cuchillo | R, G, V | Botones |
 | Activar una recompensa | F | Botón |
-| Llamar al ascensor o elegir planta, comprar del baúl, quitar una torreta o barricada, reparar (mantener) | E | Botón, al acercarse |
+| Llamar al ascensor o elegir planta, abrir un cofre, cambiar de arma por la del suelo, comprar del baúl, quitar una torreta o barricada, reparar (mantener) | E | Botón, al acercarse |
 | Tienda, contra los no muertos | B | Botón |
 | Cambiar de arma | 1, 2, 3, Q o rueda | Botón |
 | Mensajes rápidos | T y un número | Botón |
@@ -163,6 +173,7 @@ packages/render          Gráficos: personajes, armas, mapa, luces, efectos
 - **Accesorio o recompensa**: `packages/sim/src/mods.ts` y `streaks.ts`.
 - **Mapa nuevo**: una función con el plano y una línea en `packages/maps/src/builtin.ts`. Guía completa: [docs/mapas.md](docs/mapas.md).
 - **Modo nuevo**: una entrada en `packages/sim/src/modes.ts`.
+- **Modo o acción nueva**: además, su misión en el tutorial, en `apps/game/src/course/chapters.ts`. Una prueba avisa si falta. Guía: [docs/tutorial.md](docs/tutorial.md).
 - **No muerto nuevo**: datos en `packages/sim/src/foes.ts`, comportamiento en `horde.ts` y aspecto en `packages/render/src/undead.ts`.
 - **Objeto nuevo**: ficha en `packages/core/src/objects.ts` y modelo en `packages/three-builder/src/objects.ts`. Después, `npm run gen:hitboxes` para que las balas choquen con su forma.
 - **Pieza o estampado del personaje**: `packages/render/src/skin.ts`, `body.ts` y `patterns.ts`.

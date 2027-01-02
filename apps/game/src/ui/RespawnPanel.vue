@@ -7,14 +7,17 @@ import { settings } from '../settings';
 import Arsenal from './Arsenal.vue';
 
 /** While waiting to come back: the weapons for the next life and the button to return. */
-const props = defineProps<{ game: Game; free: boolean }>();
+const props = defineProps<{ game: Game; free: boolean; /** Against bots: another one can start right now. */ solo?: boolean }>();
+defineEmits<{ again: [] }>();
 const hud = computed(() => props.game.hud);
 const horde = computed(() => !!hud.value.horde);
 const hunt = computed(() => hud.value.hunt);
 /** In the menus, the pad always accepts with the same button. */
 const jump = computed(() => (device.pad ? '' : hint('jump')));
-/** Out for good: whoever seeks and runs out of health. */
-const lost = computed(() => !!hunt.value?.hunter);
+const arena = computed(() => hud.value.arena);
+/** Out for good: whoever seeks and runs out of health and, in the hunger games, everybody. */
+const chase = computed(() => hud.value.chase);
+const lost = computed(() => !!hunt.value?.hunter || !!arena.value || !!chase.value);
 /** Out, until the next round or for good, looking at somebody. */
 const watch = computed(() => (horde.value || lost.value ? hud.value.watch : null));
 const touching = computed(() => props.game.touch && !device.pad);
@@ -61,16 +64,25 @@ onBeforeUnmount(() => {
     <h2 v-else-if="horde">Nadie ha llegado a tiempo</h2>
     <h2 v-else-if="hunt">{{ lost ? 'Te has quedado sin vida' : `Te ha encontrado ${hud.killedBy || 'alguien'}` }}</h2>
     <h2 v-else>{{ hud.killedBy ? `Te ha eliminado ${hud.killedBy}` : hud.how === 'reborn' ? 'Empiezas de nuevo' : 'Has caído' }}</h2>
+    <p v-if="arena?.place" class="place"><b>{{ arena.place }}.º</b> de {{ arena.total }}</p>
     <div v-if="free" class="panel">
       <Arsenal compact :teams="game.match.mode.teams" :hunt="!!game.match.mode.hide" :locked="game.match.locked" :counts="game.match.rewards" />
     </div>
     <p v-if="horde">Vuelves en la ronda siguiente{{ watch ? '' : ', con las armas que has comprado' }}.</p>
+    <template v-else-if="arena">
+      <p>{{ arena.place ? `Quedan ${arena.alive}.` : 'La partida ya había empezado: juegas en la siguiente.' }}{{ solo && !touching ? ' Puedes mirar cómo acaba o empezar otra desde la pausa.' : '' }}</p>
+      <button v-if="solo && touching" class="primary" @click="$emit('again')">Otra partida</button>
+    </template>
+    <template v-else-if="chase">
+      <p>{{ chase.role === 'ground' ? (chase.alive === 1 ? 'Queda uno de los tuyos.' : `Quedan ${chase.alive} de los tuyos.`) : 'Tu compañero sigue solo.' }}{{ solo && !touching ? ' Puedes mirar cómo acaba o empezar otra desde la pausa.' : '' }}</p>
+      <button v-if="solo && touching" class="primary" @click="$emit('again')">Otra partida</button>
+    </template>
     <p v-else-if="lost">Eliminado: no vuelves en esta partida. Si caen todos los cazadores, ganan los objetos.</p>
     <p v-else-if="hunt">Vuelves como cazador en {{ hud.respawnIn }} s</p>
     <button v-else class="primary back" :disabled="hud.backIn > 0" @click="game.comeBack()">
       {{ hud.backIn > 0 ? `Volver al campo de batalla en ${hud.backIn}` : 'Volver al campo de batalla' }}
     </button>
-    <p v-if="!horde && !hunt">Vuelves sin pulsar nada en {{ hud.respawnIn }} s<template v-if="jump"> · también con <b>{{ jump }}</b></template></p>
+    <p v-if="!horde && !lost && !hunt">Vuelves sin pulsar nada en {{ hud.respawnIn }} s<template v-if="jump"> · también con <b>{{ jump }}</b></template></p>
     <p v-if="settings.chat && hint('chat') && !touching" class="talk"><b>{{ hint('chat') }}</b> mensajes</p>
     <div v-if="game.touch" class="side">
       <button v-if="settings.chat" class="ghost" @click="game.toggleTalk()">Mensajes</button>
@@ -103,6 +115,10 @@ onBeforeUnmount(() => {
 }
 .watching h2 {
   font-size: 18px;
+}
+.place b {
+  font-size: 30px;
+  color: var(--accent);
 }
 .who {
   display: flex;

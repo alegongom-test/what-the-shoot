@@ -22,6 +22,8 @@ Todos salen en el editor y se escriben en `themed.ts` o en `places.ts` (trenes, 
 | Parque | Tobogán, torre de juegos, balancín, columpios, caballito, tiovivo, estructura para trepar, arenero, fuente para beber, papelera, mesas de merendero y de ping-pong, parterre, arbusto recortado, pérgola, templete, estatua y puerta | Por el tobogán se sube y se baja. Bajo los columpios, la pérgola y el templete se pasa. El parterre no frena |
 | Pueblo | Pozo, leña, carro de paja, yunque, fragua y tejado a dos aguas | El pozo, el yunque, la fragua y el tejado no se rompen |
 | Hangar | Avión por piezas, escalerilla, tractor, camión cisterna, carro de herramientas y motor en su soporte | En el avión se entra y por las alas se anda. El carro de herramientas se empuja |
+| Arena | Monumento, losa redonda y camino de tierra | El monumento cubre y no se rompe. Los otros dos son suelo |
+| Valle y cantera | Maíz, tractor, coche desguazado, chatarra, neumáticos apilados, excavadora, refugio de roca, techo de gasolinera y surtidor | El maíz se atraviesa y tapa la vista. El refugio y el techo tapan desde el aire |
 | Para el modo Objetos | Libro gordo, globo terráqueo, enano de jardín, cactus, tetera, robot, trofeo, farol, casco, calabaza, sandía, pato de goma y máquina de escribir | De 13 a 50 cm de alto: se ven, pero cuesta encontrarlos |
 
 El móvil y los espejos ya estaban en el catálogo.

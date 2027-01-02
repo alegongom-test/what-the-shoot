@@ -233,11 +233,11 @@ const BODY_FINISH: Record<string, Finish> = {
   ...Object.fromEntries(['motorbike', 'moped', 'hand-truck', 'wheelbarrow', 'ticket-machine', 'arcade', 'photocopier', 'water-cooler', 'torpedo', 'oxygen-tanks', 'typewriter', 'toy-robot'].map((id) => [id, 'appliance'])),
   ...Object.fromEntries(['teapot'].map((id) => [id, 'ceramic'])),
   // Of a railway, a park, a village and a hangar (places.ts).
-  ...Object.fromEntries(['rails', 'well', 'bandstand', 'pergola', 'sandpit', 'gable-roof'].map((id) => [id, 'stone'])),
-  ...Object.fromEntries(['topiary', 'flower-bed'].map((id) => [id, 'leaf'])),
-  ...Object.fromEntries(['park-gate', 'rail-signal', 'anvil', 'spare-engine', 'flat-wagon'].map((id) => [id, 'metal'])),
+  ...Object.fromEntries(['rails', 'well', 'bandstand', 'pergola', 'sandpit', 'gable-roof', 'arena-floor', 'dirt-track', 'rock-shelter'].map((id) => [id, 'stone'])),
+  ...Object.fromEntries(['topiary', 'flower-bed', 'corn'].map((id) => [id, 'leaf'])),
+  ...Object.fromEntries(['park-gate', 'rail-signal', 'anvil', 'spare-engine', 'flat-wagon', 'arena-monument', 'car-wreck', 'scrap-heap', 'tyre-stack'].map((id) => [id, 'metal'])),
   ...Object.fromEntries(['slide', 'seesaw', 'spring-horse', 'play-tower'].map((id) => [id, 'plastic'])),
-  ...Object.fromEntries(['boxcar', 'tank-wagon', 'locomotive', 'buffer-stop', 'statue', 'swings', 'climbing-frame', 'merry-go-round', 'drinking-fountain', 'litter-bin', 'ping-pong', 'plane-cabin', 'plane-nose', 'plane-tail', 'plane-wing', 'plane-engine', 'airstair', 'tow-tug', 'fuel-truck', 'tool-cart'].map((id) => [id, 'appliance'])),
+  ...Object.fromEntries(['boxcar', 'tank-wagon', 'locomotive', 'buffer-stop', 'statue', 'swings', 'climbing-frame', 'merry-go-round', 'drinking-fountain', 'litter-bin', 'ping-pong', 'plane-cabin', 'plane-nose', 'plane-tail', 'plane-wing', 'plane-engine', 'airstair', 'tow-tug', 'fuel-truck', 'tool-cart', 'tractor', 'excavator', 'gas-canopy', 'gas-pump'].map((id) => [id, 'appliance'])),
 };
 
 /** Warm, mid-saturated browns read as wood. */

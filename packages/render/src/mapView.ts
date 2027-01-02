@@ -1,4 +1,4 @@
-import { catalogById, listLevels, pointInRing, signedArea, subtractShape, type MultiPolygon, type PlanContent, type Ring } from '@wts/core';
+import { catalogById, groundOf, listLevels, type Ground, pointInRing, signedArea, subtractShape, type MultiPolygon, type PlanContent, type Ring } from '@wts/core';
 import { liftRing, type GameMap } from '@wts/maps';
 import { buildBorder, canHide, Lift, type Roller, type Thing, type World } from '@wts/sim';
 import { buildingItems, LevelStack, setBreakable, setHighDetail } from '@wts/three-builder';
@@ -8,6 +8,7 @@ import {
   BufferGeometry,
   type Box3,
   Color,
+  CylinderGeometry,
   DoubleSide,
   Group,
   Matrix4,
@@ -135,6 +136,44 @@ class Materials {
   }
 }
 
+/**
+ * What's painted on the ground: lanes and the rosette of the arena, which cross and pile up. They don't count for
+ * depth and are drawn after the rest, in the order of the plan: the last one is on top, without any flicker.
+ */
+const PAINTED = new Set(['dirt-track', 'arena-floor']);
+
+/** Something flat, in small triangles that follow the ground. Already where it goes. `base`: height it was put at. */
+function draped(geo: BufferGeometry, matrix: Matrix4, ground: Ground, base: number): BufferGeometry {
+  const names = ['position', 'normal', 'uv', 'color'].filter((n) => geo.getAttribute(n));
+  const of = (i: number) => names.map((name) => {
+    const a = geo.getAttribute(name)!;
+    const v = Array.from({ length: a.itemSize }, (_, k) => a.getComponent(i, k));
+    return name === 'position' ? new Vector3(...(v as [number, number, number])).applyMatrix4(matrix).toArray() : name === 'normal' ? new Vector3(...(v as [number, number, number])).transformDirection(matrix).toArray() : v;
+  });
+  type Corner = number[][];
+  const out: number[][] = names.map(() => []);
+  const gap = (a: Corner, b: Corner) => Math.hypot(a[0]![0]! - b[0]![0]!, a[0]![2]! - b[0]![2]!);
+  const half = (a: Corner, b: Corner): Corner => a.map((v, k) => v.map((x, i) => (x + b[k]![i]!) / 2));
+  const cut = (a: Corner, b: Corner, c: Corner) => {
+    const [ab, bc, ca] = [gap(a, b), gap(b, c), gap(c, a)];
+    const most = Math.max(ab, bc, ca);
+    if (most > 0.6) {
+      // (Always across the longest side, so that neighbours agree.)
+      if (most === ab) { const m = half(a, b); cut(a, m, c); cut(m, b, c); }
+      else if (most === bc) { const m = half(b, c); cut(a, b, m); cut(a, m, c); }
+      else { const m = half(c, a); cut(a, b, m); cut(m, b, c); }
+      return;
+    }
+    for (const v of [a, b, c]) v.forEach((x, k) => out[k]!.push(...(k ? x : [x[0]!, x[1]! - base + ground.at(x[0]!, -x[2]!), x[2]!])));
+  };
+  const n = geo.index?.count ?? geo.getAttribute('position')!.count;
+  const at = (i: number) => of(geo.index ? geo.index.getX(i) : i);
+  for (let i = 0; i + 2 < n; i += 3) cut(at(i), at(i + 1), at(i + 2));
+  const g = new BufferGeometry();
+  names.forEach((name, k) => g.setAttribute(name, new BufferAttribute(new Float32Array(out[k]!), geo.getAttribute(name)!.itemSize)));
+  return g;
+}
+
 /** The triangles of one material group, on their own. */
 function subGeometry(g: BufferGeometry, start: number, count: number): BufferGeometry {
   const out = new BufferGeometry();
@@ -164,6 +203,9 @@ export class MapView {
   readonly stats = { meshes: 0, sourceMeshes: 0, triangles: 0 };
   private materials: Materials;
   private geometries: BufferGeometry[] = [];
+  private flats: Material[] = [];
+  /** Where the lamps that hang are, as `x,z`. */
+  private ceilingLamps = new Set<string>();
   /** Pieces of each object that can be copied, and the copies made: one of each, however many wear it. */
   private pieces = new Map<string, Map<string, { material: Material; cast: boolean; list: Chunk[] }>>();
   private copies = new Map<string, Group>();
@@ -188,9 +230,11 @@ export class MapView {
     setBreakable(0);
     setHighDetail(false);
     stack.root.updateMatrixWorld(true);
+    for (const l of [map.plan, ...map.plan.levels]) for (const x of l.lights) if (x.kind === 'ceiling') this.ceilingLamps.add(`${x.position[0].toFixed(2)},${(-x.position[1]).toFixed(2)}`);
     this.batch(stack.root, map.plan);
     stack.dispose();
     if (this.holes) this.root.add(this.holes.rims);
+    this.hang();
     const floors = listLevels(map.plan).map((l) => l.elevation);
     this.lifts = map.lifts.map((l) => new LiftView(new Lift(l, floors)));
     for (const l of this.lifts) this.root.add(l.root);
@@ -211,6 +255,9 @@ export class MapView {
     const loose = new Map<string, { origin: Vector3; chunks: Map<string, { material: Material; list: Chunk[] }> }>();
     const furniture = new Map([plan, ...plan.levels].flatMap((l) => l.furniture.map((f) => [f.id, f] as const)));
     const nested = nestedRooms(plan);
+    const ground = groundOf(plan);
+    /** One for each colour and finish: in the order they come, and never split by areas. */
+    const painted: { material: Material; chunks: Tagged[] }[] = [];
     const centre = new Vector3();
     const visit = (o: Object3D, item: string | null) => {
       const u = o.userData as { doorLeaf?: boolean; pick?: boolean; glass?: boolean; kind?: string; id?: string; frail?: boolean };
@@ -266,6 +313,11 @@ export class MapView {
               const c = chunks.get(key);
               if (c) c.list.push(chunk);
               else chunks.set(key, { material, list: [chunk], cast: o.castShadow });
+            } else if (f && PAINTED.has(f.catalogId)) {
+              if (ground) Object.assign(chunk, { geo: draped(part, matrix, ground, ground.at(f.position[0], f.position[1])), matrix: undefined });
+              const last = painted[painted.length - 1];
+              if (last?.material === material) last.chunks.push(chunk);
+              else painted.push({ material, chunks: [chunk] });
             } else {
               if (!part.boundingBox) part.computeBoundingBox();
               part.boundingBox!.getCenter(centre).applyMatrix4(matrix);
@@ -303,6 +355,16 @@ export class MapView {
       this.root.add(caster);
       for (const { stretch, at } of waiting) stretch.shadow = { geo: caster.geometry, v0: at };
     }
+    painted.forEach(({ material, chunks }, i) => {
+      const flat = material.clone();
+      Object.assign(flat, { depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+      this.flats.push(flat);
+      const m = this.mesh(chunks, flat);
+      this.breakable(m, chunks);
+      m.receiveShadow = true;
+      m.renderOrder = 0.1 + i * 1e-4;
+      this.root.add(m);
+    });
     for (const { roller, chunks } of wheeled.values()) {
       const { home } = roller;
       const object = new Group();
@@ -453,6 +515,23 @@ export class MapView {
     return m;
   }
 
+  /** A lamp with its ceiling far above (a void, two floors high) hangs from a cable. */
+  private hang() {
+    const { world } = this;
+    if (!world) return;
+    const chunks: Chunk[] = [];
+    for (const { at } of this.lamps) {
+      const top = world.ceilingHeight(at.x, at.z, at.y - 0.4);
+      const length = top - at.y;
+      if (!(length > 0.4) || length > 12 || !this.ceilingLamps.has(`${at.x.toFixed(2)},${at.z.toFixed(2)}`)) continue;
+      chunks.push({ geo: new CylinderGeometry(0.018, 0.018, length, 6), matrix: new Matrix4().makeTranslation(at.x, at.y + length / 2, at.z), color: new Color('#25282b') }, { geo: new CylinderGeometry(0.05, 0.24, 0.2, 14), matrix: new Matrix4().makeTranslation(at.x, at.y + 0.19, at.z), color: new Color('#3a4045') });
+    }
+    if (!chunks.length) return;
+    const { material } = this.materials.get(new MeshStandardMaterial({ roughness: 0.6 }));
+    this.root.add(this.mesh(chunks, material));
+    chunks.forEach((c) => c.geo.dispose());
+  }
+
   // ---------- what breaks ----------
   private holes: Holes | null = null;
   private wreckage: Wreckage | null = null;
@@ -554,7 +633,7 @@ export class MapView {
     this.holes?.dispose();
     this.lifts.forEach((l) => l.dispose());
     this.geometries.forEach((g) => g.dispose());
-    this.materials.all.forEach((m) => m.dispose());
+    [...this.materials.all, ...this.flats].forEach((m) => m.dispose());
     const g = this.ground?.material as MeshLambertMaterial | undefined;
     g?.map?.dispose();
     g?.dispose();

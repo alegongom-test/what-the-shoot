@@ -7,9 +7,10 @@ import { sharedMaterial } from './materials';
 import { TEAM_COLORS } from './skin';
 import { buildWeapon } from './weapons';
 
+export const pickupColor = (kind: PickupState['kind']) => COLORS[kind];
 const COLORS = { weapon: '#ffb02e', health: '#3ddc84', armor: '#4aa8ff', ammo: '#e8d9a0' } as const;
 
-function model(kind: PickupState['kind'], weapon?: string): Group {
+export function pickupModel(kind: PickupState['kind'], weapon?: string): Group {
   const g = new Group();
   if (kind === 'weapon') {
     const w = buildWeapon(weapon ?? 'rifle');
@@ -40,7 +41,7 @@ export class Pickups {
     const halo = new RingGeometry(0.26, 0.34, 28).rotateX(-Math.PI / 2);
     this.items = list.map((state) => {
       const all = new Group();
-      const spin = model(state.kind, state.weapon);
+      const spin = pickupModel(state.kind, state.weapon);
       const ring = new Mesh(halo, new MeshBasicMaterial({ color: COLORS[state.kind], transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
       ring.position.y = 0.015;
       ring.renderOrder = 1;

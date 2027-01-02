@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BOOSTS, BUILDS, carryOf, crazyForSale, DEARER, EXTRAS, FOES, GIFTS, MOD_SLOTS, modById, modsForSale, noSale, POWERS, priceOf, STREAK_LEVELS, STREAKS, weaponById, weaponsForSale, type WeaponClass } from '@wts/sim';
+import { BOOSTS, BOX, BUILDS, carryOf, crazyForSale, DEARER, EXTRAS, FOES, GIFTS, MOD_SLOTS, modById, modsForSale, noSale, POWERS, priceOf, STREAK_LEVELS, STREAKS, weaponById, weaponsForSale, type WeaponClass } from '@wts/sim';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { actionOf } from '../engine/bindings';
 import { device, hint } from '../engine/device';
@@ -10,10 +10,10 @@ import { weaponThumbs } from './thumbs';
 /** Against the undead: what points buy. In practice, everything there is, for free. The match goes on meanwhile. */
 const props = defineProps<{ game: Game }>();
 const hud = computed(() => props.game.hud);
-const TABS = [['basic', 'Lo básico'], ['foes', 'No muertos'], ['weapons', 'Armas'], ['crazy', 'Armas locas'], ['mods', 'Accesorios'], ['streaks', 'Recompensas'], ['powers', 'Mejoras'], ['builds', 'Defensas'], ['depot', 'Refuerzos']] as const;
+const TABS = [['basic', 'Lo básico'], ['foes', 'No muertos'], ['weapons', 'Armas'], ['crazy', 'Armas locas'], ['mods', 'Accesorios'], ['streaks', 'Recompensas'], ['powers', 'Mejoras'], ['builds', 'Defensas'], ['depot', 'Refuerzos'], ['box', 'Caja']] as const;
 const lab = !!props.game.match.mode.lab;
 const { depot, gates } = props.game.match;
-const tabs = TABS.filter(([id]) => (id === 'depot' ? !!depot : lab ? id !== 'basic' : id !== 'foes' && id !== 'streaks'));
+const tabs = TABS.filter(([id]) => (id === 'depot' ? !!depot : lab ? id !== 'basic' && id !== 'box' : id !== 'foes' && id !== 'streaks'));
 const tab = ref<(typeof TABS)[number][0]>(lab ? 'crazy' : hud.value.atDepot ? 'depot' : 'basic');
 const thumbs = shallowRef<Record<string, string>>({});
 const FAMILIES: [string, WeaponClass[]][] = [['Pistolas', ['pistol']], ['Subfusiles', ['smg']], ['Escopetas', ['shotgun']], ['Fusiles', ['rifle']], ['Precisión', ['sniper']], ['Pesadas', ['lmg', 'launcher']]];
@@ -47,6 +47,16 @@ const slots = computed(() => {
   return MOD_SLOTS.map((s) => ({ name: s.name, list: list.filter((m) => m.slot === s.id).map((m) => item(`m:${m.id}`, m.name, `${m.pro}. ${m.con}.`)) })).filter((s) => s.list.length);
 });
 const points = computed(() => hud.value.horde?.points ?? 0);
+/** The box people share: round amounts, and everything. */
+const SUMS = [100, 250, 500, 1000, 2500];
+const box = computed(() => (beat.value, props.game.match.horde?.box ?? 0));
+const sums = (all: number) => [...SUMS.filter((n) => n < all), ...(all > 0 ? [all] : [])];
+const puts = computed(() => sums(Math.floor(points.value)).filter((n) => n >= BOX.least));
+const takes = computed(() => sums(box.value));
+function move(n: number) {
+  props.game.buy(`c:${n > 0 ? '+' : ''}${n}`);
+  beat.value++;
+}
 
 /** With no room for another weapon: the one that's being bought, until it's known which one goes. */
 const taking = ref<(Item & { weapon: string }) | null>(null);
@@ -156,6 +166,24 @@ onBeforeUnmount(() => {
             <b>{{ i.name }}</b><small>{{ i.about }}</small><em :class="{ short: !i.no && i.price > points }">{{ i.no ?? i.price }}</em>
           </button>
         </div>
+      </template>
+      <template v-else-if="tab === 'box'">
+        <p class="dim">Para pasaros puntos entre jugadores; los bots no la usan. De lo que dejas se queda la mitad, y cualquiera puede sacarlo.</p>
+        <p class="held">En la caja hay <b>{{ box }}</b> puntos</p>
+        <section>
+          <h3>Dejar puntos</h3>
+          <p v-if="!puts.length" class="dim">Necesitas al menos {{ BOX.least }}.</p>
+          <div class="cards sums">
+            <button v-for="(n, i) in puts" :key="i" @click="move(n)"><b>{{ i === puts.length - 1 ? `Todo: ${n}` : n }}</b><small>Entran {{ Math.floor(n * BOX.keeps) }}</small></button>
+          </div>
+        </section>
+        <section>
+          <h3>Sacar puntos</h3>
+          <p v-if="!takes.length" class="dim">Está vacía.</p>
+          <div class="cards sums">
+            <button v-for="(n, i) in takes" :key="i" @click="move(-n)"><b>{{ i === takes.length - 1 ? `Todo: ${n}` : n }}</b></button>
+          </div>
+        </section>
       </template>
       <template v-else-if="tab === 'powers' || tab === 'builds'">
         <p class="dim">{{ tab === 'powers' ? `Son para toda la partida, aunque caigas.${lab ? '' : ` Cada una que compras sube ${DEARER} puntos las siguientes.`}` : `Se levantan delante de ti. Caben ${rules.walls} barricadas y ${rules.turrets} torretas en total, y se gastan al usarse. ${lab ? '' : 'Si las quitas, recuperas la mitad de lo que les quede.'}` }}</p>
@@ -317,5 +345,12 @@ button:disabled {
     padding: 5px 10px;
     font-size: 13px;
   }
+}
+.cards.sums {
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+}
+.held b {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 </style>

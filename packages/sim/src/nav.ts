@@ -48,6 +48,8 @@ export class Nav {
   readonly main: number;
   /** Those one can get to right now: all of the playable ones, but for closed zones. */
   mainNodes: number[] = [];
+  /** All of the playable ones. */
+  private readonly whole: number[];
   /** Nodes in closed zones, and under closed doors (see gates.ts). Null: everything is open. */
   shut: Uint8Array | null = null;
   /** Jumps over a closed door, as `from-to`. */
@@ -163,6 +165,14 @@ export class Nav {
     for (const [a, list] of this.hops) for (const b of list) root[top(this.comp[a]!)] = top(this.comp[b]!);
     this.far = Int32Array.from(this.comp, (k) => top(k));
     for (const b of curtains) delete b.gone;
+    this.whole = this.mainNodes;
+  }
+
+  /** The same net for a new copy of the same map. Working it out takes a while, and a match only changes which doors are open. */
+  over(world: World): Nav {
+    world.rails.forEach(({ box }, i) => (box.vault = this.world.rails[i]!.box.vault));
+    world.guard(false);
+    return Object.assign(Object.create(Nav.prototype) as Nav, this, { world, shut: null, cut: null, closedAt: null, mainNodes: this.whole, g: null });
   }
 
   private ladder(l: Ladder) {
@@ -510,9 +520,11 @@ export class Nav {
     const { g, from, stamp, closed } = this;
     const run = ++this.run;
     const goal = this.nodes[t]!;
+    // Across a big map, a good way found soon is worth more than the best one.
+    const haste = Math.hypot(a.x - b.x, a.z - b.z) > 25 ? 1.35 : 1;
     const h = (i: number) => {
       const p = this.nodes[i]!;
-      return Math.hypot(p.x - goal.x, p.z - goal.z, p.y - goal.y);
+      return Math.hypot(p.x - goal.x, p.z - goal.z, p.y - goal.y) * haste;
     };
     const heap = new Heap();
     g[s] = 0;

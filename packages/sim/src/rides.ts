@@ -5,8 +5,8 @@ import { weaponById } from './weapons';
 import type { Vec3 } from './world';
 
 /** What comes in the box of reinforcements: something to drive for a while, or two people to help. */
-export type RideKind = 'drone' | 'tank';
-export type Gift = RideKind | 'squad';
+export type RideKind = 'drone' | 'tank' | 'heli' | 'jeep';
+export type Gift = 'drone' | 'tank' | 'squad';
 export interface Aid extends Vec3 {
   gift: Gift;
 }
@@ -25,12 +25,17 @@ export const leastGift = (locked?: ReadonlySet<string>) => Math.min(...GIFTS.fil
 export const RIDES = {
   drone: { time: 40, health: 150, speed: 8, climb: 4, roof: 5, size: 0.28, weapons: ['drone-gun'] },
   tank: { time: 45, health: 600, speed: 5.6, climb: 0, roof: 0, size: 0.62, weapons: ['tank-cannon', 'tank-gun'] },
+  /** (Those of the hunt of the humans: one isn't inside but on them, and doesn't get off. See chase.ts.) */
+  heli: { time: 0, health: 400, speed: 11, climb: 5, roof: 0, size: 1, weapons: ['montero'] },
+  jeep: { time: 0, health: 400, speed: 10.5, climb: 0, roof: 0, size: 1, weapons: ['montero'] },
 } as const;
 export const RIDE_KINDS = Object.keys(RIDES) as RideKind[];
 export interface Ride {
   kind: RideKind;
   health: number;
   left: number;
+  /** Where it's heading, when that isn't where one looks. */
+  yaw: number;
   /** Where one was, and what one was carrying. */
   home: Vec3 & { yaw: number };
   kept: { weapons: Carried[]; current: number };
@@ -40,7 +45,7 @@ export interface Ride {
 export function mount(m: Match, p: Player, kind: RideKind, box: Vec3) {
   if (p.ride) return;
   const r = RIDES[kind];
-  p.ride = { kind, health: r.health, left: r.time, home: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, kept: { weapons: p.weapons, current: p.current } };
+  p.ride = { kind, health: r.health, left: r.time, yaw: p.yaw, home: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, kept: { weapons: p.weapons, current: p.current } };
   Object.assign(p, { size: r.size, crouch: 0, vx: 0, vy: 0, vz: 0, current: 0, burn: 0, poison: 0, slow: 0, blind: 0, ads: 0, reloading: 0, throwing: 0, knife: 0, burst: 0, bloom: 0, cooldown: 0, mending: 0, swapping: 0.5, sprinting: false });
   p.weapons = r.weapons.map((id) => m.fresh(p, id));
   if (kind === 'drone') p.y = Math.min(p.y + 1.2, m.world.ceilingHeight(p.x, p.z, p.y + 0.9) - 0.6);

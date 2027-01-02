@@ -1,5 +1,5 @@
 import { DEFAULT_SKIN, isTouch, parseSkin, type CharacterSkin, type QualityId } from '@wts/render';
-import { cleanMods, cleanRules, DEFAULT_STREAKS, isWeapon, STREAK_LEVELS, streakById, throwableById, weaponById, type BotLevel, type Loadout, type ModeId, type RuleChanges } from '@wts/sim';
+import { cleanMods, cleanRules, DEFAULT_STREAKS, isWeapon, STREAK_LEVELS, streakById, throwableById, weaponById, type BotLevel, type ChaseRole, type Loadout, type ModeId, type RuleChanges } from '@wts/sim';
 import { reactive, watch } from 'vue';
 import { DEFAULT_KEYS, parseBindings, type Bindings } from './engine/bindings';
 import { DEFAULT_PAD, parsePad, type PadSettings } from './engine/gamepad';
@@ -62,6 +62,8 @@ export interface Settings {
   level: BotLevel;
   /** Hide and seek without a connection: the side one starts on. */
   role: 'any' | 'hunter' | 'prop';
+  /** Hunt of the humans: what one would like to be. */
+  part: 'any' | ChaseRole;
 }
 
 const DEFAULTS: Settings = {
@@ -103,6 +105,7 @@ const DEFAULTS: Settings = {
   touchOpacity: 1,
   level: 'normal',
   role: 'any',
+  part: 'any',
 };
 export const LIMITS = { fov: [70, 120], sensitivity: [0.1, 5], aimSensitivity: [0.2, 2], touchSensitivity: [0.2, 3], headBob: [0, 1], volume: [0, 1], bots: [0, 23], allies: [0, 11], enemies: [1, 12], min: [1, 8], wait: [0, 600], touchOpacity: [0.25, 1] } as const;
 
@@ -137,6 +140,7 @@ function load(): Settings {
   const mods = (saved.mods && typeof saved.mods === 'object' ? saved.mods : {}) as Record<string, unknown>;
   out.mods = Object.fromEntries(Object.entries(mods).filter(([k, v]) => isWeapon(k) && Array.isArray(v)).map(([k, v]) => [k, [...cleanMods(k, v as unknown[])]]));
   if (!['any', 'hunter', 'prop'].includes(out.role)) out.role = DEFAULTS.role;
+  if (!['any', 'heli', 'jeep', 'ground'].includes(out.part)) out.part = DEFAULTS.part;
   out.rules = cleanRules(saved.rules);
   if (!throwableById(out.throwable)) out.throwable = DEFAULTS.throwable;
   const streaks = Array.isArray(saved.streaks) ? saved.streaks : [];

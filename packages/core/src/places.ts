@@ -52,5 +52,19 @@ export const PLACE_OBJECTS: CatalogItem[] = [
   { id: 'tow-tug', name: 'Tractor de remolque', category: 'aviacion', size: { w: 1.6, d: 2.8, h: 1.3 }, color: '#d8a02a' },
   { id: 'fuel-truck', name: 'Camión cisterna', category: 'aviacion', size: { w: 2.3, d: 6, h: 2.7 }, color: '#c8402f', sturdy: true },
   { id: 'tool-cart', name: 'Carro de herramientas', category: 'aviacion', size: { w: 0.8, d: 0.5, h: 1 }, color: '#b3232f', wheels: 1.6 },
+  // Hunger games
+  { id: 'arena-monument', name: 'Monumento de la arena', category: 'parque', size: { w: 6, d: 6, h: 7.6 }, color: '#d9a92f', hollow: true, sturdy: true },
+  { id: 'arena-floor', name: 'Rosetón de piedra', category: 'parque', size: { w: 30, d: 30, h: 0.035 }, color: '#b8ad98' },
+  { id: 'dirt-track', name: 'Camino de tierra (tramo)', category: 'parque', size: { w: 3, d: 10, h: 0.02 }, color: '#8a7350' },
+  // Farm, quarry and petrol station: where the humans are hunted
+  { id: 'corn', name: 'Maíz', category: 'naturaleza', size: { w: 1.5, d: 1.3, h: 2.1 }, color: '#7d9440', solidFrac: 0, soft: true, leafy: true },
+  { id: 'tractor', name: 'Tractor de labranza', category: 'tematicos', size: { w: 2, d: 3.6, h: 2.5 }, color: '#3f7f4a', sturdy: true },
+  { id: 'car-wreck', name: 'Coche desguazado', category: 'cobertura', size: { w: 1.9, d: 4.2, h: 1.3 }, color: '#8a5a3c', sturdy: true },
+  { id: 'scrap-heap', name: 'Montón de chatarra', category: 'cobertura', size: { w: 3.8, d: 3.2, h: 2 }, color: '#7d6a58', sturdy: true },
+  { id: 'tyre-stack', name: 'Neumáticos apilados', category: 'cobertura', size: { w: 0.75, d: 0.75, h: 1.05 }, color: '#2a2a2c' },
+  { id: 'excavator', name: 'Excavadora', category: 'cobertura', size: { w: 2.8, d: 7.4, h: 4.2 }, color: '#d8a02a', hollow: true, sturdy: true },
+  { id: 'rock-shelter', name: 'Abrigo de roca', category: 'naturaleza', size: { w: 5, d: 3.8, h: 3.1 }, color: '#a08c72', hollow: true, sturdy: true },
+  { id: 'gas-canopy', name: 'Marquesina de gasolinera', category: 'exterior', size: { w: 11, d: 7, h: 4.9 }, color: '#c8402f', hollow: true, sturdy: true },
+  { id: 'gas-pump', name: 'Surtidor', category: 'exterior', size: { w: 0.9, d: 0.5, h: 1.7 }, color: '#c8402f' },
   { id: 'spare-engine', name: 'Motor en su soporte', category: 'aviacion', size: { w: 1.5, d: 2.8, h: 1.7 }, color: '#a9b1b8', sturdy: true },
 ];

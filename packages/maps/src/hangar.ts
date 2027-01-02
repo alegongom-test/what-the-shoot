@@ -1,5 +1,5 @@
 import { buildPlan, rect, type FloorSpec, type PlanContent } from '@wts/core';
-import { at, table, type Item, type P } from './big';
+import { at, table, weeds, type Item, type P } from './big';
 
 /**
  * A hangar with a cargo plane in the middle and three floors around it. The hold is open at the back and
@@ -14,7 +14,7 @@ const AXIS = 15;
 const WING = 18;
 const hole = (x0: number, x1: number) => ({ ...rect(x0, 5, x1, 25), kind: 'railing' as const, t: 0.06 });
 
-const plane = (): Item[] => [
+export const plane = (): Item[] => [
   { c: 'plane-nose', at: [9, AXIS], face: 'W' },
   { c: 'plane-cabin', at: [17.2, AXIS], face: 'W' },
   { c: 'plane-tail', at: [27, AXIS], face: 'W' },
@@ -135,10 +135,21 @@ export function hangar(): PlanContent {
       { c: 'rail-signal', at: [-10.2, 25.8], face: 'E' },
       ...at([[-2, 9.6], [-2, 20.4], [-8.6, 12.4], [-8.6, 17.6]], { c: 'traffic-cone' }),
       { c: 'puddle', at: [-6.6, 18.4] },
+      { c: 'puddle', at: [-3.2, 9.2], turn: 40 },
+      { c: 'puddle', at: [-5.4, 20.9], turn: -25, w: 2.4 },
+      ...at([[-9.8, 4.2], [-9.8, 21.8]], { c: 'tree', w: 2.6, d: 2.6, h: 4.8 }),
     ],
-    lights: ([[4.5, 2.5], [34, 3], [7, 27.6], [35, 27.6], [4, 10], [4, 20], [24, 3], [37.5, 10], [37.5, 20], [25, 12], [28, 20], [11.4, 7], [11.4, 23]] as P[]).map((p) => ({ at: p, lumens: 2600 })),
+    lights: ([[4.5, 2.5], [34, 3], [7, 27.6], [35, 27.6], [4, 10], [4, 20], [24, 3], [37.5, 10], [37.5, 20]] as P[]).map((p) => ({ at: p, lumens: 2600 })),
     roomFinishes: { Hangar: 'metal', Almacén: 'concrete', Taller: 'brick-painted' },
   };
+  // The apron cracks, and what grows in it nobody pulls out.
+  ground.items.push(...weeds(6121, ground.items, [
+    [[-10.5, 3.6, -9.9, 26.4], 14, ['tall-grass', 'bush', 'tall-grass', 'fern']],
+    [[-10, 3.5, -0.8, 4], 8],
+    [[-10, 26, -0.8, 26.5], 9],
+    [[-1, 4.6, -0.5, 7.6], 3],
+    [[-1, 22.6, -0.5, 25.6], 3],
+  ], 1));
   const gallery: FloorSpec = {
     outline: [[0, 0, 40, 30]],
     facade: 'metal',
@@ -244,7 +255,10 @@ export function hangar(): PlanContent {
       { c: 'crate', at: [37.8, 4.6] },
       { c: 'ladder', at: [14.6, 29] },
     ],
-    lights: ([[2.5, 2.5], [12.8, 9], [12.8, 21], [20, 2.5], [32, 3], [2.5, 12], [2.5, 22], [37.5, 9], [37.5, 21], [18, 27.5], [30, 27.5], [25, 15]] as P[]).map((p) => ({ at: p, lumens: 2400 })),
+    lights: ([[2.5, 2.5], [12.8, 9], [12.8, 21], [20, 2.5], [32, 3], [2.5, 12], [2.5, 22], [37.5, 9], [37.5, 21], [18, 27.5], [30, 27.5]] as P[]).map((p) => ({ at: p, lumens: 2400 })).concat(
+      // Over the plane, from the roof itself: there's no ceiling any lower to hang them from.
+      ([[25, 11], [29, 19.5], [8, 9], [8, 21], [18, 15]] as P[]).map((p) => ({ at: p, lumens: 9000 })),
+    ),
     roomFinishes: { Pasarelas: 'metal' },
   };
   return buildPlan('commercial', ground, [{ name: 'Galería', floor: gallery }, { name: 'Pasarelas', floor: top }], { wallHeight: 4, wallThickness: 0.2 });

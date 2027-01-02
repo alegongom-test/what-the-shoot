@@ -6,11 +6,16 @@ import { account, keepMatch, latest, medals } from '../account';
 import { loadout, settings } from '../settings';
 import { keysOf, type Action } from '../engine/bindings';
 import { device, hint as press, padHint } from '../engine/device';
+import type { Chapter } from '../course/course';
+import { CHAPTERS } from '../course/chapters';
+import { after, course, learned } from '../course/progress';
 import { num } from './figures';
 import Arsenal from './Arsenal.vue';
 import ChatPanel from './ChatPanel.vue';
 import GiftPanel from './GiftPanel.vue';
 import Hud from './Hud.vue';
+import LessonCard from './LessonCard.vue';
+import LessonEnd from './LessonEnd.vue';
 import SampleAd from './SampleAd.vue';
 import RespawnPanel from './RespawnPanel.vue';
 import RoomPanel from './RoomPanel.vue';
@@ -21,7 +26,7 @@ import TouchControls from './TouchControls.vue';
 import WaitStatus from './WaitStatus.vue';
 
 const props = defineProps<{ options: GameOptions }>();
-const emit = defineEmits<{ leave: [message?: string]; again: [] }>();
+const emit = defineEmits<{ leave: [message?: string]; again: []; lesson: [c: Chapter]; lessons: [] }>();
 const canvas = ref<HTMLCanvasElement>();
 const game = shallowRef<Game>();
 const started = ref(false);
@@ -37,6 +42,11 @@ const help = computed(() => {
       ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('reload'), 'recargar'], ...(device.pad ? [] : [[press('fire'), 'disparar o copiar']]),
       [press('crouch'), 'siendo objeto, quedarse quieto; otra vez, girar'], [press('grenade'), 'silbar'], [press('reload'), 'cambiar de forma'], [press('scoreboard'), 'marcador'], [press('chat'), 'mensajes'], ...(device.pad ? [] : [[press('roster'), 'lista de jugadores']]), ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
     ];
+  if (mode.value.chase)
+    return [
+      ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar o subir con el helicóptero'], [press('crouch'), 'agacharse o bajar'], [press('ads'), 'apuntar: el helicóptero frena'], [press('reload'), 'recargar'], [press('grenade'), 'granada de humo'],
+      [device.pad ? press('next') : key('weapon1', 'weapon2', 'weapon3'), device.pad ? 'cambiar de arma' : 'antiaéreo, antivehículos y pistola'], [press('scoreboard'), 'marcador'], [press('chat'), 'mensajes'], ...(device.pad ? [[padHint('pause'), 'pausa']] : []),
+    ];
   return [
     ...move, [press('sprint'), 'correr'], [press('jump'), 'saltar'], [press('crouch'), 'agacharse'], [press('reload'), 'recargar'], [press('grenade'), 'granada'], [press('knife'), 'cuchillo'], [press('power'), 'recompensa'],
     ...(uses.value.length ? [[press('use'), uses.value.join(', ')]] : []), ...(mode.value.coop ? [[press('shop'), 'tienda']] : mode.value.lab ? [[press('shop'), 'probar armas y demás']] : []),
@@ -45,7 +55,7 @@ const help = computed(() => {
   ];
 });
 /** What its button is for, on this map and with these rules. */
-const uses = computed(() => [...(props.options.map.lifts.length ? ['ascensor'] : []), ...(mode.value.coop && props.options.map.gates?.length ? ['abrir puertas'] : []), ...(mode.value.coop ? ['baúl', 'quitar barricada o torreta'] : mode.value.lab ? ['quitar barricada o torreta'] : []), ...(props.options.rules?.breaks && !mode.value.hide ? ['reparar (mantener)'] : [])]);
+const uses = computed(() => [...(mode.value.last ? ['abrir cofres y cambiar de arma'] : []), ...(props.options.map.lifts.length ? ['ascensor'] : []), ...(mode.value.coop && props.options.map.gates?.length ? ['abrir puertas'] : []), ...(mode.value.coop ? ['baúl', 'quitar barricada o torreta'] : mode.value.lab ? ['quitar barricada o torreta'] : []), ...(props.options.rules?.breaks && !mode.value.hide ? ['reparar (mantener)'] : [])]);
 const wait = computed(() => props.options.online?.link.state.wait);
 const ready = computed(() => !!wait.value?.people.find((p) => p.id === props.options.online!.link.state.id)?.ready);
 const mode = computed(() => modeById(props.options.mode));
@@ -63,9 +73,13 @@ async function keep() {
     keeping.value = (e as Error).message;
   }
 }
-const free = computed(() => mode.value.loadout === 'free');
+/** The lesson of the tutorial this match is, if it's one. */
+const lesson = computed(() => props.options.lesson);
+const following = computed(() => lesson.value && after(lesson.value));
+const free = computed(() => mode.value.loadout === 'free' && !lesson.value?.loadout);
 /** Before playing against the undead, what one starts with can still be chosen. */
-const arming = computed(() => mode.value.loadout === 'shop' && !!hud.value?.waiting);
+const arming = computed(() => mode.value.loadout === 'shop' && !!hud.value?.waiting && !lesson.value);
+watch(() => hud.value?.lesson?.done, (done) => done && learned(lesson.value!));
 
 onMounted(async () => {
   // Let the loading screen appear before the heavy work.
@@ -115,6 +129,11 @@ async function play(ready = true) {
     hint.value = 'El navegador aún no deja capturar el ratón: espera un segundo y pulsa otra vez.';
   }
 }
+function skipMission() {
+  const g = game.value!;
+  g.skipMission();
+  if (!g.hud.lesson?.done) void play();
+}
 /** Starting over costs a death: it's asked twice. */
 const sure = ref(false);
 function rebirth() {
@@ -138,9 +157,11 @@ watch(loadout, (l, was) => (free.value || arming.value) && JSON.stringify(l) !==
       <Hud v-if="started" :hud="hud" :options="options" />
       <div v-if="wait && !hud.paused" class="waiting"><WaitStatus big /><p v-if="rules.length" class="rules">Partida con modificadores: {{ rules.join(' · ') }}</p><p v-if="device.pad || !game.touch" class="dim">{{ device.pad ? padHint('pause') : 'Esc' }} para {{ ready ? 'ver la sala' : 'volver a la sala y decir que estás listo' }}</p></div>
       <TouchControls v-if="game.touch && !device.pad && !hud.paused && !hud.over && hud.alive && !hud.shop" :game="game" />
-      <ChatPanel v-if="started && !hud.paused" :hud="hud" @say="(p) => game!.say(p)" @roster="game.toggleRoster()" />
+      <ChatPanel v-if="started && !hud.paused" :hud="hud" @say="(p) => game!.say(p)" @roster="game.toggleRoster()">
+        <LessonCard v-if="hud.lesson && !hud.lesson.done && !hud.over" :lesson="hud.lesson" :touch="game.touch" />
+      </ChatPanel>
       <ShopPanel v-if="hud.shop && hud.alive && !hud.paused && !hud.over" :game="game" />
-      <RespawnPanel v-if="started && !wait && !hud.alive && !hud.paused && !hud.over" :game="game" :free="free && !mode.hide" />
+      <RespawnPanel v-if="started && !wait && !hud.alive && !hud.paused && !hud.over" :game="game" :free="free && !mode.hide" :solo="!options.online" @again="emit('again')" />
       <Scoreboard v-if="hud.over" class="end" data-pad-scope :hud="hud" :mode="mode">
         <p v-if="!options.online && latest.state !== 'none'" class="dim" role="status">
           <template v-if="latest.state === 'sending'">Guardando la partida…</template>
@@ -152,27 +173,40 @@ watch(loadout, (l, was) => (free.value || arming.value) && JSON.stringify(l) !==
         <p v-else-if="options.online && account.status === 'in' && mode.id !== 'practice'" class="dim">La partida queda en «Cuenta», en tus partidas en línea.</p>
         <p v-if="medals.match.length" class="medals"><b>{{ medals.match.length === 1 ? 'Logro conseguido' : 'Logros conseguidos' }}</b> {{ medals.match.map((m) => m.name).join(' · ') }}</p>
         <div class="buttons">
-          <button v-if="!options.online" class="primary" @click="emit('again')">Otra partida</button>
+          <button v-if="lesson" class="primary" @click="emit('lesson', lesson)">Repetir la lección</button>
+          <button v-else-if="!options.online" class="primary" @click="emit('again')">Otra partida</button>
           <button v-if="!options.online && latest.match" :aria-pressed="latest.match.saved" @click="keep">{{ latest.match.saved ? 'Partida guardada ✓' : 'Guardar esta partida' }}</button>
           <button v-if="settings.chat" @click="game.say('well')">Decir «¡Bien jugado!»</button>
           <button @click="emit('leave')">Menú</button>
         </div>
         <RoomPanel v-if="options.online" />
       </Scoreboard>
+      <LessonEnd v-else-if="lesson && hud.lesson?.done" :chapter="lesson" @lesson="(c) => emit('lesson', c)" @lessons="emit('lessons')" @leave="emit('leave')" />
       <div v-else-if="hud.paused" class="pause" data-pad-scope>
         <div class="box">
-          <h2>{{ started && !wait ? (options.online ? 'Menú' : 'Pausa') : options.map.name }}</h2>
+          <h2>{{ started && !wait ? (options.online ? 'Menú' : 'Pausa') : lesson ? lesson.name : options.map.name }}</h2>
           <p v-if="hud.padLost" class="hint" role="status">El mando se ha desconectado. Vuelve a conectarlo y pulsa un botón, o sigue sin él.</p>
           <p v-if="started && options.online && !wait" class="dim">La partida sigue mientras tanto.</p>
-          <p v-if="!started || wait" class="dim">{{ mode.name }}. {{ mode.description }}</p>
+          <template v-if="lesson">
+            <p v-if="!started && lesson === CHAPTERS[0] && !course.done.length">Te damos la bienvenida a What the Shoot. Este tutorial te enseña a jugar con misiones cortas, primero los controles y después cada modo.</p>
+            <p v-if="!started" class="dim">{{ lesson.about }} Unos {{ lesson.minutes }} minutos. Puedes saltarte cualquier misión desde la pausa.</p>
+            <p v-else-if="hud.lesson"><b>Misión {{ hud.lesson.index + 1 }} de {{ hud.lesson.total }}: {{ hud.lesson.title }}.</b> {{ hud.lesson.text }}</p>
+          </template>
+          <p v-else-if="!started || wait" class="dim">{{ mode.name }}. {{ mode.description }}</p>
           <p v-if="rules.length" class="rules"><b>Partida con modificadores</b> {{ rules.join(' · ') }}</p>
           <div class="buttons">
             <button class="primary big" data-pad-menu :data-pad-back="started && !showSettings ? '' : null" @click="play(!ready)">{{ wait ? (ready ? 'Volver' : 'Listo') : started ? (hud.waiting ? 'Entrar en la partida' : 'Seguir') : game.touch && !device.pad ? 'Toca para empezar' : 'Empezar' }}</button>
             <button v-if="wait && !ready" @click="play(false)">Pasear por el mapa</button>
             <button v-if="ready" @click="game.unready()">Ya no estoy listo</button>
             <button :data-pad-back="showSettings ? '' : null" @click="showSettings = !showSettings">Ajustes</button>
-            <button v-if="started && hud.alive && !hud.waiting" :class="{ sure }" title="Si te has quedado atrapado. Cuenta como una muerte" @click="rebirth">{{ sure ? '¿Renacer? Cuenta como una muerte' : 'Renacer' }}</button>
-            <button @click="emit('leave')">{{ started || options.online ? 'Salir de la partida' : 'Volver' }}</button>
+            <button v-if="started && (hud.arena || hud.chase) && !hud.alive && !options.online" @click="emit('again')">Otra partida</button>
+            <button v-if="started && hud.alive && !hud.waiting" :class="{ sure }" :title="hud.arena || hud.chase ? 'Si te has quedado atrapado. Quedas eliminado' : 'Si te has quedado atrapado. Cuenta como una muerte'" @click="rebirth">{{ hud.arena?.phase === 'open' || hud.chase?.phase === 'open' ? (sure ? '¿Rendirte? No vuelves a esta partida' : 'Rendirse') : sure ? '¿Renacer? Cuenta como una muerte' : 'Renacer' }}</button>
+            <template v-if="lesson">
+              <button v-if="started" @click="skipMission">Saltar esta misión</button>
+              <button v-if="following" @click="emit('lesson', following)">Saltar la lección</button>
+              <button @click="emit('leave')">{{ course.out ? 'Salir al menú' : 'Saltar el tutorial' }}</button>
+            </template>
+            <button v-else @click="emit('leave')">{{ started || options.online ? 'Salir de la partida' : 'Volver' }}</button>
           </div>
           <p v-if="hint" class="hint" role="status">{{ hint }}</p>
           <RoomPanel v-if="options.online && !showSettings" />
@@ -183,8 +217,8 @@ watch(loadout, (l, was) => (free.value || arming.value) && JSON.stringify(l) !==
               <Arsenal compact :shop="arming" :teams="mode.teams" :hunt="!!mode.hide" :locked="game.match.locked" :counts="game.match.rewards" />
               <small v-if="started && !wait && !arming">Los cambios llegan al reaparecer.</small>
             </div>
-            <Scoreboard v-if="started && !wait" :hud="hud" :mode="mode" plain />
-            <p v-else-if="device.pad || !game.touch" class="keys"><template v-for="([k, what], i) in help" :key="what">{{ i ? ' · ' : '' }}<b>{{ k }}</b> {{ what }}</template></p>
+            <Scoreboard v-if="started && !wait && !lesson" :hud="hud" :mode="mode" plain />
+            <p v-else-if="!lesson && (device.pad || !game.touch)" class="keys"><template v-for="([k, what], i) in help" :key="what">{{ i ? ' · ' : '' }}<b>{{ k }}</b> {{ what }}</template></p>
           </template>
         </div>
       </div>

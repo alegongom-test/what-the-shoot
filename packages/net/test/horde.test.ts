@@ -198,7 +198,8 @@ describe('contra los no muertos, en línea', () => {
     const { people: [a, b], room, match } = play(['Ana', 'Leo'], { rules: { breaks: 2 } });
     const { breaks } = match.world;
     const p = match.people[0]!;
-    match.shatter({ x: p.x, y: p.y + 1.4, z: p.z }, 12, 4000);
+    // (From some corners there's no wall within reach.)
+    for (const q of [p, ...match.prepared.spots.filter((_, i) => i % 200 === 0)]) if (!breaks!.list().cells.length || !breaks!.list().pieces.length) match.shatter({ x: q.x, y: q.y + 1.4, z: q.z }, 12, 4000);
     run(0.5);
     const full = breaks!.list();
     expect(full.cells.length).toBeGreaterThan(0);
@@ -252,6 +253,15 @@ describe('contra los no muertos, en línea', () => {
     expect(a!.online.me.weapons.map((w) => w.id)).toEqual(['pistol', 'rifle']);
     expect(a!.online.me.weapons[1]!.mods).toEqual(['reddot']);
     expect(a!.online.me.points).toBe(p.points);
+    // What one leaves in the box, the other takes.
+    const had = q.points;
+    a!.send({ t: 'buy', item: 'c:+1000' });
+    run(0.3);
+    expect(b!.online.match.horde!.box).toBe(500);
+    expect(b!.events.some((e) => e.type === 'box' && e.player === a!.id)).toBe(true);
+    b!.send({ t: 'buy', item: 'c:-500' });
+    run(0.3);
+    expect([q.points - had, a!.online.match.horde!.box]).toEqual([500, 0]);
     // The barricade is there for both, also to bump into it.
     for (let k = 0; k < 16 && !match.wallSpot(p); k++) {
       a!.input = { ...idleInput(), yaw: k * 0.4 };

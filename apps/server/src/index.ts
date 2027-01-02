@@ -1,3 +1,4 @@
+import { warm } from '@wts/net/server';
 import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -79,6 +80,8 @@ http.on('error', (e: NodeJS.ErrnoException) => {
   console.error(e.code === 'EADDRINUSE' ? `El puerto ${PORT} está ocupado. Elige otro con la variable PORT.` : e);
   process.exit(1);
 });
+// The largest map takes a couple of seconds: better now than with matches going.
+warm();
 http.listen(PORT, () => {
   console.log(`\n  Juego:  http://localhost:${PORT}/\n  Editor: http://localhost:${PORT}/editor/`);
   const lan = Object.values(networkInterfaces())

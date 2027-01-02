@@ -6,7 +6,7 @@ import type { Hud } from '../engine/Game';
 
 /** The table: over the game with Tab, inside the pause menu, or as the end of the match. */
 const props = defineProps<{ hud: Hud; mode: ModeDef; plain?: boolean }>();
-const title = computed(() => (!props.hud.over ? props.mode.name : props.hud.hunt?.won ? `${props.hud.hunt.won === 'props' ? 'Ganan los objetos' : 'Ganan los cazadores'}` : props.hud.horde ? `Habéis llegado a la ronda ${props.hud.horde.round}` : props.hud.won === null ? 'Empate' : props.hud.won ? 'Victoria' : 'Derrota'));
+const title = computed(() => (!props.hud.over ? props.mode.name : props.hud.arena ? (props.hud.won ? 'Has ganado' : `Gana ${props.hud.arena.won || 'nadie'}`) : props.hud.chase?.won ? (props.hud.chase.won === 'ground' ? 'Ganan los de a pie' : 'Ganan los cazadores') : props.hud.hunt?.won ? `${props.hud.hunt.won === 'props' ? 'Ganan los objetos' : 'Ganan los cazadores'}` : props.hud.horde ? `Habéis llegado a la ronda ${props.hud.horde.round}` : props.hud.won === null ? 'Empate' : props.hud.won ? 'Victoria' : 'Derrota'));
 const groups = computed(() => (props.hud.teams ? (['a', 'b'] as const).map((t) => ({ team: t, rows: props.hud.table.filter((r) => r.team === t) })) : [{ team: null, rows: props.hud.table }]));
 const TEAM = { a: 'Azules', b: 'Rojos' };
 </script>
@@ -19,14 +19,15 @@ const TEAM = { a: 'Azules', b: 'Rojos' };
         <thead>
           <tr>
             <th :style="g.team ? { color: TEAM_COLORS[g.team] } : {}">{{ g.team ? `${TEAM[g.team]} · ${hud.teams![g.team]}` : 'Nombre' }}</th>
-            <th>Puntos</th>
+            <th v-if="hud.arena">Puesto</th>
+            <th v-else>Puntos</th>
             <th>{{ mode.hide ? 'Encontrados' : 'Bajas' }}</th>
             <th>Asist.</th>
-            <th>{{ mode.coop ? 'Caídas' : 'Muertes' }}</th>
+            <th v-if="!hud.arena">{{ mode.coop ? 'Caídas' : 'Muertes' }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in g.rows" :key="r.id" :class="{ me: r.me }"><td>{{ r.name }}</td><td>{{ r.score }}</td><td>{{ r.kills }}</td><td>{{ r.assists }}</td><td>{{ r.deaths }}</td></tr>
+          <tr v-for="(r, i) in g.rows" :key="r.id" :class="{ me: r.me }"><td>{{ r.name }}<small v-if="hud.chase && r.team"> · {{ r.team === 'a' ? 'cazador' : 'a pie' }}</small></td><td>{{ hud.arena ? (r.alive && !hud.over ? 'En pie' : `${i + 1}.º`) : r.score }}</td><td>{{ r.kills }}</td><td>{{ r.assists }}</td><td v-if="!hud.arena">{{ r.deaths }}</td></tr>
         </tbody>
       </table>
       <slot />
