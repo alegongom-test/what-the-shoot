@@ -28,6 +28,8 @@ const CLUTTER = { loose: 20, wheels: 4 };
  */
 export function mapFor(map: GameMap, mode: ModeId): GameMap {
   if (!modeById(mode).coop) return map;
+  const had = lighter.get(map);
+  if (had) return had;
   const { plan } = map;
   const all = [plan, ...plan.levels].flatMap((l) => l.furniture);
   const gone = new Set<string>();
@@ -35,12 +37,32 @@ export function mapFor(map: GameMap, mode: ModeId): GameMap {
   trim(all.filter((f) => catalogById(f.catalogId)?.loose).map((f) => f.id), CLUTTER.loose);
   trim(all.filter((f) => catalogById(f.catalogId)?.wheels).map((f) => f.id), CLUTTER.wheels);
   if (!gone.size) return map;
-  const lighter = <T extends { furniture: FurnitureItem[] }>(l: T): T => ({ ...l, furniture: l.furniture.filter((f) => !gone.has(f.id)) });
-  return { ...map, plan: { ...lighter(plan), levels: plan.levels.map(lighter) } };
+  const less = <T extends { furniture: FurnitureItem[] }>(l: T): T => ({ ...l, furniture: l.furniture.filter((f) => !gone.has(f.id)) });
+  const made = { ...map, plan: { ...less(plan), levels: plan.levels.map(less) } };
+  lighter.set(map, made);
+  return made;
 }
+const lighter = new WeakMap<GameMap, GameMap>();
 
 export function prepareMap(map: GameMap): PreparedMap {
-  const world = new World(map.plan, map.border, map.lifts, map.sealed, map.border === 'sea' ? map.sea : null);
+  const had = ready.get(map);
+  const made = had ? again(map, had) : prepare(map);
+  if (!had) ready.set(map, made);
+  return made;
+}
+/** What has been worked out of each map, for its next match. */
+const ready = new WeakMap<GameMap, PreparedMap>();
+function again(map: GameMap, had: PreparedMap): PreparedMap {
+  const world = worldOf(map);
+  const nav = had.nav.over(world);
+  for (const l of world.lifts) l.seal(false);
+  return { map: had.map, world, nav, spots: had.spots, gates: gatesOf(had.map, world, nav) };
+}
+const worldOf = (map: GameMap) => new World(map.plan, map.border, map.lifts, map.sealed, map.border === 'sea' ? map.sea : null);
+const gatesOf = (map: GameMap, world: World, nav: Nav) => (map.gates?.length ? new Gates(map, world, nav) : null);
+
+function prepare(map: GameMap): PreparedMap {
+  const world = worldOf(map);
   const nav = new Nav(world);
   for (const l of world.lifts) l.seal(false);
   const auto = autoSpots(map, nav);
@@ -51,7 +73,7 @@ export function prepareMap(map: GameMap): PreparedMap {
     zones: map.zones.length ? map.zones : auto.zones,
   };
   const spots = roomy(nav);
-  return { map: full, world, nav, spots, gates: map.gates?.length ? new Gates(full, world, nav) : null };
+  return { map: full, world, nav, spots, gates: gatesOf(full, world, nav) };
 }
 
 const roomyOf = new WeakMap<Nav, Vec3[]>();

@@ -44,7 +44,7 @@ const shoot = () => {
 
 describe('armas locas nuevas', () => {
   it('todas tienen nombre y su sitio en la lista', () => {
-    expect(new Set(ALL_WEAPONS.map((w) => w.id)).size).toBe(56);
+    expect(new Set(ALL_WEAPONS.map((w) => w.id)).size).toBe(59);
     expect(weaponName('petardo')).toBe('Traca');
     expect(ROLLS.reduce((n, r) => n + r.chance, 0)).toBeCloseTo(1);
   });

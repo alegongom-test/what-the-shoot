@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import { isTouch } from '@wts/render';
-import { listMaps, loadMap, RANDOM_MAP, type MapInfo } from '@wts/maps';
+import { listMaps, RANDOM_MAP, type MapInfo } from '@wts/maps';
 import { modeById, MODES, rewardsOf, rulesFor } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { account, ACCOUNTS, mayPlayOnline } from '../account';
+import type { Chapter } from '../course/course';
+import { CHAPTERS } from '../course/chapters';
+import { course, hushCourse, left } from '../course/progress';
 import { character, settings } from '../settings';
 import AccountPanel from './AccountPanel.vue';
 import Arsenal from './Arsenal.vue';
 import BotsPicker from './BotsPicker.vue';
 import CharacterPreview from './CharacterPreview.vue';
+import { followHome, pickMap } from './home';
 import MapPicker from './MapPicker.vue';
 import OnlinePanel from './OnlinePanel.vue';
 import RulesPicker from './RulesPicker.vue';
 import SettingsPanel from './SettingsPanel.vue';
 
 defineProps<{ error?: string }>();
-defineEmits<{ play: []; character: [] }>();
+defineEmits<{ play: []; character: []; lessons: []; lesson: [c: Chapter] }>();
 
 const maps = shallowRef<MapInfo[]>([]);
 const showSettings = ref(false);
@@ -32,16 +35,7 @@ function refresh() {
   maps.value = listMaps();
   if (settings.map !== RANDOM_MAP && !maps.value.some((m) => m.id === settings.map)) settings.map = maps.value[0]!.id;
 }
-function pickMap(id: string) {
-  settings.map = id;
-  // (By chance, as many as suit most of them.)
-  const n = id === RANDOM_MAP ? 7 : loadMap(id)?.bots;
-  if (n === undefined) return;
-  settings.bots = isTouch() ? Math.min(n, 5) : n;
-  // Even teams, with the player in the first one.
-  settings.enemies = Math.max(1, Math.ceil(settings.bots / 2));
-  settings.allies = Math.max(0, settings.bots - settings.enemies);
-}
+followHome();
 const resize = () => (wide.value = innerWidth > 1080);
 onMounted(() => {
   refresh();
@@ -60,6 +54,7 @@ onBeforeUnmount(() => {
     <header>
       <h1>What the Shoot</h1>
       <nav>
+        <button @click="$emit('lessons')">Tutorial</button>
         <button v-if="account.status === 'in'" @click="showAccount = true">Cuenta</button>
         <button v-else-if="ACCOUNTS" @click="account.guest = false">Iniciar sesión</button>
         <button @click="$emit('character')">Personaje</button>
@@ -71,6 +66,11 @@ onBeforeUnmount(() => {
     <main>
       <div class="setup">
         <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <div v-if="left.length && !course.quiet" class="learn">
+          <p v-if="left.length === CHAPTERS.length"><b>¿Es tu primera vez?</b> Aprende a jugar con misiones cortas, desde moverte hasta los no muertos.</p>
+          <p v-else><b>Sigue con el tutorial: {{ left[0]!.name }}</b> {{ left[0]!.about }}</p>
+          <span><button class="primary" @click="$emit('lesson', left[0]!)">{{ left.length === CHAPTERS.length ? 'Empezar el tutorial' : 'Seguir' }}</button><button @click="hushCourse">Ahora no</button></span>
+        </div>
         <section>
           <h2>Modo</h2>
           <div class="modes">
@@ -97,7 +97,7 @@ onBeforeUnmount(() => {
           <RulesPicker />
         </section>
 
-        <section v-if="mode.loadout !== 'ladder'">
+        <section v-if="['free', 'shop'].includes(mode.loadout)">
           <h2>Equipo</h2>
           <Arsenal :teams="mode.teams" :shop="mode.loadout === 'shop'" :hunt="!!mode.hide" :counts="rewardsOf(mode)" />
         </section>
@@ -236,6 +236,27 @@ footer {
   background: #4a1f1b;
   padding: 10px 14px;
   border-radius: 8px;
+}
+.learn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 14px 18px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+}
+.learn p {
+  flex: 1 1 260px;
+}
+.learn b {
+  display: block;
+  font-size: 16px;
+}
+.learn span {
+  display: flex;
+  gap: 8px;
 }
 .veil {
   position: absolute;

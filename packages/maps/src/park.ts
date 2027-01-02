@@ -1,5 +1,5 @@
 import { buildPlan, rect, type FloorSpec, type PlanContent, type Relief, type Vec2 } from '@wts/core';
-import { at, type Item, type P } from './big';
+import { at, weeds, type Item, type P } from './big';
 
 /**
  * A park in town. A square with its bandstand in the middle; round it, a café with a terrace on its roof,
@@ -150,6 +150,19 @@ export function park(): PlanContent {
     lights: [{ at: [8, 7.5], lumens: 2000 }, { at: [13.3, 7.5], lumens: 900 }],
     roomFinishes: { Aseos: 'tile-white' },
   };
+  ground.items.push(
+    ...at([[23, 11.1], [31, 11.1], [44, 18.2], [49.4, 18.2], [9.4, 1.6], [12.6, 23.4]], { c: 'flower-bed', w: 2.4, d: 1 }),
+    ...at([[36, 31.4], [46.4, 35.3]], { c: 'mangrove', w: 2.6, d: 2.6, h: 3.4 }),
+  );
+  ground.items.push(...weeds(8807, ground.items, [
+    [[35.2, 25.4, 49.8, 26.6], 9],
+    [[35.4, 34.4, 49.6, 36], 9],
+    [[49.2, 27, 51.4, 34], 5],
+    [[3.6, 24.6, 15, 34.8], 12],
+    [[0.9, 12, 2.6, 39], 12, ['tall-grass', 'bush', 'fern']],
+    [[52, 3, 53.2, 39], 12, ['tall-grass', 'bush', 'fern']],
+    [[19, 0.9, 35, 2], 8],
+  ], 1.5));
   const rail = (pts: P[]) => ({ pts, kind: 'railing' as const, h: 1.05 });
   const roof: FloorSpec = {
     outline: [[4, 4, 11, 7], [4, 11, 11, 2.2], [15, 4, 2.3, 9.2]],

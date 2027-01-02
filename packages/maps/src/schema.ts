@@ -62,6 +62,10 @@ export type Gate = z.infer<typeof Gate>;
 export const Depot = z.object({ p: Vec2, level: z.string().nullable().default(null) });
 export type Depot = z.infer<typeof Depot>;
 
+/** Where the hunger games begin: the middle, with the best weapons, and how far from it everybody starts. On the ground floor. */
+export const Plaza = z.object({ p: Vec2, r: z.number().min(3).max(40) });
+export type Plaza = z.infer<typeof Plaza>;
+
 export const Sky = z.enum(['day', 'sunset', 'night', 'space']);
 export type Sky = z.infer<typeof Sky>;
 
@@ -96,6 +100,7 @@ export const GameMap = z.object({
   lifts: z.array(Lift).max(8).default([]),
   gates: z.array(Gate).max(30).default([]),
   depot: Depot.nullable().default(null),
+  arena: Plaza.nullable().default(null),
 });
 export type GameMap = z.infer<typeof GameMap>;
 
@@ -119,6 +124,7 @@ export const newMap = (id: string, name: string, plan: PlanContent): GameMap => 
   lifts: [],
   gates: [],
   depot: null,
+  arena: null,
 });
 
 /**

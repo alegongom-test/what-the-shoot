@@ -1,3 +1,4 @@
+import { lootBy, type Loot } from './arena';
 import { eyeAt, forwardOf, type Match, type Player } from './match';
 import { mendable, type Mendable } from './mend';
 import type { GateDef } from './gates';
@@ -75,6 +76,8 @@ export type Use =
   | { kind: 'gate'; gate: GateDef }
   /** The box that never leaves: one chooses in the shop. */
   | { kind: 'depot'; at: Vec3 }
+  /** In the hunger games: a chest, or a weapon that takes the place of the one in the hands. */
+  | { kind: 'loot'; loot: Loot }
   /** `whose`: the mate who built it, and has to be asked. */
   | { kind: 'built'; wall: Wall; refund: number; whose: Player | null }
   | { kind: 'mend'; what: Mendable };
@@ -89,6 +92,8 @@ export function useOf(m: Match, p: Player): Use | null {
   if (p.ride) return null;
   const lift = m.liftBy(p);
   if (lift?.inside) return { kind: 'lift', ...lift };
+  const loot = lootBy(m, p);
+  if (loot) return { kind: 'loot', loot };
   const crate = m.horde?.crate;
   if (crate && p.down <= 0 && Math.abs(crate.y - p.y) < 1.4 && Math.hypot(crate.x - p.x, crate.z - p.z) < CRATE.reach) return { kind: 'crate', crate };
   const aid = m.horde?.aid;

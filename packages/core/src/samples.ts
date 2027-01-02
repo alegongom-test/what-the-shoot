@@ -89,6 +89,8 @@ interface ItemSpec {
   c: string;
   at: Vec2;
   face?: Face;
+  /** Degrees more, for what goes across. */
+  turn?: number;
   /** Push against the nearest wall, back to it (default for wall-mounted catalog items). */
   wall?: boolean;
   /** Sit on the previous item (TV on its unit, cooktop on the counter): same centre and rotation, shifted `dx` along it. */
@@ -198,7 +200,7 @@ function placeItems(view: PlanContent, specs: ItemSpec[]): FurnitureItem[] {
     const pl = catalogPlacement(item, view.settings.wallHeight);
     const size = { w: s.w ?? pl.size.w, d: s.d ?? pl.size.d, h: s.h ?? pl.size.h };
     let p: Vec2 = s.at;
-    let rotationY = FACE_ROT[s.face ?? 'S'];
+    let rotationY = FACE_ROT[s.face ?? 'S'] + ((s.turn ?? 0) * Math.PI) / 180;
     const prev = out[out.length - 1];
     if (s.onPrev && prev) {
       const dx = s.dx ?? 0;

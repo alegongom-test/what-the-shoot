@@ -1,3 +1,5 @@
+import { isChest, lootBy, worthOf, type Arena, type Loot } from './arena';
+import { Pilot, Runner } from './chaseBots';
 import { weaponWith } from './mods';
 import { chestAt, eyeAt, eyeOf, heightOf, idleInput, unseen, type Input, type Match, type Player } from './match';
 import type { Waypoint } from './nav';
@@ -87,6 +89,9 @@ export class Bot {
   /** Hide and seek has its own ways, one for each side. */
   private hider: Hider | null = null;
   private seeker: Seeker | null = null;
+  /** And so has the hunt of the humans. */
+  private pilot: Pilot | null = null;
+  private runner: Runner | null = null;
   private grenadeTimer = 5;
   private attacker: Player | null = null;
   private heard = 0;
@@ -112,6 +117,7 @@ export class Bot {
     this.pitch = 0;
     this.grenadeTimer = 4 + this.m.rng.next() * 10;
     this.hider = this.seeker = null;
+    this.pilot = this.runner = null;
   }
   /** Hide and seek: a noise, or word of where the last one is. */
   notices(at: Vec3) {
@@ -134,7 +140,7 @@ export class Bot {
 
   /** A shot nearby: sometimes it goes and looks. */
   hears(p: Player) {
-    if (this.m.hunt || this.visible || this.level === 'dummy' || this.level === 'decoy' || this.m.time < this.heard) return;
+    if (this.m.hunt || this.m.chase || (this.m.host && !this.m.host.few) || this.visible || this.level === 'dummy' || this.level === 'decoy' || this.m.time < this.heard) return;
     this.heard = this.m.time + 1.5;
     if (this.m.rng.next() > { easy: 0.12, normal: 0.3, hard: 0.55 }[this.level]) return;
     this.lastSeen = { x: p.x, y: p.y, z: p.z };
@@ -154,6 +160,12 @@ export class Bot {
       else (this.hider ??= new Hider(this)).think(dt, i);
       return { ...i, yaw: this.yaw, pitch: this.pitch };
     }
+    if (m.chaser && !m.calm) {
+      if (me.ride) (this.pilot ??= new Pilot(this, m.chaser)).think(dt, i);
+      else if (me.team === 'b' && m.chaser.late) (this.runner ??= new Runner(this, m.chaser)).think(dt, i);
+      return { ...i, yaw: this.yaw, pitch: this.pitch };
+    }
+    if (m.arena?.phase === 'ready' && !m.calm) return { ...i, yaw: this.yaw, pitch: 0 };
     this.lookTimer -= dt;
     if (this.lookTimer <= 0) {
       this.lookTimer = 0.12 + m.rng.next() * 0.06;
@@ -183,12 +195,37 @@ export class Bot {
       if (Math.hypot(fallen.x - me.x, fallen.z - me.z) > 1.1) this.follow(fallen, dt, i, !this.visible);
       else i.crouch = true;
     }
+    if (m.host) this.survive(m.host, dt, i);
     i.yaw = this.yaw;
     i.pitch = this.pitch;
     const { state, def } = m.weapon(me);
     if (!this.visible && state.mag < def.mag * 0.5 && this.lostFor > 0.8) i.reload = true;
     return i;
   }
+
+  /** Hunger games: getting out of the way of the ring comes before anything else, and what's at hand is opened on the way. */
+  private survive(host: Arena, dt: number, i: Input) {
+    const { me, m } = this;
+    const to = host.flees(me);
+    if (to) {
+      i.forward = i.right = 0;
+      i.crouch = false;
+      this.goal = this.prey = null;
+      this.follow(to, dt, i, !this.visible);
+    }
+    // Nor does it go after whoever gets away, until there are few left.
+    if (!host.few && this.lostFor > 1.5) this.lastSeen = null;
+    // What it was going for may be gone.
+    if (this.prey && (this.prey.open || !m.loot.includes(this.prey) || (this.prey.kind === 'offer' && !host.awaits(me)))) this.goal = this.prey = null;
+    this.handy -= dt;
+    if (this.handy > 0 || me.prevUse || this.visible) return;
+    this.handy = 0.35;
+    const l = lootBy(m, me);
+    if (l && (isChest(l) ? l.kind === 'prize' || host.wants(me) : worthOf(l.weapon!) > worthOf(me.weapons[me.current]!.id) + 0.3)) i.use = true;
+  }
+  /** What it's going to get, and how soon it may use its hands again. */
+  private prey: Loot | null = null;
+  private handy = 0;
 
   /** The closest mate on the ground, unless somebody closer is already going. */
   private fallen(): Player | null {
@@ -222,6 +259,8 @@ export class Bot {
       const off = Math.abs(wrap(Math.atan2(-(c.x - eye.x), -(c.z - eye.z)) - this.yaw));
       const aware = q === this.target || (q === this.attacker && me.sinceHurt < 2);
       if (off > skill.fov && !aware && d > 2.5) continue;
+      // (With a single life, not every fight is worth it.)
+      if (m.host && d > m.host.dares(me, me.sinceHurt < 2 && q === this.attacker)) continue;
       if (!m.world.sees(eye, c) && !m.world.sees(eye, eyeAt(q))) continue;
       if (m.world.armour(eye, c)) continue;
       const score = d * (q === this.target ? 0.6 : 1) * (aware ? 0.8 : 1);
@@ -254,6 +293,18 @@ export class Bot {
     };
     const d = this.target && this.visible ? Math.hypot(this.target.x - me.x, this.target.z - me.z) : 12;
     let want = me.current;
+    if (this.m.arena) {
+      // Here the place of each weapon says nothing of what it is.
+      const suits = (k: number) => {
+        const w = weaponById(me.weapons[k]!.id);
+        const [near, far] = DISTANCE[w.class];
+        if (w.projectile && !w.projectile.safe && d < w.projectile.radius + 0.8) return -5;
+        return worthOf(w.id) - (d < near ? (near - d) * 0.15 : d > far ? (d - far) * 0.12 : 0) - (me.weapons[k]!.mag ? 0 : 1.2) + (k === me.current ? 0.8 : 0);
+      };
+      want = me.weapons.map((_, k) => k).filter(usable).sort((a, b) => suits(b) - suits(a))[0] ?? want;
+      if (want !== me.current) i.slot = want;
+      return;
+    }
     const cur = weaponById(me.weapons[me.current]!.id);
     // Explosives at arm's length are suicide; empty weapons are useless.
     if (cur.projectile && !cur.projectile.safe && d < cur.projectile.radius + 0.8) want = [0, 1].find((k) => usable(k) && !weaponById(me.weapons[k]!.id).projectile) ?? want;
@@ -407,6 +458,12 @@ export class Bot {
       const r = Math.sqrt(rnd()) * z.r * 0.8;
       const p = { x: z.x + Math.cos(a) * r, y: z.y, z: z.z + Math.sin(a) * r };
       return nav.reachable(p) ? p : { x: z.x, y: z.y, z: z.z };
+    }
+    const errand = m.host?.errand(me);
+    // (Sometimes, the others.)
+    if (errand && (errand.loot || m.host!.soon || rnd() < 0.7)) {
+      this.prey = errand.loot;
+      return errand.at;
     }
     const job = m.brain?.job(me);
     if (job) return job;
@@ -592,15 +649,21 @@ export class Bot {
     this.repath -= dt;
     const end = this.path[this.path.length - 1];
     if (this.repath <= 0 || !end || Math.hypot(end.x - to.x, end.z - to.z) > 2.5) {
-      this.repath = 1.5 + m.rng.next();
-      this.path = m.prepared.nav.path(me, to, m.time < this.noRides ? undefined : this.rideCost, !me.form && m.time >= this.noHops) ?? [];
-      this.hopping = 0;
-      if (!this.path.length) {
-        this.goal = this.lastSeen = null;
-        // (On top of something built, what's right under isn't a way down.)
-        const under = m.prepared.nav.wayDown(me);
-        const down = under && under.y < me.y - 0.5 ? m.prepared.nav.wayDown(me, 8, 0.8) : under;
-        if (down && Math.hypot(down.x - me.x, down.z - me.z) > 0.3) this.path = [{ ...down, y: me.y }];
+      // On the biggest map, where ways are long, no more than two are worked out at once: the rest wait a moment.
+      if ((m.arena || m.chase) && m.ways >= 2) {
+        if (!end) return;
+      } else {
+        m.ways++;
+        this.repath = 1.5 + m.rng.next();
+        this.path = m.prepared.nav.path(me, to, m.time < this.noRides ? undefined : this.rideCost, !me.form && m.time >= this.noHops) ?? [];
+        this.hopping = 0;
+        if (!this.path.length) {
+          this.goal = this.lastSeen = null;
+          // (On top of something built, what's right under isn't a way down.)
+          const under = m.prepared.nav.wayDown(me);
+          const down = under && under.y < me.y - 0.5 ? m.prepared.nav.wayDown(me, 8, 0.8) : under;
+          if (down && Math.hypot(down.x - me.x, down.z - me.z) > 0.3) this.path = [{ ...down, y: me.y }];
+        }
       }
     }
     while (this.path.length && !this.path[0]!.climb && Math.hypot(this.path[0]!.x - me.x, this.path[0]!.z - me.z) < 0.28 && Math.abs(this.path[0]!.y - me.y) < 1) this.path.shift();

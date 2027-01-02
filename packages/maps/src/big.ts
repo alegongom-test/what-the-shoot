@@ -14,6 +14,21 @@ export const table = (x: number, y: number): Item[] => [
   { c: 'chair', at: [x - 0.85, y], face: 'E' },
   { c: 'chair', at: [x + 0.85, y], face: 'W' },
 ];
+/** Plants that stop nobody, scattered over some places (always the same way) and away from everything else. */
+export function weeds(seed: number, taken: Item[], patches: readonly [area: readonly [number, number, number, number], n: number, kinds?: readonly string[]][], gap = 1.3): Item[] {
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const out: Item[] = [];
+  for (const [[x0, y0, x1, y1], n, kinds = ['tall-grass', 'fern', 'tall-grass']] of patches)
+    for (let k = 0, left = n; k < n * 12 && left; k++) {
+      const p: P = [x0 + rnd() * (x1 - x0), y0 + rnd() * (y1 - y0)];
+      const c = kinds[Math.floor(rnd() * kinds.length)]!;
+      const turn = Math.floor(rnd() * 360);
+      if ([...taken, ...out].some((t) => Math.hypot(t.at[0] - p[0], t.at[1] - p[1]) < gap)) continue;
+      out.push({ c, at: p, turn });
+      left--;
+    }
+  return out;
+}
 /** Two desks back to back, with their screens. */
 const desks = (x: number, y: number): Item[] => [
   { c: 'desk', at: [x, y], face: 'S' },
@@ -105,6 +120,9 @@ function tower(): PlanContent {
       { c: 'shopping-cart', at: [25.4, 23], face: 'E' },
       { c: 'photocopier', at: [13.3, 22.6], wall: true },
       { c: 'luggage-cart', at: [20.4, 3.4], face: 'E' },
+      // Water under the void, and green by the doors
+      { c: 'fountain', at: [17, 10.9] },
+      ...at([[11.2, 1], [22.8, 1], [14.6, 23.2], [19.4, 23.2], [1, 14.4], [33, 9.4]], { c: 'planter' }),
     ],
     lights: ([[6, 4], [17, 3.5], [28, 4], [4, 13], [30, 12], [9, 21], [25, 21], [17, 20]] as P[]).map((p) => ({ at: p, lumens: 2200 })),
   };
@@ -319,7 +337,7 @@ function freighter(): PlanContent {
       { c: 'crate', at: [54.4, 14] },
       { c: 'cardboard-boxes', at: [47.6, 16.8] },
     ],
-    lights: ([[4, 12], [10, 9], [19, 12.8], [27, 12], [35, 10.4], [43, 10], [54, 12]] as P[]).map((p) => ({ at: p, lumens: 2400 })),
+    lights: ([[4, 12], [10, 9], [19, 12.8], [27, 12], [35, 8.2], [43, 10], [54, 12]] as P[]).map((p) => ({ at: p, lumens: 2400 })),
   };
   const hatch = (x0: number, x1: number) => ({ ...rect(x0, 9.4, x1, 14.6), kind: 'railing' as const, t: 0.06 });
   const deck: FloorSpec = {
@@ -574,9 +592,19 @@ function station(): PlanContent {
       { c: 'weapon-crate', at: [19.8, 34.8] },
       { c: 'luggage-cart', at: [33.4, 25.8], face: 'E' },
       { c: 'puddle', at: [26, 16.6] },
+      // Nobody weeds the yard
+      ...at([[15, 45], [36.4, 45.2], [44.6, 39.4]], { c: 'puddle' }),
+      ...at([[2.4, 52], [48.4, 40], [48.2, 50.4]], { c: 'tree', w: 2.4, d: 2.4, h: 4.4 }),
     ],
     lights: ([[12, 9], [25, 5], [38, 9], [12.5, 2], [37.5, 2], [12, 16.6], [38, 16.6], [12, 26], [38, 24.6], [25, 21], [12, 20.5], [37, 28.5], [37, 20.5]] as P[]).map((p) => ({ at: p, lumens: 2400 })),
   };
+  ground.items.push(...weeds(5077, ground.items, [
+    [[0.8, 52.4, 49.2, 53.4], 22, ['tall-grass', 'bush', 'fern', 'tall-grass']],
+    [[2, 44.4, 48, 45.8], 22, ['tall-grass']],
+    [[0.7, 37.4, 1.6, 51], 7],
+    [[48.4, 37.4, 49.3, 51], 7],
+    [[9, 37, 23, 38.4], 5],
+  ], 1.2));
   const hole = (x0: number, y0: number, x1: number, y1: number) => ({ ...rect(x0, y0, x1, y1), kind: 'railing' as const, t: 0.06 });
   const gallery: FloorSpec = {
     outline: [[0, 0, 50, 36]],

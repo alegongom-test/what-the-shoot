@@ -8,7 +8,7 @@ import { LADDER, weaponById } from './weapons';
  * Game modes. A mode is data plus a few hooks the match calls; adding one means adding an entry
  * here. Hooks change scores through the match, which handles everything else.
  */
-export type ModeId = 'ffa' | 'tdm' | 'gungame' | 'madgame' | 'zone' | 'practice' | 'horde' | 'bosses' | 'props';
+export type ModeId = 'ffa' | 'tdm' | 'gungame' | 'madgame' | 'zone' | 'practice' | 'horde' | 'bosses' | 'props' | 'arena' | 'chase';
 
 export interface ModeDef {
   id: ModeId;
@@ -27,13 +27,19 @@ export interface ModeDef {
   bosses?: boolean;
   /** Some hide in the shape of an object and the rest look for them (see Hunt). */
   hide?: boolean;
+  /** One life each, found weapons and a ring that closes: the last one standing wins (see Arena). */
+  last?: boolean;
+  /** Two, in a helicopter and a 4x4, after the rest (see Chase). */
+  chase?: boolean;
   /** Which kills in a row earn rewards, if not the usual ones. */
   rewards?: RewardKind;
   /** Points to win, and match length in seconds (0: no limit). */
   scoreLimit: number;
   timeLimit: number;
-  /** Everybody uses their own loadout, the mode hands out the weapons, or they're bought. */
-  loadout: 'free' | 'ladder' | 'shop';
+  /** Everybody uses their own loadout, the mode hands out the weapons, they're bought, or they're found. */
+  loadout: 'free' | 'ladder' | 'shop' | 'found' | 'kit';
+  /** The map made for it. */
+  home?: string;
   /** Which ones the mode hands out, in order. */
   ladder?: readonly string[];
   pickups: boolean;
@@ -191,6 +197,38 @@ export const MODES: ModeDef[] = [
     loadout: 'free',
     pickups: true,
     infiniteAmmo: true,
+  },
+  {
+    id: 'arena',
+    name: 'Juegos del hambre',
+    description: 'Una vida y una pistola. Tienes 10 segundos para coger el arma del centro, igual para todos. Después, busca cofres y no te quedes fuera de la zona cuando se cierre. Gana el último en pie.',
+    teams: false,
+    last: true,
+    max: 16,
+    home: 'arena',
+    scoreLimit: 0,
+    timeLimit: 0,
+    loadout: 'found',
+    pickups: false,
+    onKill: (_m, k, v) => {
+      if (k && k !== v) k.score++;
+    },
+  },
+  {
+    id: 'chase',
+    name: 'Caza del humano',
+    description: 'Dos cazadores, en helicóptero y en todoterreno, contra los que van a pie con tres misiles de cada. Una vida y una zona que cambia de sitio. Si alguien aguanta diez minutos, ganan los de a pie.',
+    teams: false,
+    chase: true,
+    max: 12,
+    home: 'valley',
+    scoreLimit: 0,
+    timeLimit: 0,
+    loadout: 'kit',
+    pickups: false,
+    onKill: (_m, k, v) => {
+      if (k && k !== v) k.score += v.team === 'a' ? 3 : 2;
+    },
   },
   {
     id: 'practice',

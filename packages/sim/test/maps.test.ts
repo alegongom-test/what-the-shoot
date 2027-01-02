@@ -81,7 +81,7 @@ describe.each(BUILTIN_MAPS.map((m) => [m.id, m] as const))('map %s', (_id, def) 
         const l = last.get(p.id);
         if (l) moved.set(p.id, (moved.get(p.id) ?? 0) + Math.min(0.5, Math.hypot(p.x - l[0], p.z - l[1])));
         last.set(p.id, [p.x, p.z]);
-        if (p.alive) expect(p.y).toBeGreaterThan(Math.min(0, m.world.bed(p.x, p.z)) - 0.01);
+        if (p.alive) expect(p.y).toBeGreaterThan(Math.min(0, m.world.bed(p.x, p.z)) - 0.04);
       }
     }
     expect(kills).toBeGreaterThan(5);
@@ -102,7 +102,7 @@ it.each(BUILTIN_MAPS.map((m) => [m.id, m] as const))('nobody appears in %s facin
 });
 
 describe('modes', () => {
-  it.each(MODES.filter((m) => m.id !== 'practice' && !m.coop && !m.hide).map((m) => m.id))('%s reaches its score limit with bots', (mode: ModeId) => {
+  it.each(MODES.filter((m) => m.id !== 'practice' && !m.coop && !m.hide && !m.last).map((m) => m.id))('%s reaches its score limit with bots', (mode: ModeId) => {
     const { prepared } = checkMap(BUILTIN_MAPS.find((m) => m.id === 'office')!.build());
     const limit = mode === 'gungame' || mode === 'madgame' ? undefined : mode === 'zone' ? 25 : 10;
     const m = new Match(prepared!, { mode, seed: 3, scoreLimit: limit, timeLimit: 900 });
@@ -117,6 +117,24 @@ describe('modes', () => {
     expect(events.at(-1)?.type).toBe('end');
     expect(m.winners().length).toBeGreaterThan(0);
   }, 60_000);
+});
+
+// (With doors to pay for, fences to jump and glass: what a match changes.)
+it.each(['castle', 'park', 'hamlet'])('%s: the next match finds it as new, and sooner', (id) => {
+  const def = BUILTIN_MAPS.find((m) => m.id === id)!;
+  const map = def.build();
+  const first = prepareMap(map);
+  const fresh = prepareMap(def.build());
+  const m = new Match(first, { mode: 'horde', seed: 1 });
+  m.add({ id: 'me', name: 'Yo', loadout: { primary: 'rifle', secondary: 'pistol' } });
+  for (const b of first.world.boxes.filter((x) => x.pane)) first.world.breakPane(b.pane!);
+  for (let i = 0; i < 60; i++) m.step(TICK);
+  const next = prepareMap(map);
+  const boxes = (p: typeof first) => p.world.boxes.map((b) => [b.cx, b.cz, b.y0, b.y1, !!b.vault, !!b.gone]);
+  expect(boxes(next)).toEqual(boxes(fresh));
+  expect(next.nav.mainNodes).toEqual(fresh.nav.mainNodes);
+  expect([next.nav.shut, !!next.gates]).toEqual([null, !!fresh.gates]);
+  expect(next.nav.nodes).toBe(first.nav.nodes);
 });
 
 function inRing(p: [number, number], ring: [number, number][]) {

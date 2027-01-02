@@ -1,4 +1,4 @@
-import { noTotals, RANKINGS, Report, SKINS, type MatchList, type Profile, type RankingId, type ServiceInfo, type Source } from '@wts/account';
+import { LESSONS, noTotals, RANKINGS, Report, SKINS, type MatchList, type Profile, type RankingId, type ServiceInfo, type Source } from '@wts/account';
 import { makeTicket, sameKey } from '@wts/account/ticket';
 import { parseSkin } from '@wts/render/skin';
 import { Hono, type Context } from 'hono';
@@ -7,7 +7,7 @@ import { cors } from 'hono/cors';
 import type { Db } from 'mongodb';
 import { z } from 'zod';
 import type { ApiConfig } from './config';
-import { addMatch, globalStats, listMatches, playerOf, putSkin, ranking, rename, saveMatch, sentLately, wear } from './store';
+import { addMatch, globalStats, learn, listMatches, playerOf, putSkin, ranking, rename, saveMatch, sentLately, wear } from './store';
 
 export interface User {
   id: string;
@@ -25,6 +25,7 @@ export interface AppParts {
 }
 const Name = z.string().transform((s) => s.replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 16)).pipe(z.string().min(1));
 const Slot = z.coerce.number().int().min(0).max(SKINS - 1);
+const Course = z.object({ done: z.array(z.string().regex(/^[a-z0-9-]{1,24}$/)).max(LESSONS), out: z.boolean() });
 const Results = z.array(z.object({ user: z.string().min(1).max(64), name: z.string().max(40), report: Report })).max(64);
 
 /** Everything under /api. It's given the database and who's asking, so it runs anywhere and can be tested. */
@@ -76,8 +77,8 @@ export function createApp({ db, config, userOf, hasPassword, auth }: AppParts) {
     return next();
   });
   const profile = async (user: User): Promise<Profile> => {
-    const { name, skins, active } = await playerOf(db, user.id, user.name);
-    return { id: user.id, name, email: user.email, skins, active, password: (await hasPassword?.(user.id)) ?? true };
+    const { name, skins, active, course } = await playerOf(db, user.id, user.name);
+    return { id: user.id, name, email: user.email, skins, active, password: (await hasPassword?.(user.id)) ?? true, course: course ?? null };
   };
   app.get('/me', async (c) => c.json(await profile(c.var.user)));
   app.put('/me/name', async (c) => {
@@ -101,6 +102,14 @@ export function createApp({ db, config, userOf, hasPassword, auth }: AppParts) {
     const p = await playerOf(db, c.var.user.id, c.var.user.name);
     if (!slot.success || !p.skins[slot.data]) return no(c, 400, 'En ese hueco no hay ningún personaje.');
     await wear(db, p._id, slot.data);
+    return c.json(await profile(c.var.user));
+  });
+  /** How far one has got in the tutorial. */
+  app.put('/me/course', async (c) => {
+    const course = Course.safeParse(await c.req.json().catch(() => null));
+    const p = await playerOf(db, c.var.user.id, c.var.user.name);
+    if (!course.success || new Set([...(p.course?.done ?? []), ...course.data.done]).size > LESSONS) return no(c, 400, 'Esas lecciones no son válidas.');
+    await learn(db, p._id, course.data);
     return c.json(await profile(c.var.user));
   });
   /** What the match server asks for to know who one is. */

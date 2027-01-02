@@ -179,8 +179,8 @@ const MODELS: Record<string, (m: Metres, c: string) => void> = {
   },
   'flat-wagon': (m, c) => {
     bogies(m, 4, 0.78, c);
-    for (const i of range(16)) m.box([-1.3, 1.3, 0.76, 0.9, -3.9 + i * 0.4875, -3.9 + (i + 1) * 0.4875 - 0.012], i % 3 ? '#7a6048' : '#6d5540');
-    m.pair([1.26, 1.3, 0.62, 0.88, -3.9, 3.9], c, 0.5);
+    for (const i of range(16)) m.box([-1.285, 1.285, 0.76, 0.9, -3.9 + i * 0.4875, -3.9 + (i + 1) * 0.4875 - 0.012], i % 3 ? '#7a6048' : '#6d5540');
+    m.pair([1.285, 1.3, 0.62, 0.88, -3.9, 3.9], c, 0.5);
     for (const s of [-1, 1]) for (const z of [-3, -1, 1, 3]) m.box([s * 1.28 - 0.04, s * 1.28 + 0.02, 0.6, 0.75, z - 0.08, z + 0.08], '#d8a02a');
   },
   'tank-wagon': (m, c) => {
@@ -424,6 +424,156 @@ const MODELS: Record<string, (m: Metres, c: string) => void> = {
     m.hull([octagon(3.05, 3.42), octagon(1.3, 4.25), octagon(0.12, 4.55)], '#3f6f62');
     m.lathe([[0.1, 4.5], [0.14, 4.6], [0.04, 4.7], [0.015, 4.9], [0, 4.9]], '#c9a13a');
   },
+  'arena-monument': (m, c) => {
+    // Four horns of gold, each on its stone, that hold up the fire.
+    const gold = m.b.paint(c, 0.3);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const [x, z] = [sx * 2.35, sz * 2.35];
+      m.box([x - 0.6, x + 0.6, 0, 0.25, z - 0.6, z + 0.6], '#8f8676');
+      m.box([x - 0.45, x + 0.45, 0.25, 0.9, z - 0.45, z + 0.45], '#a39a8c');
+      const along: [number, number, number][] = [[2.35, 0.9, 0.3], [2.5, 2.2, 0.27], [2.35, 3.6, 0.22], [1.8, 4.9, 0.17], [0.95, 5.8, 0.12]];
+      for (let i = 0; i + 1 < along.length; i++) {
+        const [a, b] = [along[i]!, along[i + 1]!];
+        m.rod([sx * a[0], a[1], sz * a[0]], [sx * b[0], b[1], sz * b[0]], (a[2] + b[2]) / 2, gold);
+        m.ball([sx * b[0], b[1], sz * b[0]], [b[2], b[2], b[2]], gold, 8);
+      }
+    }
+    m.ring([0, 5.8, 0], 1.3, 0.1, gold);
+    m.lathe([[0, 5.5], [0.5, 5.6], [1.05, 6.05], [1.15, 6.3], [1, 6.3], [0, 6]], shade(c, -0.15));
+    for (const [r, h, k] of [[0.75, 7.1, '#e2571e'], [0.5, 7.4, '#f39a2b'], [0.25, 7.6, '#ffe08a']] as const) m.lathe([[r * 0.8, 6.1], [r, 6.4], [r * 0.55, 6.1 + (h - 6.1) * 0.65], [0, h]], m.b.paint(k, 0.9), [0, 0, 0], 10);
+  },
+  'arena-floor': (m, c) => {
+    // Rings of stone, with sixteen rays: one to each place.
+    for (const [r, y, k] of [[15, 0.012, -0.12], [14.4, 0.016, 0.04], [10.6, 0.02, -0.18], [10.2, 0.024, 0], [5.2, 0.028, -0.18], [4.9, 0.032, 0.1]] as const) m.lathe([[r, 0], [r, y], [0, y]], shade(c, k), [0, 0, 0], 48);
+    for (const i of range(16)) {
+      const a = ((i + 0.5) / 16) * TAU;
+      const [u, v] = [Math.cos(a), Math.sin(a)];
+      const at = (r: number, s: number, y: number): P3 => [u * r - v * s, y, v * r + u * s];
+      m.hull([0.0, 0.035].map((y) => [at(5.2, -0.09, y), at(14.4, -0.2, y), at(14.4, 0.2, y), at(5.2, 0.09, y)]), shade(c, -0.25));
+      m.lathe([[0.7, 0], [0.7, 0.035], [0, 0.035]], shade(c, -0.3), [u * 12.6, 0, v * 12.6], 16);
+    }
+  },
+  'dirt-track': (m, c) => {
+    const edge = (s: number, k: number) => range(13).map((i): [number, number] => [s * (1.32 + 0.16 * Math.sin(i * 2.1 + k)), -5 + (i / 12) * 10]);
+    const ring = [...edge(-1, 1), ...edge(1, 4).reverse()];
+    m.hull([0, 0.016].map((y) => ring.map(([x, z]): P3 => [x, y, z])), c);
+    for (const s of [-0.62, 0.62]) m.box([s - 0.2, s + 0.2, 0, 0.02, -5, 5], shade(c, -0.12));
+  },
+  corn: (m, c) => {
+    for (const i of range(9)) {
+      const [x, z] = [((i % 3) - 1) * 0.48 + Math.sin(i * 2.7) * 0.1, (Math.floor(i / 3) - 1) * 0.42 + Math.cos(i * 1.9) * 0.1];
+      const h = 1.75 + ((i * 37) % 10) * 0.03;
+      m.rod([x, 0, z], [x, h, z], 0.018, shade(c, -0.1));
+      for (const k of range(5)) {
+        const a = k * 2.5 + i;
+        const [u, v] = [Math.cos(a), Math.sin(a)];
+        const y = 0.35 + k * 0.28;
+        const at = (r: number, up: number, s: number): P3 => [Math.max(-0.75, Math.min(0.75, x + u * r - v * s)), y + up, Math.max(-0.65, Math.min(0.65, z + v * r + u * s))];
+        m.hull([[at(0, 0, -0.03), at(0, 0, 0.03), at(0, 0.01, 0)], [at(0.2, 0.22, -0.04), at(0.2, 0.22, 0.04), at(0.2, 0.23, 0)], [at(0.42, 0.06, -0.01), at(0.42, 0.06, 0.01), at(0.42, 0.07, 0)]], shade(c, (k % 3) * 0.08 - 0.06));
+      }
+      m.ball([x + 0.05, 1.05, z], [0.035, 0.12, 0.035], '#e0b83a', 6);
+      m.lathe([[0.008, h], [0.03, h + 0.1], [0, 2.1]], '#c9a96a', [x, 0, z], 5);
+    }
+  },
+  tractor: (m, c) => {
+    const body = m.b.paint(c, 0.35);
+    for (const x of [-0.78, 0.78]) {
+      m.wheel(x, -0.95, 0.82, 0.42, '#d8b43a');
+      m.wheel(x * 0.92, 1.25, 0.46, 0.26, '#d8b43a');
+    }
+    m.box([-0.34, 0.34, 0.5, 0.85, -1.4, 1.5], DARK, 0.6);
+    m.hull([[[-0.42, 0.8, 0], [0.42, 0.8, 0], [0.42, 1.5, 0], [-0.42, 1.5, 0]], [[-0.36, 0.8, 1.7], [0.36, 0.8, 1.7], [0.34, 1.38, 1.7], [-0.34, 1.38, 1.7]]], body);
+    m.box([-0.3, 0.3, 0.88, 1.3, 1.7, 1.73], DARK, 0.8);
+    m.box([-0.6, 0.6, 0.85, 1.05, -1.3, 0], body);
+    m.pair([0.56, 0.98, 1.66, 1.74, -1.55, -0.35], body);
+    m.box([-0.3, 0.3, 1.05, 1.2, -1.1, -0.6], '#2b2d31');
+    m.box([-0.3, 0.3, 1.2, 1.7, -1.2, -1.08], '#2b2d31');
+    for (const x of [-0.56, 0.56]) for (const z of [-1.3, -0.05]) m.rod([x, 1.05, z], [x, 2.4, z], 0.035, DARK);
+    m.box([-0.68, 0.68, 2.4, 2.5, -1.45, 0.1], body);
+    m.rod([0, 1.35, -0.1], [0, 1.6, -0.35], 0.025, DARK);
+    m.ring([0, 1.62, -0.36], 0.17, 0.02, DARK);
+    m.rod([0.26, 1.4, 1], [0.26, 2.15, 1], 0.045, DARK);
+  },
+  'car-wreck': (m, c) => {
+    const rust = m.b.paint(c, 0.9);
+    const low = (y: number, w: number, a: number, b: number): P3[] => [[-w, y, a], [w, y, a], [w, y, b], [-w, y, b]];
+    m.hull([low(0.12, 0.84, -2.05, 2.05), low(0.5, 0.95, -2.1, 2.1), low(0.78, 0.9, -2.05, 1.95)], rust);
+    m.box([-0.72, 0.72, 0.78, 0.84, 0.75, 1.8], shade(c, -0.2));
+    for (const x of [-0.78, 0.78]) {
+      m.rod([x, 0.76, 0.7], [x * 0.84, 1.22, 0.05], 0.045, rust);
+      m.rod([x, 0.76, -1.35], [x * 0.84, 1.22, -0.95], 0.05, rust);
+      m.rod([x, 0.76, -0.35], [x * 0.84, 1.22, -0.4], 0.04, rust);
+    }
+    m.box([-0.7, 0.7, 1.2, 1.28, -1, 0.1], shade(c, 0.12), 0.9);
+    m.box([-0.66, 0.66, 0.78, 1.05, -0.6, -0.45], '#3a3330', 0.9);
+    for (const [x, z] of [[-0.84, 1.3], [0.84, -1.3]] as const) m.b.wheel(m.p([x, 0.3, z]), 0.24, 0.1, '#6b5a4a', 'x');
+    for (const x of [-0.62, 0.62]) m.drum([[0, 2.06], [0.13, 2.08], [0.13, 2.1], [0, 2.1]], DARK, [x, 0.56, 0], 12);
+  },
+  'scrap-heap': (m, c) => {
+    const ring = (r: number, y: number, k: number): P3[] => range(9).map((i) => {
+      const a = (i / 9) * TAU;
+      const q = r * (0.86 + 0.14 * Math.sin(i * 2.4 + k));
+      return [Math.cos(a) * q * 1.88, y, Math.sin(a) * q * 1.58];
+    });
+    m.hull([ring(1, 0, 0), ring(0.9, 0.5, 1), ring(0.6, 1.15, 2), ring(0.26, 1.6, 3)], m.b.paint(c, 0.95));
+    const bits: [Box, string][] = [[[-0.9, 0.1, 1.1, 1.3, -0.5, 0.6], '#8a3b2e'], [[0.3, 1.2, 0.7, 1, -0.9, 0.1], '#5f6f78'], [[-1.5, -0.7, 0.35, 0.8, 0.3, 1], '#a9793a'], [[-0.2, 0.5, 1.4, 1.75, -0.35, 0.2], '#9aa1a8'], [[0.7, 1.5, 0.2, 0.6, 0.4, 1.1], '#4f6b5a'], [[-1.1, -0.4, 0.6, 1, -1.2, -0.6], '#6b5a4a']];
+    for (const [b, k] of bits) m.box(b, k, 0.8);
+    m.rod([-1.2, 0.5, 0.6], [0.4, 2, -0.1], 0.05, METAL);
+    m.rod([1.3, 0.3, -0.9], [0.1, 1.9, 0.4], 0.04, '#8a5a3c');
+    m.ring([0.9, 1.02, 0.5], 0.32, 0.11, RUBBER);
+    m.ring([-0.7, 1.36, 0.1], 0.3, 0.1, RUBBER, 'z');
+  },
+  'tyre-stack': (m, c) => {
+    for (const i of range(5)) m.ring([Math.sin(i * 2) * 0.02, 0.105 + i * 0.21, Math.cos(i * 3) * 0.02], 0.25, 0.104, shade(c, (i % 2) * 0.06));
+  },
+  excavator: (m, c) => {
+    const paint = m.b.paint(c, 0.4);
+    for (const s of [-1, 1]) {
+      m.hull([s * 0.85, s * 1.38].map((x) => ([[-3.4, 0.25], [-3.1, 0], [-0.5, 0], [-0.2, 0.25], [-0.2, 0.6], [-0.5, 0.85], [-3.1, 0.85], [-3.4, 0.6]] as const).map(([z, y]): P3 => [x, y, z])), RUBBER);
+      for (const z of [-2.9, -2.1, -1.4, -0.7]) m.b.wheel(m.p([s * 1.36, 0.42, z]), 0.24, 0.06, METAL, 'x');
+    }
+    m.box([-0.9, 0.9, 0.45, 1, -3, -0.6], DARK, 0.6);
+    m.box([-1.2, 1.2, 1, 1.9, -3.7, -0.9], paint);
+    m.box([-1.15, 1.15, 1.9, 2.1, -3.65, -2.3], shade(c, -0.15));
+    m.box([-1.2, -0.2, 1, 2.9, -1.6, -0.3], glass('#1f3a4a', 0.96));
+    m.box([-1.25, -0.15, 2.9, 3, -1.7, -0.2], paint);
+    m.hull([[[0.1, 1.4, -1.2], [0.5, 1.4, -1.2], [0.5, 1.9, -1.2], [0.1, 1.9, -1.2]], [[0.1, 3.6, 0.9], [0.5, 3.6, 0.9], [0.5, 4.2, 0.9], [0.1, 4.2, 0.9]], [[0.1, 3.3, 2.2], [0.5, 3.3, 2.2], [0.5, 3.7, 2.2], [0.1, 3.7, 2.2]]], paint);
+    m.hull([[[0.14, 3.7, 1.9], [0.46, 3.7, 1.9], [0.46, 3.3, 2.5], [0.14, 3.3, 2.5]], [[0.14, 1, 2.9], [0.46, 1, 2.9], [0.46, 0.9, 3.2], [0.14, 0.9, 3.2]]], shade(c, -0.1));
+    m.hull([[[-0.2, 1.1, 2.7], [0.8, 1.1, 2.7], [0.8, 1, 3.4], [-0.2, 1, 3.4]], [[-0.2, 0.05, 2.5], [0.8, 0.05, 2.5], [0.8, 0.3, 3.7], [-0.2, 0.3, 3.7]]], '#4a4f55');
+    m.rod([0.3, 1.5, -0.6], [0.3, 3.2, 0.7], 0.08, METAL);
+  },
+  'rock-shelter': (m, c) => {
+    // Two stones and another fallen on top: nobody sees in from above.
+    const stone = (x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, k: number): P3[][] => [[y0, 0.94], [(y0 + y1) / 2, 1], [y1, 0.84]].map(([y, s], j) => range(8).map((i): P3 => {
+      const a = ((i + 0.5) / 8) * TAU;
+      const q = s! * (0.93 + 0.07 * Math.sin(i * 2.3 + k + j));
+      return [(x0 + x1) / 2 + Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** 0.5 * ((x1 - x0) / 2) * q, y! + Math.sin(i * 1.7 + k) * (y === y0 && !y0 ? 0 : 0.05), (z0 + z1) / 2 + Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** 0.5 * ((z1 - z0) / 2) * q];
+    }));
+    m.hull(stone(-2.4, -1.3, -1.7, 1.5, 0, 2.3, 0), m.b.paint(shade(c, -0.08), 1));
+    m.hull(stone(1.2, 2.4, -1.5, 1.8, 0, 2.35, 2), m.b.paint(c, 1));
+    m.hull(stone(-2.5, 2.5, -1.9, 1.9, 2.25, 3.05, 4), m.b.paint(shade(c, 0.07), 1));
+  },
+  'gas-canopy': (m, c) => {
+    for (const x of [-3.6, 3.6]) {
+      m.box([x - 0.9, x + 0.9, 0, 0.14, -1.6, 1.6], '#b5b1a8', 0.9);
+      for (const z of [-1.2, 1.2]) m.box([x - 0.16, x + 0.16, 0.14, 4.1, z - 0.16, z + 0.16], '#e6e4dc', 0.5);
+    }
+    m.box([-5.4, 5.4, 4.1, 4.8, -3.4, 3.4], WHITE, 0.5);
+    m.box([-5.5, 5.5, 4.25, 4.65, -3.5, 3.5], m.b.paint(c, 0.4));
+    m.box([-5.3, 5.3, 4.8, 4.9, -3.3, 3.3], '#8f9296', 0.9);
+    for (const x of [-3, 0, 3]) for (const z of [-1.6, 1.6]) m.box([x - 0.5, x + 0.5, 4.07, 4.1, z - 0.18, z + 0.18], glow('#fff6df', 1));
+  },
+  'gas-pump': (m, c) => {
+    m.box([-0.45, 0.45, 0, 0.1, -0.25, 0.25], '#8f9296', 0.9);
+    m.box([-0.36, 0.36, 0.1, 1.45, -0.2, 0.2], m.b.paint(c, 0.35));
+    m.box([-0.4, 0.4, 1.45, 1.7, -0.22, 0.22], WHITE, 0.4);
+    for (const s of [-1, 1]) {
+      m.box([-0.26, 0.26, 0.95, 1.32, s * 0.2 - 0.012, s * 0.2 + 0.012], DARK, 0.3);
+      m.box([-0.2, 0.2, 1.12, 1.26, s * 0.215 - 0.006, s * 0.215 + 0.006], glow('#9fe0c0', 0.8));
+      m.rod([s * 0.38, 0.5, 0], [s * 0.42, 1.1, 0], 0.025, RUBBER);
+      m.box([s * 0.4 - 0.04, s * 0.4 + 0.04, 1, 1.25, -0.05, 0.1], RUBBER);
+    }
+  },
   statue: (m, c) => {
     m.box([-0.6, 0.6, 0, 0.25, -1.2, 1.2], '#a39a8c');
     m.box([-0.5, 0.5, 0.25, 1.3, -1.05, 1.05], '#b5ab9b');
@@ -523,10 +673,11 @@ const MODELS: Record<string, (m: Metres, c: string) => void> = {
     m.bar([[-0.14, 2.1], [0.14, 2.1], [0.08, 2.2], [-0.08, 2.2]], -4, 4, shade(c, -0.15));
     for (const s of [-1, 1]) {
       const z = s * 3.6;
-      for (const i of range(n)) {
-        const y = 0.0 + (i * 2) / n;
-        const w = 3.75 - (i * 3.75) / n;
-        m.box([-w, w, y, y + 2 / n + (i === n - 1 ? 0 : 0.001), z - 0.08, z + 0.08], '#8d6748');
+      // (In low steps, each as wide as the tiles leave at its top.)
+      for (const i of range(n * 2)) {
+        const y = i / n;
+        const w = Math.min(3.75, 4.17 - (2 * (i + 1)) / n);
+        m.box([-w, w, y, y + 1 / n + (i === n * 2 - 1 ? 0 : 0.001), z - 0.08, z + 0.08], '#8d6748');
       }
       m.drum([[0, 0], [0.34, 0], [0.34, 0.03]], '#e9e4d8', [0, 0.95, z + (s > 0 ? 0.08 : -0.11)], 16);
       m.drum([[0, 0], [0.25, 0], [0.25, 0.04]], glass('#27465a', 0.95), [0, 0.95, z + (s > 0 ? 0.085 : -0.125)], 16);
@@ -548,7 +699,8 @@ const MODELS: Record<string, (m: Metres, c: string) => void> = {
       wall(2.95, side, 3.5, 4.9);
       wall(0.74, 1.95, -6, 3.5);
       wall(2.5, side, -6, 3.5);
-      for (const i of range(7)) wall(1.95, 2.5, -6 + i * 1.5, -5.15 + i * 1.5 + (i === 6 ? 0.25 : 0));
+      // (The last one ends where the door begins.)
+      for (const i of range(7)) wall(1.95, 2.5, -6 + i * 1.5, Math.min(3.5, -5.15 + i * 1.5));
       // A stripe along it, and the seats inside.
       m.box([s * (half + 0.006) - 0.006, s * (half + 0.006) + 0.006, 1.5, 1.72, -6, 3.5], '#c8402f', 0.5);
       for (const k of [0, 1]) m.box([Math.min(s * 1.66, s * 1.2), Math.max(s * 1.66, s * 1.2), 1.3, 1.36, -4.6 + k * 4, -1.4 + k * 4], '#b3402f', 0.9);

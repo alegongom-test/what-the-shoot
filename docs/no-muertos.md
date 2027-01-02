@@ -71,6 +71,8 @@ Se abre en cualquier momento, pero la partida no se detiene.
 
 **Precios que suben:** cada arma que compra una persona le encarece 500 puntos las siguientes, y cada mejora, 500 las siguientes mejoras. Son dos cuentas distintas y duran toda la partida. El arma del baúl cuesta siempre lo mismo y no cuenta.
 
+**Caja de puntos:** en la pestaña «Caja» de la tienda, cualquier jugador puede dejar puntos para los demás. Se queda la mitad de lo que se deja, y cualquiera puede sacarlo. Los bots no la usan, y lo que haya se pierde al acabar la partida.
+
 **Cambiar de arma:** se llevan dos, o tres con la mejora «Tercera arma». Si no queda hueco, la tienda avisa de que se pierde una y deja elegir cuál, con sus accesorios a la vista.
 
 ## Armas locas

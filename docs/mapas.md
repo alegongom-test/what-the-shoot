@@ -29,6 +29,7 @@ No hace falta nada más: el menú, la miniatura, el editor, los bots, los no mue
 | `sea` | Con `border: 'sea'`, altura del agua respecto al suelo de la planta baja. El submarino usa `4.5`, para quedar medio hundido | `-0.6` |
 | `gravity` | De 0.2 a 1 (la de la Tierra). Con 0.4 se saltan unos 2,4 m | `1` |
 | `sealed` | `true` pone una cúpula: nadie pasa del muro exterior, sube a los tejados ni se queda de pie en algo de más de 1,6 m | `false` |
+| `arena` | `{ p: [x, y], r }`: centro y radio del corro donde empiezan los Juegos del hambre. Tiene que ser llano y estar despejado | Se usan los puntos de aparición |
 | `lifts` | Hasta 8 ascensores | Ninguno |
 | `spawns`, `pickups`, `zones` | Puntos a mano, solo en la planta baja | Se reparten solos por todo el mapa |
 
@@ -71,7 +72,7 @@ export const casa = () => buildPlan('house', planta, [{ name: 'Primera', floor: 
 - **Muros:** se escriben por su línea central. Donde uno toca a otro se unen solos. `t` es el grosor y `h` la altura. Los tipos bajos (`parapet`, `railing`, `fence`, `stone-wall`…) están en `WALL_KINDS`, en `packages/core/src/schema.ts`. `glass-wall` es una pared entera de cristal que se rompe por paneles, y `armor-glass`, una que no se rompe. En las dos valen las puertas, pero no las ventanas.
 - **Salas:** cada recinto cerrado necesita una entrada en `rooms` con un punto que caiga dentro. Si falta o sobra alguna, `buildPlan` da un error que dice dónde.
 - **Huecos:** `at` tiene que estar justo sobre la línea del muro y caber entero en su tramo. Un muro que llega a otro lo parte en dos tramos.
-- **Objetos:** `c` es el identificador del catálogo (`packages/core/src/catalog.ts`, `objects.ts` y `themed.ts`). `w`, `d`, `h` y `color` lo cambian, `z` lo eleva, `wall: true` lo pega a la pared y `onPrev: true` lo pone sobre el anterior.
+- **Objetos:** `c` es el identificador del catálogo (`packages/core/src/catalog.ts`, `objects.ts` y `themed.ts`). `w`, `d`, `h` y `color` lo cambian, `z` lo eleva, `turn` lo gira esos grados de más, `wall: true` lo pega a la pared y `onPrev: true` lo pone sobre el anterior.
 - **Suelos y acabados:** `FLOOR_TYPES` y `WALL_FINISHES`, en `catalog.ts`. Para pintar las salas por su nombre está `paint(plano, { Salón: '#e3d6bf' })`.
 
 ### Al aire libre

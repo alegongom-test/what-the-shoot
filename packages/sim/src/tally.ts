@@ -117,11 +117,16 @@ export class Tally {
     const { since, run: _, open: __, ...counted } = row;
     const all = match.players.filter((q) => !q.foe && !q.decoyOf);
     const winners = match.winners();
+    // Whoever has fallen in the hunger games has finished: nothing is left halfway by not watching the rest.
+    const fell = !!match.arena?.out.includes(id);
+    // (And who only came to watch has nothing to tell.)
+    if (match.arena && !p.alive && !fell) return null;
+    if (fell) left = false;
     return {
       mode: match.mode.id, map: this.map.id, mapName: this.map.name, rules: cleanRules(match.rules, match.mode), people, players: all.length,
       seconds: Math.round(match.time - since),
-      won: left || match.mode.coop || !winners.length ? null : winners.includes(id),
-      place: 1 + all.filter((q) => q.score > p.score).length,
+      won: fell && !winners.length ? false : left || match.mode.coop || !winners.length ? null : winners.includes(id),
+      place: match.arena ? 1 + match.ranking().indexOf(p) : 1 + all.filter((q) => q.score > p.score).length,
       score: Math.round(p.score), kills: p.kills, deaths: p.deaths, assists: p.assists,
       ...counted, damage: Math.round(row.damage), round: match.horde?.round ?? 0, left,
     };

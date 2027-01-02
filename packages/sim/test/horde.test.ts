@@ -198,6 +198,22 @@ describe('la gente', () => {
 });
 
 describe('la tienda', () => {
+  it('la caja guarda la mitad de lo que dejan las personas, para cualquiera', () => {
+    const { m, me } = game();
+    const mate = m.add({ id: 'otra', name: 'Otra', loadout: { primary: 'rifle', secondary: 'pistol' } });
+    const bot = m.add({ id: 'bot', name: 'Bot', bot: 'normal', loadout: { primary: 'rifle', secondary: 'pistol' } });
+    for (const p of [me, mate, bot]) Object.assign(p, { alive: true, points: 1000 });
+    m.drain();
+    for (const x of ['c:+1001', 'c:+5', 'c:+0', 'c:-1', 'c:+1.5', 'c:+1e3', 'c:+-20', 'c:']) expect([x, m.buy(me, x)]).toEqual([x, false]);
+    expect(m.buy(me, 'c:+501')).toBe(true);
+    expect([me.points, m.horde!.box]).toEqual([499, 250]);
+    expect(m.drain().find((e) => e.type === 'box')).toMatchObject({ player: me.id, points: 501, left: 250 });
+    expect(m.buy(bot, 'c:+100')).toBe(false);
+    expect(m.buy(bot, 'c:-100')).toBe(false);
+    expect(m.buy(mate, 'c:-251')).toBe(false);
+    expect(m.buy(mate, 'c:-200')).toBe(true);
+    expect([mate.points, m.horde!.box]).toEqual([1200, 50]);
+  });
   it('vende armas, accesorios y lo demás, si hay puntos y tiene sentido', () => {
     const g = game();
     const { m, me } = g;

@@ -4,6 +4,8 @@ import type { MatchStart } from '@wts/net';
 import { MODES, type ModeId } from '@wts/sim';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue';
 import { account, askMedals, countMedals, entered, finished, lookWho, mayPlayOnline, seeMedals } from './account';
+import type { Chapter } from './course/course';
+import { begins, leaveCourse, left } from './course/progress';
 import type { GameOptions } from './engine/Game';
 import { device } from './engine/device';
 import { link } from './engine/link';
@@ -11,6 +13,7 @@ import { startPadMenu } from './engine/padMenu';
 import { character, loadout, settings } from './settings';
 import CharacterEditor from './ui/CharacterEditor.vue';
 import GameView from './ui/GameView.vue';
+import LessonsScreen from './ui/LessonsScreen.vue';
 import LoginPanel from './ui/LoginPanel.vue';
 import MainMenu from './ui/MainMenu.vue';
 import MedalToast from './ui/MedalToast.vue';
@@ -21,7 +24,7 @@ onBeforeUnmount(() => stopPad());
 // The focus is drawn thicker while it's moved with the pad.
 watchEffect(() => document.documentElement.classList.toggle('pad', device.pad));
 
-const screen = ref<'menu' | 'character' | 'game'>('menu');
+const screen = ref<'menu' | 'character' | 'lessons' | 'game'>('menu');
 const options = shallowRef<GameOptions>();
 const round = ref(0);
 const error = ref('');
@@ -30,7 +33,7 @@ const joining = ref('');
 /** What a match takes from the player's preferences. */
 function mine() {
   const { level, bots, allies, enemies, playerName } = settings;
-  return { rules: { ...settings.rules }, role: settings.role, level, bots, allies, enemies, loadout: loadout(), skin: JSON.parse(JSON.stringify(character.skin)), name: playerName.trim() || 'Yo' };
+  return { rules: { ...settings.rules }, role: settings.role, part: settings.part, level, bots, allies, enemies, loadout: loadout(), skin: JSON.parse(JSON.stringify(character.skin)), name: playerName.trim() || 'Yo' };
 }
 function open(o: GameOptions) {
   error.value = joining.value = '';
@@ -45,6 +48,17 @@ function play() {
   const map = settings.map === RANDOM_MAP ? randomMap(options.value?.map.id).build() : loadMap(settings.map);
   if (map) open({ map, mode: settings.mode, ...mine(), onResult: finished, onProgress: seeMedals });
   else error.value = 'Ese mapa ya no existe.';
+}
+/** A lesson of the tutorial: always the same match, whatever one likes to play. */
+function study(lesson: Chapter) {
+  const { map, mode, level = 'easy', bots = 0, allies = 0, enemies = 0, rules = {}, role = 'any', seat = 'any' } = lesson;
+  open({ map: loadMap(map)!, mode, ...mine(), level, bots, allies, enemies, rules, role, part: seat, ...(lesson.loadout && { loadout: lesson.loadout }), lesson });
+}
+/** Out of a lesson. Whoever goes away from the tutorial isn't put in it again. */
+function leaveLesson(to: 'menu' | 'lessons') {
+  leaveCourse();
+  leave();
+  screen.value = to;
 }
 link.onStart = (start: MatchStart) => {
   // With the code in the address, reloading the page comes back to the match.
@@ -111,15 +125,16 @@ function arrive() {
     const mode = q.get('mode');
     if (MODES.some((m) => m.id === mode)) settings.mode = mode as ModeId;
     play();
-  }
+  } else if (!note && begins()) study(left.value[0]!);
 }
 </script>
 
 <template>
   <LoginPanel v-if="!inside" :token="token" :note="note" @reset="token = ''" />
-  <GameView v-else-if="screen === 'game' && options" :key="round" :options="options" @leave="leave" @again="play" />
+  <GameView v-else-if="screen === 'game' && options" :key="round" :options="options" @leave="(m) => (options!.lesson && !m ? leaveLesson('menu') : leave(m))" @again="play" @lesson="study" @lessons="leaveLesson('lessons')" />
   <CharacterEditor v-else-if="screen === 'character'" @close="screen = 'menu'" />
-  <MainMenu v-else :error="error" @play="play" @character="screen = 'character'" />
+  <LessonsScreen v-else-if="screen === 'lessons'" @lesson="study" @close="screen = 'menu'" />
+  <MainMenu v-else :error="error" @play="play" @character="screen = 'character'" @lessons="screen = 'lessons'" @lesson="study" />
   <MedalToast />
   <div v-if="joining" class="joining" role="status">Entrando en la partida {{ joining }}…</div>
 </template>

@@ -27,6 +27,8 @@ export * from './rides';
 export * from './things';
 export * from './rolls';
 export * from './props';
+export * from './arena';
+export * from './chase';
 export * from './seek';
 export * from './bot';
 export * from './chat';

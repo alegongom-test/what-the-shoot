@@ -1,5 +1,5 @@
 import {
-  bestsOf, KEPT, noTotals, oddities, RATIO_FROM, SKINS, sumsOf, worth, type GlobalStats, type Limits, type MatchList, type Ranking, type RankingId, type RankingRow, type Report, type Source, type StoredMatch, type Totals,
+  bestsOf, KEPT, noTotals, oddities, RATIO_FROM, SKINS, sumsOf, worth, type GlobalStats, type Learned, type Limits, type MatchList, type Ranking, type RankingId, type RankingRow, type Report, type Source, type StoredMatch, type Totals,
 } from '@wts/account';
 import type { CharacterSkin } from '@wts/render/skin';
 import type { Db } from 'mongodb';
@@ -17,6 +17,8 @@ export interface PlayerDoc {
   odd: number;
   local: Totals;
   online: Totals;
+  /** The tutorial. Accounts from before it don't have it. */
+  course?: Learned;
 }
 interface MatchDoc extends Omit<StoredMatch, 'id'> {
   /** `user:match`: the same match can't be kept twice. */
@@ -38,13 +40,15 @@ export async function ensureIndexes(db: Db) {
 
 // ---------- the person ----------
 export async function playerOf(db: Db, id: string, name: string): Promise<PlayerDoc> {
-  const fresh = { skins: Array.from({ length: SKINS }, () => null), active: 0, created: Date.now(), last: 0, odd: 0, local: noTotals(), online: noTotals() };
+  const fresh = { course: { done: [], out: false }, skins: Array.from({ length: SKINS }, () => null), active: 0, created: Date.now(), last: 0, odd: 0, local: noTotals(), online: noTotals() };
   const doc = await players(db).findOneAndUpdate({ _id: id }, { $setOnInsert: { name: name.trim().slice(0, 16) || 'Jugador', ...fresh } }, { upsert: true, returnDocument: 'after' });
   return doc!;
 }
 export const rename = (db: Db, id: string, name: string) => players(db).updateOne({ _id: id }, { $set: { name } });
 export const putSkin = (db: Db, id: string, slot: number, skin: CharacterSkin | null) => players(db).updateOne({ _id: id }, { $set: { [`skins.${slot}`]: skin } });
 export const wear = (db: Db, id: string, slot: number) => players(db).updateOne({ _id: id }, { $set: { active: slot } });
+/** Lessons are only ever added: another device may have done others. */
+export const learn = (db: Db, id: string, { done, out }: Learned) => players(db).updateOne({ _id: id }, { $addToSet: { 'course.done': { $each: done } }, $set: { 'course.out': out } });
 export async function forget(db: Db, id: string) {
   await Promise.all([players(db).deleteOne({ _id: id }), matches(db).deleteMany({ user: id })]);
 }

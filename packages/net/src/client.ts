@@ -1,5 +1,5 @@
 import { applyLift, applyRoll, HIRED, idleInput, Match, prepareMap, TICK, GADGETS, projectileSpec, type Gadget, type GameEvent, type Input, type Player, type PreparedMap, type Projectile } from '@wts/sim';
-import { applyFoe, applyOwn, applyPlayer, applyScores, foeKind, packInput, readInput, type FoeRow, type MatchStart, type PlayerRow, type RosterEntry, type Snapshot } from './protocol';
+import { applyFoe, applyOwn, applyPlayer, applyScores, foeKind, packInput, readInput, readLoot, type FoeRow, type MatchStart, type PlayerRow, type RosterEntry, type Snapshot } from './protocol';
 
 /** How far in the past the others are drawn, seconds: there have to be snapshots on both sides. */
 const DELAY = { min: 0.07, max: 0.3 };
@@ -128,6 +128,12 @@ export class OnlineMatch {
     }
     if (s.b) match.setWalls(s.b);
     if (s.o) match.hunt = s.o;
+    if (s.c) match.arena = s.c;
+    if (s.j) match.chase = s.j;
+    if (s.i) {
+      match.loot = s.i.map(readLoot);
+      match.lootAt++;
+    }
     Object.assign(match.weather, s.w);
     match.pickups.forEach((u, i) => {
       const spot = s.u[i] ?? -1;
@@ -187,10 +193,12 @@ export class OnlineMatch {
       case 'power':
       case 'boost':
       case 'gate':
+      case 'box':
         return true;
       case 'spawn':
       case 'stuck':
       case 'pickup':
+      case 'open':
       case 'earned':
       case 'down':
       case 'bought':
@@ -215,6 +223,10 @@ export class OnlineMatch {
       case 'zone':
       case 'hunt':
       case 'found':
+      case 'arena':
+      case 'ring':
+      case 'supply':
+      case 'chase':
       case 'end':
         return true;
       default:

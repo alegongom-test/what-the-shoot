@@ -200,10 +200,11 @@ const METALLIC = new Set([
   'cannon', 'cannonballs', 'armour', 'torpedo', 'periscope', 'oxygen-tanks', 'wall-ladder',
   'rails', 'flat-wagon', 'tank-wagon', 'locomotive', 'buffer-stop', 'rail-signal', 'swings', 'climbing-frame', 'merry-go-round', 'drinking-fountain', 'litter-bin', 'statue', 'park-gate', 'anvil',
   'plane-cabin', 'plane-nose', 'plane-tail', 'plane-wing', 'plane-engine', 'airstair', 'tow-tug', 'fuel-truck', 'tool-cart', 'spare-engine', 'slide',
+  'tractor', 'car-wreck', 'scrap-heap', 'excavator', 'gas-canopy', 'gas-pump',
 ]);
 /** Stone: it sounds and chips like a wall. */
-const STONY = new Set(['rock-small', 'rock', 'boulder', 'fountain', 'stone-bridge', 'ramp', 'well', 'bandstand', 'pergola', 'forge', 'gable-roof', 'ping-pong']);
-const CLOTH = new Set(['sofa', 'sofa-chaise', 'armchair', 'bed-double', 'bed-single', 'outdoor-sofa', 'lounger', 'sandbags', 'cushions', 'bunk-bed', 'crib', 'hay-bale', 'pram', 'rope-coil', 'camp-tent', 'space-suit']);
+const STONY = new Set(['rock-small', 'rock', 'boulder', 'fountain', 'stone-bridge', 'ramp', 'well', 'bandstand', 'pergola', 'forge', 'gable-roof', 'ping-pong', 'rock-shelter']);
+const CLOTH = new Set(['sofa', 'sofa-chaise', 'armchair', 'bed-double', 'bed-single', 'outdoor-sofa', 'lounger', 'sandbags', 'cushions', 'bunk-bed', 'crib', 'hay-bale', 'pram', 'rope-coil', 'camp-tent', 'space-suit', 'tyre-stack']);
 const surfaceOf = (id: string): Surface => (METALLIC.has(id) ? 'metal' : CLOTH.has(id) ? 'soft' : STONY.has(id) ? 'wall' : 'wood');
 
 export class World {
@@ -799,13 +800,13 @@ export class World {
     return best;
   }
 
-  /** Pushes a standing cylinder out of everything between `y0` and `y1`. Returns the free position. */
-  resolve(x: number, z: number, y0: number, y1: number, r = BODY_RADIUS, fine = false): { x: number; z: number; hit: boolean } {
+  /** Pushes a standing cylinder out of everything between `y0` and `y1`, but for what it goes `past`. Returns the free position. */
+  resolve(x: number, z: number, y0: number, y1: number, r = BODY_RADIUS, fine = false, past?: (b: BoxCollider) => boolean): { x: number; z: number; hit: boolean } {
     let hit = false;
     for (let iter = 0; iter < 4; iter++) {
       let moved = false;
       for (const b of this.near(x, z, fine)) {
-        if (b.gone || b.y1 <= y0 || b.y0 >= y1) continue;
+        if (b.gone || b.y1 <= y0 || b.y0 >= y1 || past?.(b)) continue;
         const dx = x - b.cx;
         const dz = z - b.cz;
         const lx = dx * b.ux + dz * b.uz;

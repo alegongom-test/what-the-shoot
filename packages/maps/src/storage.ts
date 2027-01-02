@@ -1,4 +1,4 @@
-import { BUILTIN_MAPS, type BuiltinMap } from './builtin';
+import { BUILTIN_MAPS, TRAINING, type BuiltinMap } from './builtin';
 import { GameMap } from './schema';
 
 /** Instead of a map: each match, a different one of those that ship with the game. */
@@ -59,7 +59,7 @@ export const deleteUserMap = (id: string, s: Store = store()) => s.removeItem(PR
 
 /** A map by id: the player's own or one that ships with the game. */
 export function loadMap(id: string, s: Store = store()): GameMap | null {
-  return read(s, PREFIX + id) ?? BUILTIN_MAPS.find((m) => m.id === id)?.build() ?? null;
+  return read(s, PREFIX + id) ?? [...BUILTIN_MAPS, TRAINING].find((m) => m.id === id)?.build() ?? null;
 }
 
 export function listMaps(s: Store = store()): MapInfo[] {

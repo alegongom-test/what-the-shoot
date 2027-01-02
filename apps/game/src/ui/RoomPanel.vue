@@ -8,6 +8,8 @@ import { settings } from '../settings';
 import BotsPicker from './BotsPicker.vue';
 import RulesPicker from './RulesPicker.vue';
 import Choice from './Choice.vue';
+import { followHome } from './home';
+import { PARTS } from './parts';
 import MapPicker from './MapPicker.vue';
 import WaitStatus from './WaitStatus.vue';
 
@@ -15,11 +17,19 @@ import WaitStatus from './WaitStatus.vue';
 const s = link.state;
 const host = computed(() => s.host === s.id);
 const me = computed(() => s.people.find((p) => p.id === s.id));
+/** Hunt of the humans: what one asks to be, and what the rest have. It's remembered for the next room. */
+const part = computed({ get: () => s.wait?.people.find((p) => p.id === s.id)?.role ?? 'any', set: (id) => ask(id) });
+const wish = (id: string) => PARTS.find((p) => p.id === s.wait?.people.find((q) => q.id === id)?.role)?.name;
+function ask(id: (typeof PARTS)[number]['id']) {
+  settings.part = id;
+  link.send({ t: 'role', role: id === 'any' ? null : id });
+}
 const url = computed(() => `${location.origin}${location.pathname}?room=${s.code}`);
 const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
 const copied = ref(false);
 const field = ref<HTMLInputElement>();
 const changing = ref(false);
+followHome();
 const maps = listMaps();
 const PEOPLE = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, name: String(i + 1) }));
 const WAITS = [0, 30, 60, 90, 120, 180, 300].map((n) => ({ id: n, name: n ? `Empezar a los ${n} s` : 'Esperar a todos' }));
@@ -57,10 +67,11 @@ const left = computed(() => (s.nextAt ? Math.max(0, Math.ceil((s.nextAt - now.va
     </div>
     <p v-if="local" class="dim">Este enlace solo funciona en este ordenador. Para invitar a alguien de tu red, abre el juego con la dirección de red que muestra la consola.</p>
     <ul class="row">
-      <li v-for="p in s.people" :key="p.id" :style="p.team ? { borderColor: TEAM_COLORS[p.team] } : {}">{{ p.name }}<small v-if="p.id === s.host"> · anfitrión</small><small v-if="s.wait" :class="{ ok: readyIds.has(p.id) }"> · {{ readyIds.has(p.id) ? 'listo' : 'sin confirmar' }}</small><button v-if="host && p.id !== s.id" class="out" :aria-label="`Sacar a ${p.name}`" title="Sacar de la partida" @click="link.send({ t: 'kick', id: p.id })">×</button></li>
+      <li v-for="p in s.people" :key="p.id" :style="p.team ? { borderColor: TEAM_COLORS[p.team] } : {}">{{ p.name }}<small v-if="p.id === s.host"> · anfitrión</small><small v-if="s.wait" :class="{ ok: readyIds.has(p.id) }"> · {{ readyIds.has(p.id) ? 'listo' : 'sin confirmar' }}</small><small v-if="s.chase && wish(p.id)"> · pide {{ wish(p.id)!.toLowerCase() }}</small><button v-if="host && p.id !== s.id" class="out" :aria-label="`Sacar a ${p.name}`" title="Sacar de la partida" @click="link.send({ t: 'kick', id: p.id })">×</button></li>
     </ul>
     <p v-if="left !== null" class="next" role="status">Volvéis a la sala en {{ left }} s</p>
     <WaitStatus v-if="s.wait" />
+    <div v-if="s.chase && s.wait" class="field">Qué quieres ser<Choice v-model="part" label="Qué quieres ser" :options="PARTS" />Si dos piden lo mismo, se sortea.</div>
     <div class="row">
       <button v-if="me?.team && !s.coop && left === null" @click="link.send({ t: 'team' })">Cambiar de equipo</button>
       <button v-if="host" :aria-expanded="changing" @click="changing = !changing">Cambiar la partida</button>

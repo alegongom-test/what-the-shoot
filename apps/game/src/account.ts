@@ -1,4 +1,4 @@
-import { medalsOf, plus, type GlobalStats, type MatchList, type Medal, type Profile, type Ranking, type RankingId, type Report, type ServiceInfo, type Source, type StoredMatch, type Totals } from '@wts/account';
+import { medalsOf, plus, type GlobalStats, type Learned, type MatchList, type Medal, type Profile, type Ranking, type RankingId, type Report, type ServiceInfo, type Source, type StoredMatch, type Totals } from '@wts/account';
 import type { MatchResult } from '@wts/sim';
 import { reactive } from 'vue';
 import { character, settings } from './settings';
@@ -158,6 +158,10 @@ export async function keepSkin(slot: number) {
 }
 export async function wearSkin(slot: number) {
   take(await call<Profile>('PUT', '/me/active', { slot }), true);
+}
+/** Lessons of the tutorial. Without the service, or with an older one, they stay in this browser until the next time. */
+export async function keepCourse(course: Learned) {
+  if (account.status === 'in' && account.profile?.course !== undefined) account.profile = await call<Profile>('PUT', '/me/course', course);
 }
 /** The pass for the match server; '' without an account. */
 export async function ticket(): Promise<string> {

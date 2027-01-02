@@ -1,10 +1,10 @@
-import { buildPlan, rect, type FloorSpec, type PlanContent } from '@wts/core';
-import { at, table, type Item, type P } from './big';
+import { buildPlan, rect, riverRing, type FloorSpec, type PlanContent, type Relief, type Vec2 } from '@wts/core';
+import { at, table, weeds, type Item, type P } from './big';
 
 /**
  * A village of six buildings round two squares: the one with the well, among the tavern and the smithy, and
  * the one of the market. The town hall, in the middle, has an attic from which both can be seen, and a
- * covered way across to the roof of the shop.
+ * covered way across to the roof of the shop. A brook comes down by the tavern to where the clothes are washed.
  */
 type Opening = FloorSpec['openings'][number];
 const way = (p: P, w = 1.4, h = 2.2): Opening => ({ at: p, type: 'balcony', w, h });
@@ -20,8 +20,15 @@ const area = ([x0, y0, x1, y1]: readonly [number, number, number, number]): [num
 /** Height between floors, and the flights that suit it. */
 const RISE = 3.25;
 const flight = (x: number, y: number, face: 'N' | 'S' | 'E' | 'W'): Item => ({ c: 'stairs', at: [x, y], w: 1.8, d: 4.6, face, color: '#8d6748' });
+/** Low enough for the tiles to rest on the walls. */
+const EAVES = RISE - 0.29;
 /** A roof over a building, with its eaves. */
-const roof = ([x0, y0, x1, y1]: readonly [number, number, number, number], color: string): Item => ({ c: 'gable-roof', at: [(x0 + x1) / 2, (y0 + y1) / 2], face: 'E', w: y1 - y0 + 0.9, d: x1 - x0 + 0.9, z: RISE, color });
+const roof = ([x0, y0, x1, y1]: readonly [number, number, number, number], color: string): Item => ({ c: 'gable-roof', at: [(x0 + x1) / 2, (y0 + y1) / 2], face: 'E', w: y1 - y0 + 0.9, d: x1 - x0 + 0.9, z: EAVES, color });
+
+const relief: Relief[] = [
+  { id: 'arroyo', ring: riverRing([[17.2, 2.4], [16.7, 7], [17.3, 12], [16.6, 17], [16.9, 21.6]], [2.6, 3.2, 3.2, 3.2, 3.4]), height: -0.6, bank: 1, water: 0.38 },
+  { id: 'lavadero', ring: Array.from({ length: 16 }, (_, i): Vec2 => [17 + Math.cos((i / 8) * Math.PI) * 2.9, 22 + Math.sin((i / 8) * Math.PI) * 2.3]), height: -0.6, bank: 1, water: 0.38 },
+];
 
 export function hamlet(): PlanContent {
   const ground: FloorSpec = {
@@ -75,9 +82,9 @@ export function hamlet(): PlanContent {
       { c: 'well', at: [12.6, 18.6] },
       { c: 'tree', at: [6, 17.4], w: 3.4, d: 3.4, h: 5 },
       { c: 'park-bench', at: [8.2, 17.6], face: 'E' },
-      { c: 'hay-cart', at: [18.6, 15.4], face: 'E' },
-      { c: 'hay-bale', at: [20.6, 22] },
-      { c: 'hay-bale', at: [21.4, 22.3], face: 'E' },
+      { c: 'hay-cart', at: [21.4, 15.2], face: 'E' },
+      { c: 'hay-bale', at: [22.4, 22] },
+      { c: 'hay-bale', at: [23.2, 22.3], face: 'E' },
       { c: 'woodpile', at: [10.4, 26.5], face: 'N' },
       { c: 'wine-barrel', at: [10, 12] },
       { c: 'wine-barrel', at: [10.8, 12.1] },
@@ -85,12 +92,15 @@ export function hamlet(): PlanContent {
       { c: 'bottle', at: [5, 13.4], z: 0.75 },
       { c: 'chair', at: [4.1, 13.4], face: 'E' },
       { c: 'chair', at: [5.9, 13.4], face: 'W' },
-      { c: 'drinking-fountain', at: [18.4, 20.4], face: 'W' },
+      { c: 'drinking-fountain', at: [20.6, 19.4], face: 'E' },
       { c: 'wheelbarrow', at: [3, 22] },
-      { c: 'crate', at: [15.8, 23.6] },
-      { c: 'crate-small', at: [16.6, 23.9] },
+      { c: 'crate', at: [12.2, 23.4] },
+      { c: 'crate-small', at: [13, 23.7] },
       { c: 'bush', at: [1.4, 18] },
-      { c: 'puddle', at: [14.6, 21] },
+      // The brook, with two ways over it besides wading
+      { c: 'stone-bridge', at: [17, 14.6], face: 'E', w: 2.2, d: 5.4 },
+      { c: 'wood-bridge', at: [16.9, 5.6], face: 'E', w: 1.8, d: 4.6, h: 1.3 },
+      ...at([[15, 20.2], [19.4, 20.4], [15.2, 10.2], [18.9, 2.3]], { c: 'rock-small' }),
       // Square of the market
       { c: 'fountain', at: [38, 17.8] },
       { c: 'market-stall', at: [31, 15.6], face: 'S' },
@@ -107,7 +117,7 @@ export function hamlet(): PlanContent {
       { c: 'bicycle', at: [48.6, 20], face: 'E' },
       { c: 'planter-box', at: [40.9, 12] },
       // Lanes
-      ...at([[16.6, 12.6], [25.9, 12.4], [34.6, 25.4], [15.6, 26], [48.8, 25]], { c: 'street-lamp' }),
+      ...at([[14.6, 12.4], [25.9, 12.4], [34.6, 25.4], [14.6, 26], [48.8, 25]], { c: 'street-lamp' }),
       { c: 'woodpile', at: [17, 1], w: 2.4 },
       { c: 'crate', at: [33, 1.4] },
       { c: 'barrel', at: [1.2, 1.6], color: '#8d6748' },
@@ -116,7 +126,6 @@ export function hamlet(): PlanContent {
       { c: 'wine-barrel', at: [33, 36.8] },
       { c: 'dumpster', at: [35.4, 36.8] },
       { c: 'bush', at: [1.4, 36.4] },
-      { c: 'bush', at: [17.4, 8.6] },
       // Tavern
       { c: 'kitchen-island', at: [7.4, 6.8], w: 2.6, d: 0.7, h: 1.1, color: '#6b4a2e' },
       ...at([[6.8, 7.8], [8, 7.8]], { c: 'bar-stool' }),
@@ -172,6 +181,18 @@ export function hamlet(): PlanContent {
     lights: ([[6, 8], [11.8, 9], [25, 8], [38.5, 7], [43.5, 7], [8.5, 31], [22, 31.4], [29, 29], [42, 32]] as P[]).map((p) => ({ at: p, lumens: 1500 })),
     roomFinishes: { Taberna: 'wood-h', Bodega: 'stone', Herrería: 'stone', Posada: 'wood-h', Panadería: 'tile-metro', Cocina: 'tile-green' },
   };
+  ground.items.push(
+    ...at([[21, 12.1], [29, 12.1], [37, 12.1], [46.6, 12.2], [21.6, 26.2], [44.6, 26.1]], { c: 'flower-bed', w: 1.9, d: 0.8 }),
+    ...at([[1.6, 26.6], [48.8, 14.4], [33, 25.6]], { c: 'tree', w: 2.6, d: 2.6, h: 4.6 }),
+  );
+  ground.items.push(...weeds(9241, ground.items, [
+    [[15.3, 2, 15.9, 24], 9],
+    [[18.3, 7.4, 18.9, 24], 8],
+    [[0.9, 12, 1.7, 26], 8, ['tall-grass', 'fern', 'bush']],
+    [[1, 36, 46, 37.2], 16, ['tall-grass', 'fern', 'bush']],
+    [[1, 0.9, 49, 1.7], 14],
+    [[48.9, 12, 49.5, 26], 6],
+  ]));
   const rail = (pts: P[]) => ({ pts, kind: 'railing' as const, h: 1.05 });
   const upper: FloorSpec = {
     outline: [...[TAVERN, HALL, SHOP, INN, SCHOOL].map(area), [1.9, 3.3, 2.1, 7.2], [30, 6, 6, 2.2], [46, 3.3, 2.1, 7.4], [25.4, 25.4, 5.6, 1.6], [47, 27.4, 2.1, 7.2]],
@@ -283,5 +304,6 @@ export function hamlet(): PlanContent {
     lights: [{ at: [25, 7], lumens: 700 }],
     roomFinishes: { Buhardilla: 'wood-v' },
   };
-  return buildPlan('house', ground, [{ name: 'Primera', floor: upper }, { name: 'Buhardilla', floor: attic }], { wallHeight: 3, wallThickness: 0.25 });
+  const plan = buildPlan('house', ground, [{ name: 'Primera', floor: upper }, { name: 'Buhardilla', floor: attic }], { wallHeight: 3, wallThickness: 0.25 });
+  return { ...plan, relief };
 }

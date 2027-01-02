@@ -21,4 +21,6 @@ export * from './lighting';
 export * from './effects';
 export * from './hordeView';
 export * from './markers';
+export * from './lootView';
 export * from './planThumb';
+export * from './chaseView';

@@ -1,9 +1,12 @@
-import { buildPlan, rect, SAMPLE_PLANS, type FloorSpec, type PlanContent } from '@wts/core';
-import { bigMaps } from './big';
+import { buildPlan, rect, SAMPLE_PLANS, type FloorSpec, type PlanContent, type Vec2 } from '@wts/core';
+import { academy } from './academy';
+import { arena, ARENA_PAINT } from './arena';
+import { at, bigMaps, weeds } from './big';
 import { castle } from './castle';
 import { hamlet } from './hamlet';
 import { hangar } from './hangar';
 import { jungle } from './jungle';
+import { quarry, QUARRY_PAINT, valley, VALLEY_PAINT } from './open';
 import { lunar } from './lunar';
 import { market } from './market';
 import { park } from './park';
@@ -23,7 +26,7 @@ export interface BuiltinMap {
 }
 
 type Door = [x: number, y: number, price: number, name: string, floor?: number];
-export type Extras = Partial<Pick<GameMap, 'sky' | 'bots' | 'border' | 'sea' | 'gravity' | 'sealed' | 'max' | 'lifts' | 'depot'>> & {
+export type Extras = Partial<Pick<GameMap, 'sky' | 'bots' | 'border' | 'sea' | 'gravity' | 'sealed' | 'max' | 'lifts' | 'depot' | 'arena'>> & {
   /** `floor`: counted from the ground one, which is 0. */
   gates?: Door[];
   spawns?: [x: number, y: number, yawDeg: number, team?: 'a' | 'b'][];
@@ -52,6 +55,7 @@ export function make(id: string, name: string, description: string, plan: () => 
         lifts: x.lifts ?? [],
         gates: (x.gates ?? []).map(([px, py, price, name, floor = 0], i): Gate => ({ id: `g${i}`, p: [px, py], level: map.plan.levels[floor - 1]?.id ?? null, price, name })),
         depot: x.depot ?? null,
+        arena: x.arena ?? null,
         spawns: (x.spawns ?? []).map(([px, py, yaw, team], i): Spawn => ({ id: `s${i}`, p: [px, py], level: null, yaw: (yaw * Math.PI) / 180, ...(team ? { team } : {}) })),
         pickups: (x.pickups ?? []).map(([px, py, kind, weapon], i): Pickup => ({ id: `u${i}`, p: [px, py], level: null, kind, ...(weapon ? { weapon } : {}) })),
         zones: (x.zones ?? []).map(([px, py, r], i): Zone => ({ id: `z${i}`, p: [px, py], level: null, r })),
@@ -290,6 +294,10 @@ function village(): PlanContent {
       { c: 'lantern', at: [23.5, 5.4], z: 0.74 },
       { c: 'puddle', at: [16.6, 3.2] },
       { c: 'bush', at: [28.8, 9.2] },
+      // The pond, and green against the walls
+      ...at([[20.4, 9.9], [25, 8]], { c: 'rock-small' }),
+      ...at([[1.4, 15.4], [18, 24.9]], { c: 'tree', w: 2.4, d: 2.4, h: 4.2 }),
+      ...at([[7.4, 10], [20.8, 15.3], [17.9, 20.9], [3, 17.3]], { c: 'flower-bed', w: 1.6, d: 0.7 }),
       // Living room
       { c: 'sofa', at: [2.4, 5.4], face: 'S' },
       { c: 'coffee-table', at: [2.4, 4] },
@@ -346,7 +354,15 @@ function village(): PlanContent {
       { c: 'skateboard', at: [6.6, 22.8] },
     ],
   };
-  return paint(buildPlan('house', floor, [], { wallHeight: 2.8 }), { Salón: '#e3d6bf', Cocina: '#cfdcd3', Comedor: '#d8c2ae', Dormitorio: '#c3cfdd', Taller: '#c9c6bf' });
+  floor.items.push(...weeds(1187, floor.items, [
+    [[9.8, 25, 18.4, 25.5], 7],
+    [[0.5, 10, 1, 17.4], 6, ['tall-grass', 'fern', 'bush']],
+    [[10.4, 0.5, 29.4, 1], 12, ['tall-grass', 'fern', 'bush']],
+    [[28.9, 2, 29.5, 15], 8],
+    [[20.5, 3.4, 20.9, 7], 3, ['fern']],
+  ]));
+  const plan = paint(buildPlan('house', floor, [], { wallHeight: 2.8 }), { Salón: '#e3d6bf', Cocina: '#cfdcd3', Comedor: '#d8c2ae', Dormitorio: '#c3cfdd', Taller: '#c9c6bf' });
+  return { ...plan, relief: [{ id: 'estanque', ring: Array.from({ length: 16 }, (_, i): Vec2 => [22.6 + Math.cos((i / 8) * Math.PI) * 2.4, 9 + Math.sin((i / 8) * Math.PI) * 1.5]), height: -0.45, bank: 0.8, water: 0.3 }] };
 }
 
 /** Shooting range: lanes with targets at 8, 16, 24 and 34 m. */
@@ -439,6 +455,9 @@ export const BUILTIN_MAPS: BuiltinMap[] = [
   make('park', 'Parque de las Acacias', 'Templete, rosaleda, zona infantil con tobogán y columpios, estanque con puente y una cafetería con mirador. Casi todo al aire libre: cuidado con quien esté en lo alto.', () => paint(park(), { Cafetería: '#e0c79a' }), { max: 20, bots: 9 }),
   make('hangar', 'Hangar 7', 'Un avión de carga en medio y tres plantas alrededor. Se entra por su rampa, y de galería a galería se cruza andando por las alas.', () => paint(hangar(), { Hangar: '#8d979f', 'Galería de proa': '#9aa4ab', 'Galería de popa': '#9aa4ab', Pasarelas: '#a9b1b6', Almacén: '#a5967a', Taller: '#b9826a', Oficina: '#c4ccd0', Vestuario: '#a9bfc4', 'Sala de pilotos': '#5f7f95', Cantina: '#d8c9a0' }), { max: 24, bots: 11,
     lifts: [{ id: 'lift-0', p: [41.13, 15], rot: -Math.PI / 2, w: 2.2, d: 2, speed: 2.5 }] }),
+  make('arena', 'La Arena', 'El mapa de los Juegos del hambre: una plaza con las mejores armas y, alrededor, una selva con su templo, un pueblo, un aeródromo y unas ruinas junto al lago.', () => paint(arena(), ARENA_PAINT), { max: 24, bots: 15, border: 'forest', arena: { p: [60, 60], r: 12.6 } }),
+  make('valley', 'El Valle', 'Una granja con su maizal, un bosque y un arroyo que se vadea. Hecho para la Caza del humano: campo abierto, y a cubierto solo bajo los árboles.', () => paint(valley(), VALLEY_PAINT), { max: 24, bots: 11, border: 'forest' }),
+  make('quarry', 'La Cantera', 'Un hoyo enorme, escombreras, un desguace y una gasolinera junto a la carretera. Poca sombra: desde el aire se ve casi todo.', () => paint(quarry(), QUARRY_PAINT), { max: 24, bots: 11, sky: 'sunset' }),
   make('house', 'Casa de dos plantas', 'Chalet con jardín y escalera entre plantas: combates a corta distancia.', sample('house'), { bots: 4 }),
   make('office', 'Oficina', 'Planta diáfana con columnas, sala de reuniones y despacho.', sample('office'), { bots: 4 }),
   make('curved-garden', 'Casa del jardín curvo', 'Terraza y jardín redondeados, con seto y barandilla de cristal.', sample('curved-garden'), { bots: 4, border: 'forest', sky: 'sunset' }),
@@ -451,3 +470,12 @@ export const BUILTIN_MAPS: BuiltinMap[] = [
     ],
   }),
 ];
+
+/** Where the tutorial begins. It isn't in the lists of maps: nobody fights here. */
+export const TRAINING: BuiltinMap = make('academy', 'La Academia', 'El circuito, la galería de tiro y el taller donde se aprende a jugar.', () => paint(academy(), { Recepción: '#e3d6bf', Pista: '#c9d6dd', Foso: '#c9d6dd', 'Salida del túnel': '#c9d6dd', Escalera: '#dfe5e2', 'Galería de tiro': '#b9bfc4', Taller: '#cfc6b4', Almacén: '#cfc6b4', Descansillo: '#dfe5e2' }), {
+  border: 'forest',
+  bots: 0,
+  spawns: [[2, 3.5, -90], [3.2, 14.5, -90], [26.4, 12, -90]],
+  pickups: [[3.2, 19.6, 'weapon', 'shotgun'], [6, 20.4, 'health'], [7.6, 20.4, 'armor']],
+  lifts: [{ id: 'lift-0', p: [41.13, 4.5], rot: -Math.PI / 2, w: 2.2, d: 2, speed: 2.5 }],
+});

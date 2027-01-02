@@ -20,6 +20,10 @@ export interface ProjectileSpec {
   sticks?: number;
   /** Blinds instead of hurting. */
   flash?: boolean;
+  /** Leaves a cloud of smoke. */
+  smoke?: boolean;
+  /** Made for one of the vehicles of the hunt of the humans: nothing else notices. */
+  against?: 'heli' | 'jeep';
   /** Where it lands, something begins instead (see havoc.ts). */
   land?: 'hole' | 'hen' | 'disco' | 'swarm';
   /** Goes through people, and this many seconds later turns round and comes back to whoever threw it. */
@@ -271,10 +275,15 @@ export const WEAPONS: WeaponDef[] = [
 ];
 
 const MOUNTED = { slot: 'primary', description: '', auto: true, headshot: 1.5, pellets: 1, reserve: 999, scope: false, mobility: 1, vehicle: true } as const;
+/** Only in the hunt of the humans (see chase.ts). */
+const HUNTING = { slot: 'primary', auto: false, headshot: 1.5, pellets: 1, vehicle: true, mods: [] as string[], bloom: 0 } satisfies Partial<WeaponDef>;
 const VEHICLES: WeaponDef[] = [
   { ...MOUNTED, id: 'drone-gun', name: 'Ametralladora del dron', class: 'smg', rate: 11, damage: 24, farDamage: 18, range: [20, 45], mag: 70, reload: 1.3, spread: 1 * D, adsSpread: 0.4 * D, bloom: 0.05 * D, recoil: [0.2 * D, 0.15 * D], zoom: 1.4, adsTime: 0.2 },
   { ...MOUNTED, id: 'tank-cannon', name: 'Cañón', class: 'launcher', auto: false, rate: 1.1, damage: 0, farDamage: 0, range: [0, 0], mag: 4, reload: 2.2, spread: 0.4 * D, adsSpread: 0.1 * D, bloom: 0, recoil: [1.6 * D, 0.4 * D], zoom: 1.5, adsTime: 0.25, projectile: { speed: 32, gravity: 0, radius: 3.6, damage: 170, life: 4, safe: true } },
   { ...MOUNTED, id: 'tank-gun', name: 'Ametralladora del tanque', class: 'lmg', rate: 11, damage: 27, farDamage: 20, range: [25, 55], mag: 90, reload: 1.8, spread: 1.4 * D, adsSpread: 0.5 * D, bloom: 0.06 * D, recoil: [0.25 * D, 0.2 * D], zoom: 1.4, adsTime: 0.2 },
+  { ...HUNTING, id: 'montero', name: 'Montero', class: 'sniper', description: 'Fusil de caza de una sola bala. Nunca se queda sin munición.', rate: 1, damage: 70, farDamage: 62, range: [45, 90], mag: 1, reserve: 9999, reload: 2.8, spread: 2.2 * D, adsSpread: 0.12 * D, recoil: [3 * D, 0.5 * D], zoom: 2.6, adsTime: 0.35, mobility: 1 },
+  { ...HUNTING, id: 'alcion', name: 'Alción antiaéreo', class: 'launcher', description: 'Apunta al helicóptero segundo y medio y el misil lo persigue.', rate: 0.7, damage: 0, farDamage: 0, range: [0, 0], mag: 1, reserve: 2, reload: 2.8, spread: 0.6 * D, adsSpread: 0.15 * D, recoil: [3 * D, 0.6 * D], zoom: 1.7, adsTime: 0.35, mobility: 0.9, projectile: { speed: 24, gravity: 0, radius: 2.5, damage: 30, life: 5, homing: 0.5, safe: true, against: 'heli' } },
+  { ...HUNTING, id: 'ariete', name: 'Ariete antivehículos', class: 'launcher', description: 'Vuela recto y deprisa contra el todoterreno. Apunta un poco por delante.', rate: 0.7, damage: 0, farDamage: 0, range: [0, 0], mag: 1, reserve: 2, reload: 2.8, spread: 0.6 * D, adsSpread: 0.15 * D, recoil: [3.4 * D, 0.7 * D], zoom: 1.5, adsTime: 0.3, mobility: 0.9, projectile: { speed: 42, gravity: 0, radius: 2.5, damage: 30, life: 4, safe: true, against: 'jeep' } },
 ];
 /** The usual ones, the crazy ones and those of what's driven. The order matters: the network sends positions in this list. */
 export const ALL_WEAPONS: WeaponDef[] = [...WEAPONS, ...CRAZY, ...VEHICLES];
@@ -314,7 +323,7 @@ export const KNIFE = 'knife';
 export const KNIFE_SPEC = { damage: 50, reach: 1.8, every: 1 / 0.6, strike: 0.12, busy: 0.45 };
 
 /** Display name of whatever killed somebody. */
-const OTHERS: Record<string, string> = { [KNIFE]: 'Cuchillo', burn: 'Fuego', poison: 'Veneno', drone: 'Dron', storm: 'Lluvia de fuego', chaos: 'Desconcierto', claw: 'Zarpazo', charge: 'Embestida', spit: 'Ácido', acid: 'Ácido', flask: 'Ácido', feather: 'Pluma', swoop: 'Picado', rock: 'Pedrada', slam: 'Temblor', burst: 'Reventón', bled: 'Sin ayuda a tiempo', sea: 'Al agua', reborn: 'Renacer', toll: 'Disparar a lo loco', blow: 'Golpe', fall: 'Caída', crash: 'Contra la pared', petardo: 'Traca', squash: 'Aplastamiento', thorns: 'Piel de erizo', stomp: 'Pisotón', bait: 'Muñeco', carom: 'Carambola', mine: 'Mina', wasp: 'Avispa', quake: 'Terremoto', tornado: 'Tornado', tracks: 'Atropello', scrap: 'Chatarra', laugh: 'Última risa', trail: 'Pies de fuego', confetti: 'Piñata', 'turret-gun': 'Ametralladora', 'turret-rocket': 'Lanzamisiles', 'turret-tesla': 'Bobina' };
+const OTHERS: Record<string, string> = { [KNIFE]: 'Cuchillo', burn: 'Fuego', poison: 'Veneno', drone: 'Dron', storm: 'Lluvia de fuego', chaos: 'Desconcierto', claw: 'Zarpazo', charge: 'Embestida', spit: 'Ácido', acid: 'Ácido', flask: 'Ácido', feather: 'Pluma', swoop: 'Picado', rock: 'Pedrada', slam: 'Temblor', burst: 'Reventón', bled: 'Sin ayuda a tiempo', sea: 'Al agua', ring: 'Fuera de la zona', astray: 'Fuera de la zona', wreck: 'Vehículo destruido', hull: 'Misil', smoke: 'Granada de humo', reborn: 'Renacer', toll: 'Disparar a lo loco', blow: 'Golpe', fall: 'Caída', crash: 'Contra la pared', petardo: 'Traca', squash: 'Aplastamiento', thorns: 'Piel de erizo', stomp: 'Pisotón', bait: 'Muñeco', carom: 'Carambola', mine: 'Mina', wasp: 'Avispa', quake: 'Terremoto', tornado: 'Tornado', tracks: 'Atropello', scrap: 'Chatarra', laugh: 'Última risa', trail: 'Pies de fuego', confetti: 'Piñata', 'turret-gun': 'Ametralladora', 'turret-rocket': 'Lanzamisiles', 'turret-tesla': 'Bobina' };
 export const weaponName = (id: string) => OTHERS[id] ?? throwableById(id)?.name ?? BY_ID.get(id)?.name ?? id;
 
 export function damageAt(w: WeaponDef, dist: number): number {

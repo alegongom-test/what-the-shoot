@@ -24,6 +24,8 @@ interface Tri {
   kind: string;
   name: string;
   color: string;
+  /** Steps of depth it's pulled towards whoever looks. */
+  pull: number;
   stamp: number;
 }
 
@@ -61,7 +63,7 @@ export class Drawn {
           if (!m.visible || (m.transparent && m.opacity === 0)) continue;
           for (let i = g.start; i + 2 < Math.min(n, g.start + g.count); i += 3) {
             const [a, b, c] = [at(i), at(i + 1), at(i + 2)];
-            const t: Tri = { a, e1: b.clone().sub(a), e2: c.clone().sub(a), double: m.side === DoubleSide, glass: m.transparent || !!u.glass, kind, name, color: (m as Material & { color?: Color }).color?.getHexString() ?? '', stamp: 0 };
+            const t: Tri = { a, e1: b.clone().sub(a), e2: c.clone().sub(a), double: m.side === DoubleSide, glass: m.transparent || !!u.glass, kind, name, color: (m as Material & { color?: Color }).color?.getHexString() ?? '', pull: m.polygonOffset ? (m.polygonOffsetFactor ? -m.polygonOffsetUnits : 6) : 0, stamp: 0 };
             const [x0, x1] = [Math.min(a.x, b.x, c.x), Math.max(a.x, b.x, c.x)];
             const [z0, z1] = [Math.min(a.z, b.z, c.z), Math.max(a.z, b.z, c.z)];
             for (let ci = Math.floor(x0 / CELL - 1e-6); ci <= Math.floor(x1 / CELL + 1e-6); ci++)
@@ -77,6 +79,42 @@ export class Drawn {
       for (const c of o.children) visit(c, kind, name);
     };
     visit(root, as ?? '', '');
+  }
+
+  /** Everything a ray goes through that faces it, each with how far it is. */
+  all(o: Vec3, d: Vec3, max: number): { t: number; kind: string; name: string; color: string; pull: number }[] {
+    const run = ++this.run;
+    const out: { t: number; kind: string; name: string; color: string; pull: number }[] = [];
+    let [i, j] = [Math.floor(o.x / CELL), Math.floor(o.z / CELL)];
+    const [si, sj] = [Math.sign(d.x), Math.sign(d.z)];
+    const next = (p: number, v: number, c: number) => (v > 0 ? ((c + 1) * CELL - p) / v : v < 0 ? (c * CELL - p) / v : Infinity);
+    let [ti, tj] = [next(o.x, d.x, i), next(o.z, d.z, j)];
+    // (Whatever is well behind the first thing doesn't matter.)
+    let first = max;
+    for (let from = 0; from <= first + CELL; ) {
+      for (const t of this.grid.get(key(i, j)) ?? []) {
+        if (t.stamp === run || t.glass) continue;
+        t.stamp = run;
+        const { a, e1, e2 } = t;
+        const px = d.y * e2.z - d.z * e2.y, py = d.z * e2.x - d.x * e2.z, pz = d.x * e2.y - d.y * e2.x;
+        const det = e1.x * px + e1.y * py + e1.z * pz;
+        if (Math.abs(det) < 1e-9 || (det < 0 && !t.double)) continue;
+        const sx = o.x - a.x, sy = o.y - a.y, sz = o.z - a.z;
+        const u = (sx * px + sy * py + sz * pz) / det;
+        if (u < 0 || u > 1) continue;
+        const qx = sy * e1.z - sz * e1.y, qy = sz * e1.x - sx * e1.z, qz = sx * e1.y - sy * e1.x;
+        const v = (d.x * qx + d.y * qy + d.z * qz) / det;
+        if (v < 0 || u + v > 1) continue;
+        const h = (e2.x * qx + e2.y * qy + e2.z * qz) / det;
+        if (h <= 1e-5 || h > max) continue;
+        first = Math.min(first, h);
+        out.push({ t: h, kind: t.kind, name: t.name, color: t.color, pull: t.pull });
+      }
+      if (ti < tj) { from = ti; ti += CELL / Math.abs(d.x); i += si; }
+      else { from = tj; tj += CELL / Math.abs(d.z); j += sj; }
+      if (!Number.isFinite(from)) break;
+    }
+    return out;
   }
 
   cast(o: Vec3, d: Vec3, max: number, glass = false): Seen | null {
@@ -170,7 +208,8 @@ export function scan(prepared: PreparedMap, rays = 26, every = 5): Faults {
         const e = { x: eye.x + d.x * (s.t + 0.02), y: eye.y + d.y * (s.t + 0.02), z: eye.z + d.z * (s.t + 0.02) };
         if (Math.abs(pitch) < 0.1) {
           const r = w.resolve(e.x, e.z, e.y - 0.3, e.y + 0.1, 0.05);
-          if (!r.hit) report('one walks through it', eye, d, s.t, `${s.kind} ${s.name.split(' ')[0]}`);
+          // (A hill isn't bumped into, it's climbed: enough if the ground is there.)
+          if (!r.hit && Math.abs(w.bed(e.x, e.z) - e.y) > 0.12) report('one walks through it', eye, d, s.t, `${s.kind} ${s.name.split(' ')[0]}`);
         }
       }
     }

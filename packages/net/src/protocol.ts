@@ -1,6 +1,6 @@
 import { MAX_PLAYERS, type GameMap, type Team } from '@wts/maps';
 import { CharacterSkin } from '@wts/render/skin';
-import { ACT_LIST, ACTS, ALL_WEAPONS, bitsToMods, bitsToPowers, BOT_LEVELS, cleanRules, foeById, FOES, GADGETS, idleInput, isUsual, MODES, modsToBits, PERKS, powersToBits, RIDE_KINDS, RIDES, weaponById, weaponWith, isWeapon, PHRASES, SHRUNK, WEAPONS, type Ammo, type Gadget, type GameEvent, type HordeState, type HuntState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type RollRow, type WallRow, type Weather, type StreakCounts, type ZoneState, type PhraseId } from '@wts/sim';
+import { LOOT, ACT_LIST, ACTS, ALL_WEAPONS, bitsToMods, bitsToPowers, BOT_LEVELS, cleanRules, foeById, FOES, GADGETS, idleInput, isUsual, MODES, modsToBits, PERKS, powersToBits, RIDE_KINDS, RIDES, weaponById, weaponWith, isWeapon, PHRASES, SHRUNK, WEAPONS, type Ammo, type ArenaState, type ChaseRole, type ChaseState, type Loot, type Gadget, type GameEvent, type HordeState, type HuntState, type Input, type LiftRow, type Loadout, type Match, type ModeId, type Player, type Projectile, type RollRow, type WallRow, type Weather, type StreakCounts, type ZoneState, type PhraseId } from '@wts/sim';
 import { z } from 'zod';
 
 /**
@@ -8,7 +8,7 @@ import { z } from 'zod';
  * clients only send what their player wants to do. Nothing that arrives is trusted: messages go
  * through the schemas below, inputs through `readInput`.
  */
-export const PROTOCOL = 20;
+export const PROTOCOL = 24;
 /** Steps of the simulation between snapshots: 30 per second. */
 export const SNAPSHOT_EVERY = 2;
 /** Path of the WebSocket on the server. */
@@ -56,6 +56,8 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('join'), code: z.string().max(12) }),
   z.object({ t: z.literal('ready'), loadout: LoadoutMsg }),
   z.object({ t: z.literal('unready') }),
+  /** Hunt of the humans: what it would like to be (null: whatever comes out). */
+  z.object({ t: z.literal('role'), role: z.enum(['heli', 'jeep', 'ground']).nullable() }),
   /** Against the undead, before playing: asks for three weapons, and chooses one of them to start with (null: only the pistol). */
   z.object({ t: z.literal('gifts') }),
   z.object({ t: z.literal('first'), weapon: z.string().max(24).nullable() }),
@@ -103,6 +105,8 @@ export interface Waiter {
   name: string;
   team: Team | null;
   ready: boolean;
+  /** Hunt of the humans: what it has asked to be. */
+  role?: ChaseRole;
 }
 export interface MatchStart {
   t: 'match';
@@ -153,6 +157,11 @@ export interface Snapshot {
   b?: WallRow[];
   /** Hide and seek: how it's going. Until the hunt starts, those who seek don't get where the rest are. */
   o?: HuntState;
+  /** Hunger games: how it's going and, each time it changes, everything there is to find. */
+  c?: ArenaState;
+  i?: LootRow[];
+  /** Hunt of the humans: how it's going. */
+  j?: ChaseState;
 }
 export type ServerMessage =
   | { t: 'welcome'; id: string }
@@ -198,7 +207,7 @@ export function readInput(a: readonly (number | null)[]): Input | null {
 
 // ---------- the receiver's own player ----------
 const NUMBERS = [
-  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'crouch', 'health', 'armor', 'current', 'ads', 'cooldown', 'reloading', 'swapping', 'throwing', 'knife', 'bloom', 'grenades', 'respawnIn', 'protectedFor', 'stride', 'shots', 'streak', 'burst', 'blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse', 'run', 'points', 'down', 'helped', 'mending', 'perkFor', 'bought', 'chill', 'frozen', 'dance', 'float', 'shrunk', 'tossed',
+  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'crouch', 'health', 'armor', 'current', 'ads', 'cooldown', 'reloading', 'swapping', 'throwing', 'knife', 'bloom', 'grenades', 'respawnIn', 'protectedFor', 'stride', 'shots', 'streak', 'burst', 'blind', 'burn', 'poison', 'slow', 'ammoFor', 'pulse', 'run', 'points', 'down', 'helped', 'mending', 'perkFor', 'bought', 'chill', 'frozen', 'dance', 'float', 'shrunk', 'tossed', 'homing',
 ] as const;
 const FLAGS = ['alive', 'grounded', 'sprinting', 'prevFire', 'prevJump', 'prevGrenade', 'prevPower', 'prevUse', 'spare'] as const;
 export interface OwnState {
@@ -212,7 +221,9 @@ export interface OwnState {
   /** Against the undead: what it has bought to change itself, as bits. */
   q?: number;
   /** What it's driving, what it can still take and the seconds left. */
-  v?: [kind: number, health: number, left: number];
+  v?: [kind: number, health: number, left: number, yaw: number];
+  /** Hunt of the humans: its side, and whom it's aiming a missile at. */
+  h?: [side: number, aims: string | null];
   /** Hide and seek: its side and shape, and changes, noises and buttons. */
   o?: [...ShapeRow, swaps: number, whistle: number, hush: number, pressed: number];
 }
@@ -227,15 +238,16 @@ function applyShape(m: Match, p: Player, [side, index, yaw, fixed]: readonly num
   p.form = thing ? { thing, yaw: yaw! / 1e4, fixed: !!fixed } : null;
 }
 
+const SIDES = [null, 'a', 'b'] as const;
 /** On a client's copy: what somebody is driving. */
-function applyRide(p: Player, n: number, health = 1, left = 1) {
+function applyRide(p: Player, n: number, health = 1, left = 1, yaw = p.ride?.yaw ?? p.yaw) {
   const kind = RIDE_KINDS[n];
-  if (kind && p.ride?.kind === kind) Object.assign(p.ride, { health, left });
-  else p.ride = kind ? { kind, health, left, home: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, kept: { weapons: [], current: 0 } } : null;
+  if (kind && p.ride?.kind === kind) Object.assign(p.ride, { health, left, yaw });
+  else p.ride = kind ? { kind, health, left, yaw, home: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, kept: { weapons: [], current: 0 } } : null;
   p.size = kind ? RIDES[kind].size : 1;
 }
 
-export const packOwn = (p: Player, hiding = false): OwnState => ({
+export const packOwn = (p: Player, hiding = false, chased = false): OwnState => ({
   n: NUMBERS.map((k) => round(p[k], 1e5)),
   f: FLAGS.reduce((m, k, i) => m | (p[k] ? 1 << i : 0), 0),
   w: [...p.weapons].map((w) => (w ? [weaponIndex(w.id), w.mag, w.reserve, modsToBits(w.mods)] : [-1, 0, 0, 0])),
@@ -243,7 +255,8 @@ export const packOwn = (p: Player, hiding = false): OwnState => ({
   b: p.bank,
   k: [p.throwable, p.ammo, p.perk ? PERKS.indexOf(p.perk) : -1],
   ...(p.powers.length ? { q: powersToBits(p.powers) } : {}),
-  ...(p.ride ? { v: [RIDE_KINDS.indexOf(p.ride.kind), Math.ceil(p.ride.health), round(p.ride.left, 100)] } : {}),
+  ...(p.ride ? { v: [RIDE_KINDS.indexOf(p.ride.kind), Math.ceil(p.ride.health), round(p.ride.left, 100), round(p.ride.yaw, 1e5)] } : {}),
+  ...(chased ? { h: [SIDES.indexOf(p.team), p.aims] } : {}),
   ...(hiding ? { o: [...packShape(p), p.swaps, round(p.whistle, 100), round(p.hush, 1000), +p.prevCrouch | (+p.prevReload << 1)] } : {}),
 });
 export function applyOwn(m: Match, p: Player, s: OwnState) {
@@ -257,7 +270,8 @@ export function applyOwn(m: Match, p: Player, s: OwnState) {
   p.ammo = s.k[1] as Ammo | null;
   p.perk = PERKS[s.k[2]] ?? null;
   p.powers = bitsToPowers(s.q ?? 0);
-  if (s.v || p.ride) applyRide(p, s.v?.[0] ?? -1, s.v?.[1], s.v?.[2]);
+  if (s.v || p.ride) applyRide(p, s.v?.[0] ?? -1, s.v?.[1], s.v?.[2], s.v?.[3]);
+  if (s.h) [p.team, p.aims] = [SIDES[s.h[0]] ?? null, s.h[1]];
   if (!p.ride) p.size = p.shrunk > 0 ? SHRUNK.size : 1;
   if (!s.o) return;
   applyShape(m, p, s.o);
@@ -267,7 +281,7 @@ export function applyOwn(m: Match, p: Player, s: OwnState) {
 }
 
 // ---------- everybody else ----------
-/** id, x, y, z (cm), yaw, pitch (mrad), crouch, ads (%), flags, weapon, reload, throw (%, -1: no), kills, deaths, assists, score, attachments, effects, seconds left on the ground, help (%); in hide and seek, its shape */
+/** id, x, y, z (cm), yaw, pitch (mrad), crouch, ads (%), flags, weapon, reload, throw (%, -1: no), kills, deaths, assists, score, attachments, effects, seconds left on the ground, help (%); in hide and seek, its shape; in the hunt of the humans, its side and how what it drives is turned (mrad) */
 export type PlayerRow = [string, ...number[]];
 const ROW_FLAGS = ['alive', 'grounded', 'sprinting'] as const;
 const EFFECTS = ['blind', 'burn', 'poison', 'slow'] as const;
@@ -281,7 +295,7 @@ export function packPlayer(m: Match, p: Player): PlayerRow {
   const pct = (v: number) => Math.round(v * 100);
   return [
     p.id, pct(p.x), pct(p.y), pct(p.z), Math.round(p.yaw * 1000), Math.round(p.pitch * 1000), pct(p.crouch), pct(p.ads), flags, weaponIndex(def.id),
-    p.reloading > 0 ? pct(1 - p.reloading / def.reload) : -1, p.throwing > 0 ? pct(1 - p.throwing / THROW) : -1, p.kills, p.deaths, p.assists, p.score, modsToBits(state.mods), [...EFFECTS, ...DAZES].reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0) | (p.chill > 0.25 ? 256 : 0), Math.ceil(p.down), pct(p.helped), ...(m.hunt ? packShape(p) : []),
+    p.reloading > 0 ? pct(1 - p.reloading / def.reload) : -1, p.throwing > 0 ? pct(1 - p.throwing / THROW) : -1, p.kills, p.deaths, p.assists, p.score, modsToBits(state.mods), [...EFFECTS, ...DAZES].reduce((n, k, i) => n | (p[k] > 0 ? 1 << i : 0), 0) | (p.chill > 0.25 ? 256 : 0), Math.ceil(p.down), pct(p.helped), ...(m.hunt ? packShape(p) : m.chase ? [SIDES.indexOf(p.team), Math.round((p.ride?.yaw ?? 0) * 1000)] : []),
   ];
 }
 /** Somebody whose whereabouts the receiver mustn't know: only what the table of scores needs. */
@@ -314,7 +328,7 @@ export function applyPlayer(m: Match, p: Player, a: PlayerRow, b: PlayerRow, k: 
   p.cooldown = flags & 8 ? 0.1 : 0;
   p.protectedFor = flags & 16 ? 0.1 : 0;
   p.perk = PERKS[((flags >> 5) & 7) - 1] ?? null;
-  if (flags >> 8 || p.ride) applyRide(p, ((flags >> 8) & 3) - 1);
+  if (flags >> 8 || p.ride) applyRide(p, ((flags >> 8) & 7) - 1);
   const near = k < 0.5 ? a : b;
   const { id } = ALL_WEAPONS[near[9] as number] ?? ALL_WEAPONS[0]!;
   const bits = near[16] as number;
@@ -329,6 +343,10 @@ export function applyPlayer(m: Match, p: Player, a: PlayerRow, b: PlayerRow, k: 
   const [r, t] = [near[10] as number, near[11] as number];
   p.reloading = r < 0 ? 0 : Math.max(0.001, (1 - r / 100) * def.reload);
   p.throwing = t < 0 ? 0 : Math.max(0.001, (1 - t / 100) * THROW);
+  if (near.length === 22) {
+    p.team = SIDES[near[20] as number] ?? null;
+    if (p.ride) p.ride.yaw = turn((a[21] as number) / 1000, (b[21] as number) / 1000, k);
+  }
   if (near.length < 24) return;
   applyShape(m, p, near.slice(20) as number[]);
   if (p.form && a[21] === b[21]) p.form.yaw = turn((a[22] as number) / 1e4, (b[22] as number) / 1e4, k);
@@ -366,6 +384,14 @@ export function applyFoe(p: Player, a: FoeRow, b: FoeRow, k: number, span: numbe
   const { size, boss } = foeById(f.kind);
   p.size = size * (f.shrunk > 0 ? SHRUNK[boss ? 'boss' : 'size'] : 1);
   EFFECTS.forEach((e, i) => (p[e] = near[9] & (1 << i) ? 0.1 : 0));
+}
+
+/** id, kind, x, y, z (cm), yaw (mrad), weapon (-1: none), attachments, already open, match time it touches the ground at */
+export type LootRow = [number, number, number, number, number, number, number, number, number, number];
+export const packLoot = (l: Loot): LootRow => [l.id, LOOT.indexOf(l.kind), Math.round(l.x * 100), Math.round(l.y * 100), Math.round(l.z * 100), Math.round(l.yaw * 1000), l.weapon ? weaponIndex(l.weapon) : -1, modsToBits(l.mods), +l.open, round(l.due, 100)];
+export function readLoot([id, kind, x, y, z, yaw, weapon, mods, open, due]: LootRow): Loot {
+  const { id: gun } = ALL_WEAPONS[weapon] ?? {};
+  return { id, kind: LOOT[kind] ?? 'ammo', x: x / 100, y: y / 100, z: z / 100, yaw: yaw / 1000, open: !!open, due, ...(gun ? { weapon: gun, mods: bitsToMods(mods) } : {}) };
 }
 
 /** id, owner, weapon, x, y, z, vx, vy, vz */

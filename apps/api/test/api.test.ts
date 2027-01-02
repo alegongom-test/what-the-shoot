@@ -68,6 +68,19 @@ describe('perfil', () => {
     expect((await ask('ana', 'PUT', '/me/skins/0', { hola: 1 })).status).toBe(400);
     expect((await ask('leo', 'PUT', '/me/active', { slot: 1 })).status).toBe(400);
   });
+
+  it('recuerda hasta dónde se ha llegado en el tutorial', async () => {
+    const ask = service();
+    expect((await ask('ana', 'GET', '/me')).body.course).toEqual({ done: [], out: false });
+    await ask('ana', 'PUT', '/me/course', { done: ['steps'], out: false });
+    // Another device, that didn't know about the first lesson.
+    expect((await ask('ana', 'PUT', '/me/course', { done: ['weapons'], out: true })).body.course).toEqual({ done: ['steps', 'weapons'], out: true });
+    for (const bad of [{ done: ['$x'], out: false }, { done: 'steps', out: false }, { done: [] }, { done: Array.from({ length: 101 }, (_, i) => `l${i}`), out: false }]) expect((await ask('ana', 'PUT', '/me/course', bad)).status).toBe(400);
+    // Who was here before the tutorial isn't made to go through it.
+    await db.collection<{ _id: string }>('players').updateOne({ _id: 'ana' }, { $unset: { course: '' } });
+    expect((await ask('ana', 'GET', '/me')).body.course).toBeNull();
+    expect((await ask('ana', 'PUT', '/me/course', { done: ['zone'], out: true })).body.course).toEqual({ done: ['zone'], out: true });
+  });
 });
 
 describe('partidas', () => {

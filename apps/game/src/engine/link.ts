@@ -36,6 +36,8 @@ export class Link {
     host: '',
     people: [] as { id: string; name: string; team: 'a' | 'b' | null }[],
     coop: false,
+    /** Hunt of the humans: one may ask for what to be. */
+    chase: false,
     /** When the next match starts (performance.now), once this one is over. */
     nextAt: 0,
     /** Before the match: who's ready, and when it starts (performance.now) once everybody is. */
@@ -128,7 +130,9 @@ export class Link {
         this.settle();
         this.start = m;
         this.listener = null;
-        Object.assign(s, { code: m.code, host: m.host, nextAt: 0, wait: null, gifts: null, error: '', coop: m.setup.coop, min: m.setup.min, open: m.setup.open });
+        Object.assign(s, { code: m.code, host: m.host, nextAt: 0, wait: null, gifts: null, error: '', coop: m.setup.coop, chase: !!modeById(m.setup.mode)?.chase, min: m.setup.min, open: m.setup.open });
+        // What one usually asks to be.
+        if (s.chase && m.waiting && settings.part !== 'any') this.send({ t: 'role', role: settings.part });
         this.count();
         this.onStart(m);
         break;

@@ -503,6 +503,8 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
         }
       }
       return g.left <= 0;
+    case 'smoke':
+      return g.left <= 0;
     case 'mine':
       if (g.wait <= 0 && rivals().some((q) => Math.hypot(q.x - g.x, q.z - g.z) < MINES.reach && q.y - g.y > -0.6 && q.y - g.y < 1)) return end();
       return g.left <= 0 || !owner;
@@ -520,7 +522,8 @@ export function stepHavoc(m: Match, g: Gadget, owner: Player | null, dt: number)
         const [dx, dz] = [to.x - g.x, to.z - g.z];
         const l = Math.hypot(dx, dz) || 1;
         const s = Math.min(l, TORNADO.speed * dt);
-        const r = m.world.resolve(g.x + (dx / l) * s, g.z + (dz / l) * s, g.y + 0.45, g.y + 1.4, 0.25);
+        // What people put up doesn't stop it.
+        const r = m.world.resolve(g.x + (dx / l) * s, g.z + (dz / l) * s, g.y + 0.45, g.y + 1.4, 0.25, false, (b) => m.walls.some((w) => w.box === b));
         g.x = r.x;
         g.z = r.z;
       }

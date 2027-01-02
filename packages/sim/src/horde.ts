@@ -30,9 +30,11 @@ export interface HordeState {
   /** Doors that are open, a bit for each, and whether the box that never leaves has already sold in this round. */
   gates: number;
   sold: boolean;
+  /** Points people have put by for one another. */
+  box: number;
 }
 
-export const freshHorde = (left = 0): HordeState => ({ round: 0, phase: 'break', left, foes: 0, boosts: noBoosts(), drops: [], crate: null, aid: null, gates: 0, sold: false });
+export const freshHorde = (left = 0): HordeState => ({ round: 0, phase: 'break', left, foes: 0, boosts: noBoosts(), drops: [], crate: null, aid: null, gates: 0, sold: false, box: 0 });
 
 /** Seconds before the first round, and between rounds. */
 export const BREAKS = { first: 12, bosses: 25, next: 15 };
@@ -187,6 +189,12 @@ export class Horde {
       p.alive = false;
       p.lasts = 0;
     }
+  }
+
+  /** Ends the round there is as if it had been won, whatever was still to come. */
+  cutShort() {
+    this.queue = [];
+    this.dismiss();
   }
 
   earn(p: Player, points: number) {
